@@ -52,9 +52,19 @@ jobs:
 
       - name: Write release notes from annotated tag
         if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
-          git for-each-ref "refs/tags/$TAG" --format='%(contents)' > release-notes.md
+          REPO="${{ github.repository }}"
+          OBJ_TYPE=$(gh api "repos/$REPO/git/refs/tags/$TAG" --jq .object.type)
+          if [ "$OBJ_TYPE" = "tag" ]; then
+            OBJ_SHA=$(gh api "repos/$REPO/git/refs/tags/$TAG" --jq .object.sha)
+            gh api "repos/$REPO/git/tags/$OBJ_SHA" --jq .message > release-notes.md
+          fi
+          if [ ! -s release-notes.md ]; then
+            echo "Flip Native $TAG" > release-notes.md
+          fi
 
       - name: Publish GitHub Release on Tag
         if: startsWith(github.ref, 'refs/tags/v')
