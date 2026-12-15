@@ -45,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +65,7 @@ import com.flipnative.app.model.FastForwardMode
 import com.flipnative.app.ui.components.FlipKeyboard
 import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.theme.FlipColors
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -82,6 +84,8 @@ fun SettingsScreen(
     val c = FlipColors.current
     var editingName by remember { mutableStateOf(false) }
     var draftName by remember { mutableStateOf(settings.playerName) }
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
 
     BackHandler(enabled = editingName) {
         editingName = false
@@ -92,7 +96,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 14.dp, vertical = 10.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Appearance (live Light / Dark switcher)
@@ -159,18 +163,55 @@ fun SettingsScreen(
             // Controller, Touch, and Button Mapping
             SettingsGroup("Controller & Input") {
                 SettingsToggleRow(
-                    title = "Auto-Hide Touch on Gamepad Detection",
-                    subtitle = "Hide on-screen controls whenever Flip Native recognizes a controller or handheld",
-                    checked = settings.autoHideTouchOnGamepad
-                ) { onUpdateSettings(settings.copy(autoHideTouchOnGamepad = it)) }
-
-                HorizontalDivider(color = c.border)
-
-                SettingsToggleRow(
                     title = "Hide All Touch Controls",
                     subtitle = "Never show on-screen buttons in any game",
                     checked = !settings.showTouchControls
                 ) { hide -> onUpdateSettings(settings.copy(showTouchControls = !hide)) }
+
+                // Touch-specific options disappear entirely when touch controls are hidden
+                if (settings.showTouchControls) {
+                    HorizontalDivider(color = c.border)
+
+                    SettingsToggleRow(
+                        title = "Auto-Hide Touch on Gamepad Detection",
+                        subtitle = "Hide on-screen controls whenever Flip Native recognizes a controller or handheld",
+                        checked = settings.autoHideTouchOnGamepad
+                    ) { onUpdateSettings(settings.copy(autoHideTouchOnGamepad = it)) }
+
+                    HorizontalDivider(color = c.border)
+
+                    var sliderFocused by remember { mutableStateOf(false) }
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Touch Opacity", color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${(settings.touchOpacity * 100).toInt()}%",
+                                color = c.textMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Slider(
+                            value = settings.touchOpacity,
+                            onValueChange = { onUpdateSettings(settings.copy(touchOpacity = it)) },
+                            valueRange = 0f..1f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = c.primary,
+                                activeTrackColor = c.primary,
+                                inactiveTrackColor = c.surfaceVariant
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .flipFocusOutline(focused = sliderFocused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
+                                .clip(RoundedCornerShape(12.dp))
+                                .onFocusChanged { sliderFocused = it.isFocused }
+                        )
+                    }
+                }
 
                 HorizontalDivider(color = c.border)
 
@@ -179,40 +220,6 @@ fun SettingsScreen(
                     subtitle = if (dualScreenDetected) "Secondary display detected" else "Single-screen mode active",
                     checked = settings.dualScreenAutoDetect
                 ) { onUpdateSettings(settings.copy(dualScreenAutoDetect = it)) }
-
-                HorizontalDivider(color = c.border)
-
-                var sliderFocused by remember { mutableStateOf(false) }
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Touch Opacity", color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "${(settings.touchOpacity * 100).toInt()}%",
-                            color = c.textMuted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Slider(
-                        value = settings.touchOpacity,
-                        onValueChange = { onUpdateSettings(settings.copy(touchOpacity = it)) },
-                        valueRange = 0f..1f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = c.primary,
-                            activeTrackColor = c.primary,
-                            inactiveTrackColor = c.surfaceVariant
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .flipFocusOutline(focused = sliderFocused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
-                            .clip(RoundedCornerShape(12.dp))
-                            .onFocusChanged { sliderFocused = it.isFocused }
-                    )
-                }
 
                 HorizontalDivider(color = c.border)
 
@@ -317,7 +324,15 @@ fun SettingsScreen(
 
                 FocusedOutlinedButton(
                     text = "Run Setup Page Again",
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { state ->
+                            if (state.isFocused) {
+                                scope.launch {
+                                    scrollState.animateScrollTo(scrollState.maxValue)
+                                }
+                            }
+                        }
                 ) { onOpenSetupWizard() }
             }
 
@@ -327,7 +342,7 @@ fun SettingsScreen(
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.8.sp,
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 2.dp, bottom = 18.dp)
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 2.dp, bottom = 72.dp)
             )
         }
 

@@ -117,7 +117,7 @@ fun DsCartridgeCover(
     ) {
         val w = maxWidth
         val h = maxHeight
-        val k = (w / 112.dp).coerceIn(0.72f, 1.32f)
+        val k = (w / 112.dp).coerceIn(0.56f, 1.32f)
         val corner = 5.dp * k
         val blCorner = 9.5.dp * k
         val shape = remember(corner, blCorner) {
@@ -190,12 +190,17 @@ fun DsCartridgeCover(
                                         modifier = Modifier.size((26f * k).dp)
                                     )
                                 }
+                                val compact = w < 78.dp
                                 Text(
-                                    text = if (unsupported) "NOT PROFILED" else "COVER ART MISSING",
+                                    text = when {
+                                        unsupported -> if (compact) "NO PROFILE" else "NOT PROFILED"
+                                        compact -> "NO COVER"
+                                        else -> "COVER ART MISSING"
+                                    },
                                     color = Color(0xFF9A9AA6),
-                                    fontSize = (6.2f * k).coerceAtLeast(5.2f).sp,
+                                    fontSize = (if (compact) 4.6f else 6.2f * k).coerceAtLeast(4.4f).sp,
                                     fontWeight = FontWeight.Bold,
-                                    letterSpacing = (0.75f * k).sp,
+                                    letterSpacing = (if (compact) 0.3f else 0.75f * k).sp,
                                     maxLines = 1
                                 )
                             }
@@ -226,6 +231,7 @@ fun DsCartridgeCover(
 private fun loadOptionalCover(context: Context, gameCode: String): Bitmap? {
     val code = gameCode.trim().uppercase()
     if (code.isBlank()) return null
+    // 1) User-provided cover override in app storage
     val dir = File(context.filesDir, "covers")
     val candidates = listOf(
         File(dir, "$code.png"),
@@ -233,8 +239,16 @@ private fun loadOptionalCover(context: Context, gameCode: String): Bitmap? {
         File(dir, "$code.jpeg"),
         File(dir, "$code.webp")
     )
-    val file = candidates.firstOrNull { it.isFile } ?: return null
-    return runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+    val file = candidates.firstOrNull { it.isFile }
+    if (file != null) {
+        runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()?.let { return it }
+    }
+    // 2) Bundled cartridge-label cover art (cropped under the printed DS header, no duplicate banner)
+    return runCatching {
+        context.assets.open("covers/$code.jpg").use { stream ->
+            BitmapFactory.decodeStream(stream)
+        }
+    }.getOrNull()
 }
 
 /**

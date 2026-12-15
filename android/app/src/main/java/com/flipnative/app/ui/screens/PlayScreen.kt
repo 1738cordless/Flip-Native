@@ -519,14 +519,15 @@ fun PlayScreen(
                                 enabled = !currentProfile.hideAllUi
                             ) { show -> mutateProfile { it.copy(showPerfHud = show) } }
 
-                            HorizontalDivider(color = FlipBorder.copy(alpha = 0.6f))
+                            if (!currentProfile.hideAllUi) {
+                                HorizontalDivider(color = FlipBorder.copy(alpha = 0.6f))
 
-                            CleanToggleRow(
-                                title = "Touch Controls",
-                                subtitle = "Minimal translucent on-screen buttons",
-                                checked = currentProfile.showTouchControls,
-                                enabled = !currentProfile.hideAllUi
-                            ) { show -> mutateProfile { it.copy(showTouchControls = show) } }
+                                CleanToggleRow(
+                                    title = "Touch Controls",
+                                    subtitle = "Minimal translucent on-screen buttons",
+                                    checked = currentProfile.showTouchControls
+                                ) { show -> mutateProfile { it.copy(showTouchControls = show) } }
+                            }
                         }
 
                         // Section: Per-Game Screen Layout

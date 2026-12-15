@@ -90,6 +90,7 @@ import com.flipnative.app.ui.components.EmptyDsCartridgeGlyph
 import com.flipnative.app.ui.components.FlipKeyboard
 import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.theme.FlipColors
+import kotlinx.coroutines.delay
 
 enum class LibraryFilter(val label: String) {
     ALL("All"),
@@ -124,6 +125,20 @@ fun LibraryScreen(
     var filter by remember { mutableStateOf(LibraryFilter.ALL) }
     var popupGame by remember { mutableStateOf<GameEntry?>(null) }
     var unsupportedGame by remember { mutableStateOf<GameEntry?>(null) }
+    val cardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    var restoreFocusGameId by remember { mutableStateOf<String?>(null) }
+
+    // When the game menu closes (Back / controller B), return focus to the exact cover that opened it
+    LaunchedEffect(popupGame, unsupportedGame) {
+        if (popupGame == null && unsupportedGame == null && restoreFocusGameId != null) {
+            val targetId = restoreFocusGameId
+            delay(220)
+            cardFocusRequesters[targetId]?.let { req ->
+                runCatching { req.requestFocus() }
+            }
+            restoreFocusGameId = null
+        }
+    }
 
     // DSi chip only appears when the library actually contains DSi titles
     val dsiAvailable = remember(games) {
@@ -156,10 +171,12 @@ fun LibraryScreen(
     // without a build/direct preference, or when the user presses Y / long-presses a cover.
     fun openGame(game: GameEntry) {
         if (!game.isSupported) {
+            restoreFocusGameId = game.id
             unsupportedGame = game
         } else if (game.isBuilt || settings.alwaysDirectLaunch || game.profile.directLaunchFromRom) {
             onPlayGame(game)
         } else {
+            restoreFocusGameId = game.id
             popupGame = game
         }
     }
@@ -223,7 +240,7 @@ fun LibraryScreen(
 
             // Filter row: rescan button on the far left, then filter chips, then result count
             Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 var refreshFocused by remember { mutableStateOf(false) }
@@ -309,17 +326,20 @@ fun LibraryScreen(
                 )
 
                 else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 104.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(top = 2.dp, bottom = 24.dp),
+                    columns = GridCells.Fixed(5),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    contentPadding = PaddingValues(top = 14.dp, bottom = 32.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(filtered, key = { it.id }) { game ->
+                        val requester = cardFocusRequesters.getOrPut(game.id) { FocusRequester() }
                         LibraryCartridge(
                             game = game,
+                            focusRequester = requester,
                             onClick = { openGame(game) },
                             onMenu = {
+                                restoreFocusGameId = game.id
                                 if (game.isSupported) {
                                     popupGame = game
                                 } else {
@@ -437,10 +457,12 @@ fun LibraryScreen(
                     buildManager = buildManager,
                     onDismiss = { popupGame = null },
                     onPlay = {
+                        restoreFocusGameId = null
                         popupGame = null
                         onPlayGame(game)
                     },
                     onOpenProfile = {
+                        restoreFocusGameId = null
                         popupGame = null
                         onOpenProfile(game)
                     },
@@ -585,6 +607,7 @@ private fun LibraryNoMatchesState(onClear: () -> Unit) {
 @Composable
 private fun LibraryCartridge(
     game: GameEntry,
+    focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
     onMenu: () -> Unit
 ) {
@@ -618,6 +641,7 @@ private fun LibraryCartridge(
                     false
                 }
             }
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .combinedClickable(

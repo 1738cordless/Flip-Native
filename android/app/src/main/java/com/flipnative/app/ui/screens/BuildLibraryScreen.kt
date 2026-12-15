@@ -1,11 +1,12 @@
 package com.flipnative.app.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.VideogameAsset
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,21 +50,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flipnative.app.data.BuildManager
 import com.flipnative.app.data.BuildProgress
 import com.flipnative.app.model.GameEntry
+import com.flipnative.app.ui.components.DsCartridgeCover
 import com.flipnative.app.ui.components.FlipBackButton
+import com.flipnative.app.ui.components.flipControllerClick
+import com.flipnative.app.ui.components.flipControllerConfirm
 import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.theme.FlipColors
 import kotlinx.coroutines.launch
 
 /**
- * "Build a Library": clean multi-select page that compiles every selected game into a native
- * build in one pass. Users choose globally whether original .nds files are kept or deleted
- * after verified build, and can override keep/delete per selected game.
+ * "Build a Library": a clean multi-select workbench that compiles every selected game into a
+ * native build in one pass. Users choose globally whether original .nds files are kept or
+ * deleted after verified build, and can override keep/delete per selected game.
  */
 @Composable
 fun BuildLibraryScreen(
@@ -78,6 +84,8 @@ fun BuildLibraryScreen(
     val supported = remember(games) {
         games.filter { it.isSupported }.sortedBy { it.cleanTitle.lowercase() }
     }
+    val buildable = remember(supported) { supported.filter { !it.isBuilt } }
+    val builtCount = supported.count { it.isBuilt }
 
     var selected by remember { mutableStateOf(setOf<String>()) }
     var globalDelete by remember { mutableStateOf(false) }
@@ -151,106 +159,134 @@ fun BuildLibraryScreen(
             // Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
             ) {
                 FlipBackButton(enabled = !building, onClick = onBack)
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Build a Library", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Build a Library", color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Black)
                     Text(
-                        "Select games and compile native builds in one pass",
+                        if (building) "Compiling native builds — keep Flip Native open"
+                        else "Select games and compile native builds in one pass",
                         color = c.textMuted,
                         fontSize = 11.sp
                     )
                 }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(c.surface)
+                        .border(1.dp, c.border, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 9.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        "$builtCount / ${supported.size} BUILT",
+                        color = c.textDim,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.7.sp
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = building,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                if (building) {
+                    val active = queue.getOrNull(currentIndex)
+                    val fraction = if (queue.isEmpty()) 0f else {
+                        ((currentIndex + (currentProgress?.progress ?: 0f)) / queue.size).coerceIn(0f, 1f)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(c.surface)
+                            .border(1.dp, c.borderStrong, RoundedCornerShape(18.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (active != null) {
+                                DsCartridgeCover(game = active, modifier = Modifier.width(42.dp))
+                            } else {
+                                Box(
+                                    modifier = Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(c.bg),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.Build, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "COMPILING NATIVE BUILDS",
+                                    color = c.textDim,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.9.sp
+                                )
+                                Text(
+                                    active?.cleanTitle ?: "Preparing build queue",
+                                    color = c.text,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    currentProgress?.stage ?: "Preparing ROM payload",
+                                    color = c.textMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    "${(fraction * 100).toInt()}%",
+                                    color = c.text,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Black
+                                )
+                                Text(
+                                    "${currentIndex + 1} / ${queue.size}",
+                                    color = c.textDim,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        LinearProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                            color = c.primary,
+                            trackColor = c.surfaceVariant
+                        )
+                        Text(
+                            currentProgress?.detail ?: "Building AOT block index & verifying CRC32…",
+                            color = c.textDim,
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
 
             if (building) {
-                val active = queue.getOrNull(currentIndex)
-                val fraction = if (queue.isEmpty()) 0f else {
-                    ((currentIndex + (currentProgress?.progress ?: 0f)) / queue.size).coerceIn(0f, 1f)
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(c.surface)
-                        .border(1.dp, c.borderStrong, RoundedCornerShape(16.dp))
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "COMPILING NATIVE BUILDS",
-                            color = c.textDim,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.9.sp
-                        )
-                        Text(
-                            "${currentIndex + 1} / ${queue.size}",
-                            color = c.textMuted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Text(
-                        active?.cleanTitle ?: "Preparing build queue",
-                        color = c.text,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    LinearProgressIndicator(
-                        progress = { fraction },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = c.primary,
-                        trackColor = c.surfaceVariant
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            currentProgress?.stage ?: "Preparing ROM payload",
-                            color = c.textMuted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "${(fraction * 100).toInt()}% overall",
-                            color = c.textDim,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Text(
-                        currentProgress?.detail ?: "Building AOT block index & verifying CRC32…",
-                        color = c.textDim,
-                        fontSize = 10.5.sp,
-                        lineHeight = 14.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
                 Spacer(Modifier.height(10.dp))
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 10.dp)
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 12.dp)
                 ) {
                     items(queue, key = { it.id }) { g ->
                         val idx = queue.indexOf(g)
@@ -270,36 +306,43 @@ fun BuildLibraryScreen(
                     }
                 }
                 Text(
-                    "Keep Flip Native open while builds compile. You can change what happens to .nds files next time.",
+                    "Keep Flip Native open while builds compile. You can change .nds keep/delete next time.",
                     color = c.textDim,
                     fontSize = 10.sp,
                     lineHeight = 14.sp,
-                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                 )
             } else {
-                // Global keep/delete option for originals
+                // Global keep/delete card for original .nds files
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(18.dp))
                         .background(c.surface)
-                        .border(1.dp, c.border, RoundedCornerShape(16.dp))
+                        .border(1.dp, c.border, RoundedCornerShape(18.dp))
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        "ORIGINAL .NDS FILES",
-                        color = c.textDim,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.9.sp
-                    )
-                    Text(
-                        "After a build passes verification, what should happen to the source .nds? You can still override any selected game individually below.",
-                        color = c.textMuted,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "ORIGINAL .NDS FILES",
+                            color = c.textDim,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 0.9.sp
+                        )
+                        Text(
+                            "After verified build",
+                            color = c.textDim,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -312,6 +355,7 @@ fun BuildLibraryScreen(
                         ) {
                             globalDelete = false
                             perGameDelete = emptyMap()
+                            finishedSummary = null
                         }
                         ChoiceSegment(
                             label = "DELETE .NDS",
@@ -321,31 +365,44 @@ fun BuildLibraryScreen(
                         ) {
                             globalDelete = true
                             perGameDelete = emptyMap()
+                            finishedSummary = null
                         }
                     }
+                    Text(
+                        "Override any selected game individually from its card below.",
+                        color = c.textDim,
+                        fontSize = 9.5.sp,
+                        lineHeight = 13.sp
+                    )
                 }
 
                 Spacer(Modifier.height(10.dp))
 
-                val buildable = supported.filter { !it.isBuilt }
+                // Selection toolbar
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         "${selected.size} SELECTED • ${buildable.size} READY",
                         color = c.textDim,
                         fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.7.sp,
                         modifier = Modifier.weight(1f)
                     )
-                    SmallActionChip("SELECT ALL") {
+                    SmallActionChip(
+                        label = "SELECT ALL",
+                        enabled = buildable.isNotEmpty()
+                    ) {
                         selected = buildable.map { it.id }.toSet()
                         finishedSummary = null
                     }
-                    Spacer(Modifier.width(6.dp))
-                    SmallActionChip("CLEAR") {
+                    SmallActionChip(
+                        label = "CLEAR",
+                        enabled = selected.isNotEmpty()
+                    ) {
                         selected = emptySet()
                         perGameDelete = emptyMap()
                         finishedSummary = null
@@ -355,27 +412,31 @@ fun BuildLibraryScreen(
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 10.dp)
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 14.dp)
                 ) {
                     if (finishedSummary != null) {
                         item(key = "summary") {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(RoundedCornerShape(15.dp))
                                     .background(c.surface)
-                                    .border(1.dp, if (failureMessages.isEmpty()) c.borderStrong else c.danger.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                                    .border(
+                                        1.dp,
+                                        if (failureMessages.isEmpty()) c.borderStrong else c.danger.copy(alpha = 0.6f),
+                                        RoundedCornerShape(15.dp)
+                                    )
                                     .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(
-                                        Icons.Default.CheckCircle,
+                                        if (failureMessages.isEmpty()) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
                                         contentDescription = null,
-                                        tint = if (failureMessages.isEmpty()) c.text else c.danger,
+                                        tint = if (failureMessages.isEmpty()) c.primary else c.danger,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
@@ -402,16 +463,17 @@ fun BuildLibraryScreen(
                     if (supported.isEmpty()) {
                         item(key = "empty") {
                             Column(
-                                modifier = Modifier.fillMaxWidth().padding(top = 40.dp),
+                                modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(30.dp))
+                                Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(32.dp))
                                 Text("No supported games found", color = c.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 Text(
                                     "Add your .nds folder in Settings → Storage & Folders first.",
                                     color = c.textMuted,
-                                    fontSize = 12.sp
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
@@ -428,6 +490,7 @@ fun BuildLibraryScreen(
                             onToggleSelect = {
                                 if (!g.isBuilt) {
                                     selected = if (g.id in selected) selected - g.id else selected + g.id
+                                    if (g.id !in selected) perGameDelete = perGameDelete - g.id
                                     finishedSummary = null
                                 }
                             },
@@ -443,6 +506,8 @@ fun BuildLibraryScreen(
                     }
                 }
 
+                Spacer(Modifier.height(8.dp))
+
                 FocusedPrimaryButton(
                     text = when {
                         selected.isEmpty() -> "SELECT GAMES TO BUILD"
@@ -450,8 +515,15 @@ fun BuildLibraryScreen(
                         else -> "BUILD ${selected.size} SELECTED GAMES"
                     },
                     enabled = selected.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
                     onClick = { startBuild() }
+                )
+                Text(
+                    "Builds save to Builds/<Game Name>/ and can be launched directly from your library",
+                    color = c.textDim,
+                    fontSize = 9.5.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
                 )
             }
         }
@@ -472,15 +544,14 @@ private fun ChoiceSegment(
         modifier = modifier
             .flipFocusOutline(
                 focused = focused,
-                cornerRadius = 11.dp,
+                cornerRadius = 12.dp,
                 unfocusedColor = if (selected) c.primary else c.border
             )
-            .clip(RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(if (selected) c.primary else c.bg)
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .flipControllerClick(onClickLabel = label) { onClick() }
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
@@ -500,21 +571,25 @@ private fun ChoiceSegment(
 }
 
 @Composable
-private fun SmallActionChip(label: String, onClick: () -> Unit) {
+private fun SmallActionChip(
+    label: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
     val c = FlipColors.current
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
-            .flipFocusOutline(focused = focused, cornerRadius = 8.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .alpha(if (enabled) 1f else 0.45f)
+            .flipFocusOutline(focused = focused && enabled, cornerRadius = 9.dp, unfocusedColor = c.border)
+            .clip(RoundedCornerShape(9.dp))
             .background(c.surface)
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .flipControllerClick(enabled = enabled, onClickLabel = label) { onClick() }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = c.textMuted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+        Text(label, color = c.textMuted, fontSize = 8.5.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
     }
 }
 
@@ -530,34 +605,38 @@ private fun BuildSelectRow(
 ) {
     val c = FlipColors.current
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(15.dp)
     val isDsi = game.system.contains("DSi", ignoreCase = true)
     val sizeMb = (game.sizeBytes / (1024L * 1024L)).coerceAtLeast(1L)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (built) 0.6f else 1f)
+            .alpha(if (built) 0.58f else 1f)
             .flipFocusOutline(
                 focused = focused,
-                cornerRadius = 14.dp,
-                unfocusedColor = if (selected) c.borderStrong else c.border
+                cornerRadius = 15.dp,
+                unfocusedColor = when {
+                    selected -> c.primary
+                    else -> c.border
+                }
             )
             .clip(shape)
             .background(if (selected) c.surfaceElevated else c.surface)
+            .border(1.dp, if (selected) c.borderStrong else c.border, shape)
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .clickable(enabled = !built, onClickLabel = if (selected) "Deselect ${game.cleanTitle}" else "Select ${game.cleanTitle}") {
-                onToggleSelect()
-            }
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .flipControllerClick(
+                enabled = !built,
+                onClickLabel = if (selected) "Deselect ${game.cleanTitle}" else "Select ${game.cleanTitle}"
+            ) { onToggleSelect() }
+            .padding(horizontal = 9.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         // Custom checkbox
         Box(
             modifier = Modifier
-                .size(20.dp)
+                .size(21.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .background(if (selected) c.primary else if (built) c.surfaceVariant else Color.Transparent)
                 .border(
@@ -574,41 +653,23 @@ private fun BuildSelectRow(
             }
         }
 
-        // Mini ROM icon
+        // Authentic mini cartridge cover
         Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(c.bg)
-                .border(0.5.dp, c.border, RoundedCornerShape(9.dp)),
+            modifier = Modifier.width(42.dp),
             contentAlignment = Alignment.Center
         ) {
-            if (game.icon != null) {
-                Image(
-                    bitmap = game.icon.asImageBitmap(),
-                    contentDescription = null,
-                    filterQuality = FilterQuality.None,
-                    modifier = Modifier.size(26.dp)
-                )
-            } else {
-                Icon(
-                    Icons.Default.VideogameAsset,
-                    contentDescription = null,
-                    tint = c.textMuted,
-                    modifier = Modifier.size(17.dp)
-                )
-            }
+            DsCartridgeCover(game = game, modifier = Modifier.fillMaxWidth())
         }
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = game.cleanTitle,
                 color = if (built) c.textMuted else c.text,
-                fontSize = 12.5.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                lineHeight = 15.sp
+                lineHeight = 16.sp
             )
             Spacer(Modifier.height(2.dp))
             Row(
@@ -628,15 +689,7 @@ private fun BuildSelectRow(
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
                 )
-                if (built) {
-                    Text(
-                        "BUILT",
-                        color = c.textDim,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.6.sp
-                    )
-                } else if (selected) {
+                if (selected && !built) {
                     var chipFocused by remember { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
@@ -648,8 +701,7 @@ private fun BuildSelectRow(
                             .clip(RoundedCornerShape(7.dp))
                             .background(if (deleteOriginal) c.primary else c.bg)
                             .onFocusChanged { chipFocused = it.isFocused }
-                            .focusable()
-                            .clickable(onClickLabel = "Toggle original .nds handling for ${game.cleanTitle}") {
+                            .flipControllerClick(onClickLabel = "Toggle original .nds handling for ${game.cleanTitle}") {
                                 onToggleDelete()
                             }
                             .padding(horizontal = 6.dp, vertical = 3.dp)
@@ -666,6 +718,24 @@ private fun BuildSelectRow(
                 }
             }
         }
+
+        if (built) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(c.bg)
+                    .border(1.dp, c.border, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 7.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    "BUILT",
+                    color = c.textDim,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.6.sp
+                )
+            }
+        }
     }
 }
 
@@ -680,10 +750,10 @@ private fun BuildQueueStatusRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(c.surface)
-            .border(1.dp, if (current) c.borderStrong else c.border, RoundedCornerShape(12.dp))
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .border(1.dp, if (current) c.borderStrong else c.border, RoundedCornerShape(14.dp))
+            .padding(horizontal = 9.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
@@ -691,7 +761,7 @@ private fun BuildQueueStatusRow(
             CircularProgressIndicator(
                 color = c.primary,
                 strokeWidth = 2.dp,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(17.dp)
             )
         } else {
             Box(
@@ -703,22 +773,31 @@ private fun BuildQueueStatusRow(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    Icons.Default.Check,
+                    if (failed) Icons.Default.ErrorOutline else Icons.Default.Check,
                     contentDescription = null,
                     tint = if (failed) c.danger else c.textMuted,
                     modifier = Modifier.size(12.dp)
                 )
             }
         }
-        Text(
-            text = game.cleanTitle,
-            color = c.text,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
+        DsCartridgeCover(game = game, modifier = Modifier.width(32.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = game.cleanTitle,
+                color = c.text,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = game.gameCode,
+                color = c.textDim,
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.5.sp
+            )
+        }
         Text(
             text = statusText,
             color = if (failed) c.danger else if (current) c.text else c.textDim,
@@ -740,10 +819,11 @@ private fun FocusedPrimaryButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(13.dp),
+        shape = RoundedCornerShape(14.dp),
         modifier = modifier
-            .flipFocusOutline(focused = focused && enabled, cornerRadius = 13.dp, unfocusedColor = Color.Transparent)
+            .flipFocusOutline(focused = focused && enabled, cornerRadius = 14.dp, unfocusedColor = Color.Transparent)
             .onFocusChanged { focused = it.isFocused }
+            .flipControllerConfirm(enabled = enabled) { onClick() }
     ) {
         Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(17.dp))
         Spacer(Modifier.width(7.dp))
