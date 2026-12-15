@@ -31,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -46,6 +48,7 @@ import com.flipnative.app.data.BuildManager
 import com.flipnative.app.data.BuildProgress
 import com.flipnative.app.model.AppSettings
 import com.flipnative.app.model.GameEntry
+import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.theme.FlipColors
 import kotlinx.coroutines.launch
 
@@ -70,9 +73,17 @@ fun LibraryScreen(
 ) {
     val c = FlipColors.current
     var search by remember { mutableStateOf("") }
+    var searchActive by remember { mutableStateOf(false) }
+    val searchFocusRequester = remember { FocusRequester() }
     var filter by remember { mutableStateOf(LibraryFilter.ALL) }
     var popupGame by remember { mutableStateOf<GameEntry?>(null) }
     var unsupportedGame by remember { mutableStateOf<GameEntry?>(null) }
+
+    LaunchedEffect(searchActive) {
+        if (searchActive) {
+            runCatching { searchFocusRequester.requestFocus() }
+        }
+    }
 
     val filtered = remember(games, search, filter) {
         games.filter { g ->
@@ -97,37 +108,71 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .padding(horizontal = 12.dp)
         ) {
-            // Compact Search + Filter Row (minimal vertical footprint so maximum games fit on screen!)
+            // Compact Filter + Click-to-Search Row (pressing Down NEVER opens keyboard unless Search is clicked!)
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(
-                    value = search,
-                    onValueChange = { search = it },
-                    placeholder = { Text("Search...", color = c.textDim, fontSize = 12.sp) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(16.dp)) },
-                    trailingIcon = {
-                        if (search.isNotEmpty()) {
-                            IconButton(onClick = { search = "" }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear", tint = c.textMuted, modifier = Modifier.size(14.dp))
+                if (searchActive) {
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        placeholder = { Text("Type to search...", color = c.textDim, fontSize = 12.sp) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(16.dp)) },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = {
+                                    search = ""
+                                    searchActive = false
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Close Search", tint = c.textMuted, modifier = Modifier.size(14.dp))
                             }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = c.primary,
-                        unfocusedBorderColor = c.border,
-                        focusedContainerColor = c.surface,
-                        unfocusedContainerColor = c.surface,
-                        focusedTextColor = c.text,
-                        unfocusedTextColor = c.text
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(11.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .focusRequester(searchFocusRequester),
+                        textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = c.primary,
+                            unfocusedBorderColor = c.border,
+                            focusedContainerColor = c.surface,
+                            unfocusedContainerColor = c.surface,
+                            focusedTextColor = c.text,
+                            unfocusedTextColor = c.text
+                        )
                     )
-                )
+                } else {
+                    var searchFocused by remember { mutableStateOf(false) }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(c.surface)
+                            .flipFocusOutline(focused = searchFocused, cornerRadius = 10.dp)
+                            .onFocusChanged { searchFocused = it.isFocused }
+                            .focusable()
+                            .clickable { searchActive = true }
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Default.Search, contentDescription = "Search", tint = c.textMuted, modifier = Modifier.size(15.dp))
+                        Text(
+                            text = if (search.isBlank()) "Search" else search,
+                            color = if (search.isBlank()) c.textDim else c.text,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     items(LibraryFilter.entries) { f ->
@@ -137,11 +182,7 @@ fun LibraryScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(9.dp))
                                 .background(if (selected) c.primary else c.surface)
-                                .border(
-                                    width = if (focused) 2.dp else 1.dp,
-                                    color = if (focused || selected) c.primary else c.border,
-                                    shape = RoundedCornerShape(9.dp)
-                                )
+                                .flipFocusOutline(focused = focused, cornerRadius = 9.dp, unfocusedColor = if (selected) c.primary else c.border)
                                 .onFocusChanged { focused = it.isFocused }
                                 .focusable()
                                 .clickable { filter = f }
@@ -296,11 +337,7 @@ private fun CompactGameCase(
             .aspectRatio(0.84f)
             .clip(RoundedCornerShape(14.dp))
             .background(c.surface)
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = if (focused) c.primary else c.border,
-                shape = RoundedCornerShape(14.dp)
-            )
+            .flipFocusOutline(focused = focused, cornerRadius = 14.dp)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }
@@ -364,11 +401,7 @@ private fun UnsupportedGameCase(
             .aspectRatio(0.84f)
             .clip(RoundedCornerShape(14.dp))
             .background(c.unsupportedBg)
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = if (focused) c.textMuted else c.unsupportedBorder,
-                shape = RoundedCornerShape(14.dp)
-            )
+            .flipFocusOutline(focused = focused, cornerRadius = 14.dp, unfocusedColor = c.unsupportedBorder)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }

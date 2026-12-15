@@ -12,10 +12,16 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,7 +50,9 @@ import com.flipnative.app.engine.*
 import com.flipnative.app.model.*
 import com.flipnative.app.ui.components.ErrorLogDialog
 import com.flipnative.app.ui.components.ErrorPrompt
+import com.flipnative.app.ui.components.SystemStatusReadout
 import com.flipnative.app.ui.components.UpdateSheet
+import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.screens.*
 import com.flipnative.app.ui.theme.*
 import kotlinx.coroutines.delay
@@ -80,6 +88,8 @@ class MainActivity : ComponentActivity() {
     private var layoutModeState = mutableStateOf(ScreenLayoutMode.STACKED)
     private var quickMenuOpenState = mutableStateOf(false)
     private var snackbarMessageState = mutableStateOf<String?>(null)
+    private var showExitPromptState = mutableStateOf(false)
+    private var lastBackPressMs = 0L
 
     private var presentation: DualScreenPresentation? = null
 
@@ -137,6 +147,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableImmersiveFullscreen()
 
         settingsRepo = SettingsRepository(this)
         profileRepo = ProfileRepository(this)
@@ -167,7 +178,21 @@ class MainActivity : ComponentActivity() {
                     }
                     profileTargetState.value != null -> profileTargetState.value = null
                     activeSectionState.value == TopSection.SETTINGS -> activeSectionState.value = TopSection.LIBRARY
-                    else -> finish()
+                    else -> {
+                        val now = System.currentTimeMillis()
+                        if (now - lastBackPressMs <= 2200L) {
+                            finish()
+                        } else {
+                            lastBackPressMs = now
+                            showExitPromptState.value = true
+                            lifecycleScope.launch {
+                                delay(2200L)
+                                if (System.currentTimeMillis() - lastBackPressMs >= 2100L) {
+                                    showExitPromptState.value = false
+                                }
+                            }
+                        }
+                    }
                 }
             }
         })
@@ -268,12 +293,11 @@ class MainActivity : ComponentActivity() {
                         containerColor = c.bg,
                         snackbarHost = { SnackbarHost(snackbarHostState) },
                         topBar = {
-                            // Ultra-Compact Sleek Top Bar (Library & Settings icons only — zero bottom bar, zero Logs tab!)
+                            // Ultra-Compact Sleek Top Bar (Library & Settings on left; Clean Time, Battery %, Refresh on right)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(c.bg)
-                                    .statusBarsPadding()
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
@@ -293,8 +317,8 @@ class MainActivity : ComponentActivity() {
                                     ) { activeSectionState.value = TopSection.SETTINGS }
                                 }
 
-                                // Right: Compact Utility Icons (Update pill if newer, Folder, Refresh)
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                // Right: Update Pill (if newer) + Refresh (Library only) + Built-in Time & Battery %
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (availableUpdateState.value?.isNewer == true) {
                                         Box(
                                             modifier = Modifier
@@ -307,9 +331,9 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     if (activeSection == TopSection.LIBRARY) {
-                                        SmallTopIcon(Icons.Default.CreateNewFolder, "Pick Folder") { launchFolderPicker(FolderPickTarget.ROMS) }
                                         SmallTopIcon(Icons.Default.Refresh, "Rescan") { rescanLibrary() }
                                     }
+                                    SystemStatusReadout()
                                 }
                             }
                         }
@@ -363,6 +387,31 @@ class MainActivity : ComponentActivity() {
                             initialRelease = availableUpdateState.value,
                             onDismiss = { showUpdaterSheetState.value = false }
                         )
+                    }
+                }
+
+                // Clean Floating Double-B Exit Toast Pill
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    AnimatedVisibility(
+                        visible = showExitPromptState.value,
+                        enter = fadeIn(tween(150)) + slideInVertically { it / 2 },
+                        exit = fadeOut(tween(150)) + slideOutVertically { it / 2 }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(bottom = 26.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(c.primary)
+                                .padding(horizontal = 18.dp, vertical = 9.dp)
+                        ) {
+                            Text(
+                                "Press B again to exit Flip Native",
+                                color = c.onPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.3.sp
+                            )
+                        }
                     }
                 }
 
@@ -539,6 +588,18 @@ class MainActivity : ComponentActivity() {
         return super.dispatchGenericMotionEvent(ev)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) enableImmersiveFullscreen()
+    }
+
+    private fun enableImmersiveFullscreen() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
     override fun onDestroy() {
         val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         dm.unregisterDisplayListener(displayListener)
@@ -560,11 +621,7 @@ private fun TopNavPill(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) c.primary else c.surface)
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = if (focused || selected) c.primary else c.border,
-                shape = RoundedCornerShape(10.dp)
-            )
+            .flipFocusOutline(focused = focused, cornerRadius = 10.dp, unfocusedColor = if (selected) c.primary else c.border)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }
@@ -583,16 +640,16 @@ private fun SmallTopIcon(icon: ImageVector, desc: String, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
-            .size(32.dp)
+            .size(30.dp)
             .clip(RoundedCornerShape(9.dp))
             .background(c.surface)
-            .border(if (focused) 2.dp else 1.dp, if (focused) c.primary else c.border, RoundedCornerShape(9.dp))
+            .flipFocusOutline(focused = focused, cornerRadius = 9.dp)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = desc, tint = c.text, modifier = Modifier.size(16.dp))
+        Icon(icon, contentDescription = desc, tint = c.text, modifier = Modifier.size(15.dp))
     }
 }
 
