@@ -1,6 +1,12 @@
 package com.flipnative.app.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -347,7 +353,11 @@ fun SettingsScreen(
         }
 
         // Floating keyboard overlay for the DS system name: hovering input bar + keyboard
-        if (editingName) {
+        AnimatedVisibility(
+            visible = editingName,
+            enter = fadeIn(tween(170)),
+            exit = fadeOut(tween(130))
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -358,6 +368,11 @@ fun SettingsScreen(
                     ) { editingName = false },
                 contentAlignment = Alignment.BottomCenter
             ) {
+                AnimatedVisibility(
+                    visible = editingName,
+                    enter = slideInVertically(animationSpec = tween(220)) { it / 3 } + fadeIn(tween(180)),
+                    exit = slideOutVertically(animationSpec = tween(150)) { it / 4 } + fadeOut(tween(120))
+                ) {
                 Column(
                     modifier = Modifier
                         .padding(horizontal = 8.dp, vertical = 8.dp)
@@ -438,6 +453,7 @@ fun SettingsScreen(
                             doneLabel = "SAVE"
                         )
                     }
+                }
                 }
             }
         }

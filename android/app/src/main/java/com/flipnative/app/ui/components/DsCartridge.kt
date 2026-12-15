@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -52,6 +53,33 @@ import java.io.File
 
 /** Proportions of the authentic Nintendo DS cartridge front texture (517 × 564). */
 const val DS_CARTRIDGE_ASPECT_RATIO = 517f / 564f
+
+/** Footer strip proportions measured against the authentic 517×564 cartridge shell. */
+internal const val FOOTER_FRACTION = 0.155f
+internal const val FOOTER_VISIBLE_FRACTION = 0.128f
+
+private val ESRB_DRAWABLE = mapOf(
+    "E" to R.drawable.esrb_e,
+    "E10" to R.drawable.esrb_e10,
+    "T" to R.drawable.esrb_t,
+    "M" to R.drawable.esrb_m
+)
+
+/** ESRB ratings for every profiled game (read from the retail front art / ESRB listings). */
+private val RATING_BY_CODE = mapOf(
+    "A2DE" to "E", "A6FE" to "E10", "A8TE" to "E", "AB3E" to "E",
+    "ADAE" to "E", "ADME" to "E", "AFFE" to "E10", "AMCE" to "E",
+    "AMHE" to "T", "AMQE" to "E", "ANUE" to "E", "AOSE" to "E10",
+    "APAE" to "E", "APDE" to "E", "APHE" to "E", "APTE" to "E",
+    "ARGE" to "E", "ARME" to "E", "AWLE" to "T", "AWRE" to "E",
+    "B3RE" to "E", "B6ZE" to "E", "BMUE" to "E10", "BSKE" to "M",
+    "BWBE" to "E10", "C2SE" to "E", "CLJE" to "E", "COLE" to "E",
+    "CPUE" to "E", "IPGE" to "E", "IPKE" to "E", "IRAO" to "E",
+    "IRDO" to "E", "IREO" to "E", "TATE" to "E10", "V2GE" to "E",
+    "VPYT" to "E", "YAYE" to "E", "YF4E" to "E10", "YFTE" to "E",
+    "YFYE" to "E", "YM7E" to "T", "YNGE" to "T", "YP2E" to "E",
+    "YQUE" to "E10", "YW2E" to "E10"
+)
 
 /**
  * Nintendo DS Game Card shell outline matching the authentic cartridge shell silhouette
@@ -206,13 +234,75 @@ fun DsCartridgeCover(
                             }
                         }
                     }
-                    // Plain printed footer strip at the bottom of the label
+                    // Printed footer strip: ESRB rating badge, red Nintendo logo,
+                    // gold Official Nintendo Seal, and NTR/TWL region code.
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(h * 0.085f)
+                            .height(h * FOOTER_FRACTION)
                             .background(if (unsupported) Color(0xFF74757E) else Color(0xFFFBFCFC))
-                    )
+                    ) {
+                        val innerH = h * FOOTER_VISIBLE_FRACTION
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(innerH)
+                                .align(Alignment.TopCenter)
+                                .padding(horizontal = w * 0.047f)
+                                .alpha(if (unsupported) 0.45f else 1f)
+                        ) {
+                            val rating = RATING_BY_CODE[game.gameCode.uppercase()]
+                            val esrbRes = rating?.let { ESRB_DRAWABLE[it] }
+                            if (esrbRes != null) {
+                                val badgeH = innerH * 0.78f
+                                Image(
+                                    painter = painterResource(esrbRes),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .align(Alignment.CenterStart)
+                                        .height(badgeH)
+                                        .width(badgeH * (330f / 461f))
+                                )
+                            }
+                            val logoH = innerH * 0.30f
+                            Image(
+                                painter = painterResource(R.drawable.nintendo_logo),
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .height(logoH)
+                                    .width(logoH * (500f / 124f))
+                            )
+                            val codePrefix = if (game.system.contains("DSi", ignoreCase = true)) "TWL" else "NTR"
+                            val labelCode = "$codePrefix-${game.gameCode.uppercase()}-USA"
+                            Column(
+                                modifier = Modifier.align(Alignment.CenterEnd),
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                val sealH = innerH * 0.64f
+                                Image(
+                                    painter = painterResource(R.drawable.nintendo_seal),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .height(sealH)
+                                        .width(sealH * (500f / 385f))
+                                )
+                                Spacer(Modifier.height(innerH * 0.015f))
+                                Text(
+                                    text = labelCode,
+                                    color = Color(0xFF26262A),
+                                    fontSize = (4.0f * k).coerceAtLeast(3.1f).sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.1.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -283,7 +373,7 @@ fun EmptyDsCartridgeGlyph(modifier: Modifier = Modifier) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(h * 0.085f)
+                    .height(h * FOOTER_FRACTION)
                     .align(Alignment.BottomCenter)
                     .background(c.surface)
             )

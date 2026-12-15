@@ -47,6 +47,39 @@ bool FlipCoreEngine::LoadAndStart(const CoreLaunchConfig& config) {
         return false;
     }
 
+    // Validate precompiled native build metadata when booting a build package
+    {
+        std::string buildDir;
+        const auto slashPos = config.romPath.find_last_of("/\\");
+        if (slashPos != std::string::npos) buildDir = config.romPath.substr(0, slashPos);
+        if (!buildDir.empty()) {
+            std::ifstream aotIn(buildDir + "/aot_index.bin", std::ios::binary);
+            if (aotIn.is_open()) {
+                char magic[8] = {0};
+                aotIn.read(magic, 8);
+                if (aotIn.gcount() == 8 && std::memcmp(magic, "FLIPAOT", 7) == 0) {
+                    uint32_t version = 0, a9 = 0, a7 = 0;
+                    if (magic[7] == '2') {
+                        aotIn.read(reinterpret_cast<char*>(&version), 4);
+                        aotIn.read(reinterpret_cast<char*>(&a9), 4);
+                        aotIn.read(reinterpret_cast<char*>(&a7), 4);
+                    } else {
+                        aotIn.read(reinterpret_cast<char*>(&a9), 4);
+                        aotIn.read(reinterpret_cast<char*>(&a7), 4);
+                        version = 1;
+                    }
+                    FlipLogger::Log(LogSeverity::Info, "FlipCore",
+                                    "Native build package detected: AOT index v%u (ARM9=%u blocks, ARM7=%u blocks)",
+                                    version, a9, a7);
+                }
+            } else if (config.romPath.size() >= 6 &&
+                       config.romPath.compare(config.romPath.size() - 6, 6, ".fnrom") == 0) {
+                FlipLogger::Log(LogSeverity::Warn, "FlipCore",
+                                "Build payload has no aot_index.bin; booting with runtime JIT only");
+            }
+        }
+    }
+
     std::streamsize romSize = romFile.tellg();
     if (romSize <= 512) {
         FlipLogger::Log(LogSeverity::Error, "FlipCore", "ROM file too small (%lld bytes)", static_cast<long long>(romSize));

@@ -8,6 +8,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
@@ -15,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +37,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -82,6 +86,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.launch
 import com.flipnative.app.data.BuildManager
 import com.flipnative.app.model.AppSettings
 import com.flipnative.app.model.GameEntry
@@ -127,6 +135,36 @@ fun LibraryScreen(
     var unsupportedGame by remember { mutableStateOf<GameEntry?>(null) }
     val cardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     var restoreFocusGameId by remember { mutableStateOf<String?>(null) }
+    val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+
+    // Keep the focused cartridge fully inside the viewport with a clean bottom margin,
+    // so D-pad navigation never leaves the focused cartridge clipped by the screen edge.
+    fun ensureCardFullyVisible(index: Int) {
+        scope.launch {
+            withFrameNanos { }
+            val margin = with(density) { 28.dp.toPx() }
+            var info = gridState.layoutInfo
+            var item = info.visibleItemsInfo.firstOrNull { it.index == index }
+            if (item == null) {
+                gridState.scrollToItem(index.coerceAtLeast(0))
+                withFrameNanos { }
+                info = gridState.layoutInfo
+                item = info.visibleItemsInfo.firstOrNull { it.index == index }
+            }
+            val current = item ?: return@launch
+            val itemTop = current.offset.y.toFloat()
+            val itemBottom = itemTop + current.size.height.toFloat()
+            val bottomOverflow = itemBottom - (info.viewportEndOffset.toFloat() - margin)
+            val topOverflow = (info.viewportStartOffset.toFloat() + margin) - itemTop
+            if (bottomOverflow > 0f) {
+                gridState.animateScrollBy(bottomOverflow, tween(180))
+            } else if (topOverflow > 0f) {
+                gridState.animateScrollBy(-topOverflow, tween(180))
+            }
+        }
+    }
 
     // When the game menu closes (Back / controller B), return focus to the exact cover that opened it
     LaunchedEffect(popupGame, unsupportedGame) {
@@ -327,16 +365,18 @@ fun LibraryScreen(
 
                 else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(5),
+                    state = gridState,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    contentPadding = PaddingValues(top = 14.dp, bottom = 32.dp),
+                    contentPadding = PaddingValues(top = 14.dp, bottom = 110.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(filtered, key = { it.id }) { game ->
+                    itemsIndexed(filtered, key = { _, game -> game.id }) { index, game ->
                         val requester = cardFocusRequesters.getOrPut(game.id) { FocusRequester() }
                         LibraryCartridge(
                             game = game,
                             focusRequester = requester,
+                            onFocused = { ensureCardFullyVisible(index) },
                             onClick = { openGame(game) },
                             onMenu = {
                                 restoreFocusGameId = game.id
@@ -354,7 +394,11 @@ fun LibraryScreen(
 
         // Floating custom search keyboard: just the hovering search bar + keyboard.
         // Results appear in the library grid once the user presses DONE / closes the keyboard.
-        if (searchActive) {
+        AnimatedVisibility(
+            visible = searchActive,
+            enter = fadeIn(tween(170)),
+            exit = fadeOut(tween(130))
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -365,6 +409,11 @@ fun LibraryScreen(
                     ) { searchActive = false },
                 contentAlignment = Alignment.BottomCenter
             ) {
+                AnimatedVisibility(
+                    visible = searchActive,
+                    enter = slideInVertically(animationSpec = tween(220)) { it / 3 } + fadeIn(tween(180)),
+                    exit = slideOutVertically(animationSpec = tween(150)) { it / 4 } + fadeOut(tween(120))
+                ) {
                 Column(
                     modifier = Modifier
                         .padding(horizontal = 8.dp, vertical = 8.dp)
@@ -437,9 +486,10 @@ fun LibraryScreen(
                             onKey = { search += it },
                             onBackspace = { search = search.dropLast(1) },
                             onDone = { searchActive = false },
-                            doneLabel = "DONE"
+                            doneLabel = "SEARCH"
                         )
                     }
+                }
                 }
             }
         }
@@ -608,6 +658,7 @@ private fun LibraryNoMatchesState(onClear: () -> Unit) {
 private fun LibraryCartridge(
     game: GameEntry,
     focusRequester: FocusRequester? = null,
+    onFocused: () -> Unit = {},
     onClick: () -> Unit,
     onMenu: () -> Unit
 ) {
@@ -642,7 +693,10 @@ private fun LibraryCartridge(
                 }
             }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged { state ->
+                focused = state.isFocused
+                if (state.isFocused) onFocused()
+            }
             .focusable()
             .combinedClickable(
                 onClickLabel = when {

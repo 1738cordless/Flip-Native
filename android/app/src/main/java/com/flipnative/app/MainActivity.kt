@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
     private var lastBackPressMs = 0L
 
     private var presentation: DualScreenPresentation? = null
+    private val autoBuildJobs = mutableMapOf<String, kotlinx.coroutines.Job>()
 
     private enum class FolderPickTarget { ROMS, BUILDS, SAVES, UNIFIED, DSI }
     private var pendingFolderTarget = FolderPickTarget.ROMS
@@ -202,7 +203,7 @@ class MainActivity : ComponentActivity() {
         settingsRepo = SettingsRepository(this)
         profileRepo = ProfileRepository(this)
         libraryRepo = LibraryRepository(this, profileRepo)
-        buildManager = BuildManager(this, libraryRepo)
+        buildManager = BuildManager(this, libraryRepo) { appSettingsState.value }
 
         appSettingsState.value = settingsRepo.load()
         LogManager.i("App", "Flip Native v${BuildConfig.VERSION_NAME} initialized")
@@ -594,6 +595,27 @@ class MainActivity : ComponentActivity() {
             launchingGameState.value = null
             activeGameState.value = freshEntry
             attachSecondaryPresentation(freshEntry)
+
+            // Direct Play still builds a native package automatically (into Builds/<Game Name>/
+            // and the user's chosen Builds folder) so every launch has native artifacts ready.
+            if (freshEntry.isSupported && !freshEntry.isBuilt) {
+                val key = freshEntry.id
+                if (autoBuildJobs[key]?.isActive != true) {
+                    autoBuildJobs[key] = lifecycleScope.launch {
+                        delay(900)
+                        val outcome = buildManager.compileNativeBuild(
+                            entry = freshEntry,
+                            removeOriginalAfterBuild = false
+                        ) { }
+                        if (outcome.success) {
+                            LogManager.i("App", "Auto native build complete for ${freshEntry.cleanTitle} -> ${outcome.buildDirPath}")
+                            rescanLibrary()
+                        } else {
+                            LogManager.w("App", "Auto native build failed for ${freshEntry.cleanTitle}: ${outcome.error}")
+                        }
+                    }
+                }
+            }
         }
     }
 

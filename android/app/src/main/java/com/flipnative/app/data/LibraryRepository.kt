@@ -150,13 +150,17 @@ class LibraryRepository(
     }
 
     fun getSavePathForGame(entry: GameEntry): String {
-        val dir = if (entry.isBuilt && !entry.buildDirPath.isNullOrBlank()) {
-            File(entry.buildDirPath)
-        } else {
-            savesRootDir
+        savesRootDir.mkdirs()
+        val target = File(savesRootDir, "${entry.buildFolderName}.sav")
+        // Migrate any legacy save stored inside an older build folder so Direct Play auto-builds
+        // and native builds always share the same battery save file.
+        if (!target.exists() && entry.isBuilt && !entry.buildDirPath.isNullOrBlank()) {
+            val legacy = File(entry.buildDirPath, "${entry.buildFolderName}.sav")
+            if (legacy.isFile && legacy.length() > 0) {
+                runCatching { legacy.copyTo(target, overwrite = true) }
+            }
         }
-        dir.mkdirs()
-        return File(dir, "${entry.buildFolderName}.sav").absolutePath
+        return target.absolutePath
     }
 
     fun getStatePathForGame(entry: GameEntry, slot: Int): String {

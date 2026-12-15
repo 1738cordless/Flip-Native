@@ -69,7 +69,7 @@ private data class FlipKey(
  * Flip Native's clean, self-contained on-screen keyboard. Rendered in Compose so it never
  * depends on the system IME, works in immersive fullscreen, keeps the app's focus/swirl
  * language, and is fully navigable with a controller: D-pad moves the highlighted key,
- * A / D-pad Center / Enter types it, Y deletes, X inserts a space, and Back closes.
+ * A / D-pad Center / Enter types it, X deletes, Y confirms (Search / Save), and Back closes.
  */
 @Composable
 fun FlipKeyboard(
@@ -216,14 +216,14 @@ fun FlipKeyboard(
                             activateCurrent(); true
                         }
                         ev.nativeKeyEvent.repeatCount == 0 && (
-                            nativeCode == KeyEvent.KEYCODE_BUTTON_Y
+                            nativeCode == KeyEvent.KEYCODE_BUTTON_X
                             ) -> {
                             onBackspace(); true
                         }
                         ev.nativeKeyEvent.repeatCount == 0 && (
-                            nativeCode == KeyEvent.KEYCODE_BUTTON_X
+                            nativeCode == KeyEvent.KEYCODE_BUTTON_Y
                             ) -> {
-                            onKey(" "); true
+                            onDone(); true
                         }
                         else -> false
                     }
