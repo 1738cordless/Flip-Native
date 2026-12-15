@@ -1,11 +1,19 @@
 package com.flipnative.app.ui.theme
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
@@ -25,7 +33,19 @@ data class FlipPalette(
     val textMuted: Color,
     val textDim: Color,
     val danger: Color,
-    val isDark: Boolean
+    val isDark: Boolean,
+    // Nintendo DS cartridge physical-object tokens (shared across grid, hero, and launch screens)
+    val cartridgeShellTop: Color,
+    val cartridgeShellBottom: Color,
+    val cartridgeShellEdge: Color,
+    val cartridgeLabel: Color,
+    val cartridgeLabelBorder: Color,
+    val cartridgeText: Color,
+    val cartridgeTextDim: Color,
+    val cartridgeBadge: Color,
+    val cartridgeUnsupportedShellTop: Color,
+    val cartridgeUnsupportedShellBottom: Color,
+    val cartridgeUnsupportedLabel: Color
 )
 
 val DarkFlipPalette = FlipPalette(
@@ -43,7 +63,18 @@ val DarkFlipPalette = FlipPalette(
     textMuted = Color(0xFFA1A1AA),
     textDim = Color(0xFF52525B),
     danger = Color(0xFFEF4444),
-    isDark = true
+    isDark = true,
+    cartridgeShellTop = Color(0xFF2F3038),
+    cartridgeShellBottom = Color(0xFF17181D),
+    cartridgeShellEdge = Color(0xFF454754),
+    cartridgeLabel = Color(0xFF111116),
+    cartridgeLabelBorder = Color(0xFF30313A),
+    cartridgeText = Color(0xFFF7F7F9),
+    cartridgeTextDim = Color(0xFF8B8C97),
+    cartridgeBadge = Color(0xFFFFFFFF),
+    cartridgeUnsupportedShellTop = Color(0xFF16171B),
+    cartridgeUnsupportedShellBottom = Color(0xFF0B0B0E),
+    cartridgeUnsupportedLabel = Color(0xFF08080A)
 )
 
 val LightFlipPalette = FlipPalette(
@@ -61,10 +92,46 @@ val LightFlipPalette = FlipPalette(
     textMuted = Color(0xFF52525B),
     textDim = Color(0xFF8E8E98),
     danger = Color(0xFFDC2626),
-    isDark = false
+    isDark = false,
+    cartridgeShellTop = Color(0xFF2F3038),
+    cartridgeShellBottom = Color(0xFF17181D),
+    cartridgeShellEdge = Color(0xFF454754),
+    cartridgeLabel = Color(0xFFFFFFFF),
+    cartridgeLabelBorder = Color(0xFFD9D9E0),
+    cartridgeText = Color(0xFF09090B),
+    cartridgeTextDim = Color(0xFF52525B),
+    cartridgeBadge = Color(0xFFFFFFFF),
+    cartridgeUnsupportedShellTop = Color(0xFF1B1C21),
+    cartridgeUnsupportedShellBottom = Color(0xFF0D0E11),
+    cartridgeUnsupportedLabel = Color(0xFF111114)
 )
 
 val LocalFlipPalette = staticCompositionLocalOf { DarkFlipPalette }
+
+/**
+ * Shared app-wide continuous swirl angle (0..360 deg) driven by one infinite transition
+ * mounted at the theme root. Every focused element reads this single continuous phase, so
+ * moving focus between cartridges, buttons, or screens never resets or jumps the
+ * swirl/breathing animation.
+ */
+val LocalFlipSwirlAngle = staticCompositionLocalOf<State<Float>> { mutableFloatStateOf(0f) }
+
+@Composable
+fun ProvideFlipSwirlClock(content: @Composable () -> Unit) {
+    val transition = rememberInfiniteTransition(label = "globalFlipSwirlClock")
+    val angleState = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 5200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "globalSwirlAngle"
+    )
+    CompositionLocalProvider(LocalFlipSwirlAngle provides angleState) {
+        content()
+    }
+}
 
 object FlipColors {
     val current: FlipPalette
@@ -124,9 +191,11 @@ fun FlipNativeTheme(
     }
 
     CompositionLocalProvider(LocalFlipPalette provides palette) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            content = content
-        )
+        ProvideFlipSwirlClock {
+            MaterialTheme(
+                colorScheme = colorScheme,
+                content = content
+            )
+        }
     }
 }

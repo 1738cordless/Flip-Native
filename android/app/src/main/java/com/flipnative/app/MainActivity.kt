@@ -22,9 +22,7 @@ import androidx.compose.animation.togetherWith
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
@@ -37,10 +35,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
@@ -48,6 +45,7 @@ import androidx.lifecycle.lifecycleScope
 import com.flipnative.app.data.*
 import com.flipnative.app.engine.*
 import com.flipnative.app.model.*
+import com.flipnative.app.ui.components.DsCartridgeCover
 import com.flipnative.app.ui.components.ErrorLogDialog
 import com.flipnative.app.ui.components.ErrorPrompt
 import com.flipnative.app.ui.components.SystemStatusReadout
@@ -665,26 +663,11 @@ private fun GameLaunchOverlay(game: GameEntry, stage: String) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.padding(32.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(80.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(c.surface)
-                    .border(1.dp, c.borderStrong, RoundedCornerShape(18.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (game.icon != null) {
-                    Image(
-                        bitmap = game.icon.asImageBitmap(),
-                        contentDescription = null,
-                        filterQuality = FilterQuality.None,
-                        modifier = Modifier.size(56.dp)
-                    )
-                } else {
-                    Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = c.primary, modifier = Modifier.size(36.dp))
-                }
-            }
-            Text(game.cleanTitle, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            DsCartridgeCover(
+                game = game,
+                modifier = Modifier.width(104.dp)
+            )
+            Text(game.cleanTitle, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Text("${game.publisher} • ${game.genre} • ${game.releaseYear}", color = c.textMuted, fontSize = 11.sp)
             LinearProgressIndicator(
                 color = c.primary,

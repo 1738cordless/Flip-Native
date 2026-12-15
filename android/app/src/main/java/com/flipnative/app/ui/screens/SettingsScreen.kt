@@ -314,7 +314,11 @@ private fun ThemeTogglePill(
         modifier = modifier
             .clip(RoundedCornerShape(11.dp))
             .background(if (selected) c.primary else c.bg)
-            .border(if (focused) 2.dp else 1.dp, if (focused || selected) c.primary else c.border, RoundedCornerShape(11.dp))
+            .flipFocusOutline(
+                focused = focused,
+                cornerRadius = 11.dp,
+                unfocusedColor = if (selected) c.primary else c.border
+            )
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }
