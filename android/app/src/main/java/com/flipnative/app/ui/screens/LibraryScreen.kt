@@ -1,5 +1,6 @@
 package com.flipnative.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -458,7 +459,18 @@ private fun FloatingGamePopup(
     var buildProgress by remember { mutableStateOf<BuildProgress?>(null) }
     var justBuilt by remember { mutableStateOf(game.isBuilt) }
 
+    val primaryFocusRequester = remember { FocusRequester() }
     val directPreferred = alwaysDirectLaunch || game.profile.directLaunchFromRom
+
+    // Controller B / Back closes the popup cleanly instead of exiting the app
+    BackHandler(enabled = !building) {
+        onDismiss()
+    }
+
+    // Automatically move controller focus straight onto the primary popup button on open
+    LaunchedEffect(game.id) {
+        runCatching { primaryFocusRequester.requestFocus() }
+    }
 
     Box(
         modifier = Modifier
@@ -551,26 +563,36 @@ private fun FloatingGamePopup(
                         Text(buildProgress!!.stage, color = c.textMuted, fontSize = 11.sp)
                     }
                 } else {
-                    // If game isn't built yet and user wants to build, show clean optional remove-source toggle
+                    // If game isn't built yet and user wants to build, show clean optional remove-source toggle (controller focusable!)
                     if (!justBuilt && !game.sourceUri.isNullOrBlank()) {
+                        var checkFocused by remember { mutableStateOf(false) }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
+                                .flipFocusOutline(focused = checkFocused, cornerRadius = 10.dp, unfocusedColor = Color.Transparent)
+                                .onFocusChanged { checkFocused = it.isFocused }
+                                .focusable()
                                 .clickable { removeOriginal = !removeOriginal }
-                                .padding(vertical = 2.dp)
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
                         ) {
                             Checkbox(checked = removeOriginal, onCheckedChange = { removeOriginal = it })
                             Text("Remove original .nds after verified build", color = c.textMuted, fontSize = 11.sp)
                         }
                     }
 
-                    // Primary & Secondary Action Buttons
+                    // Primary & Secondary Action Buttons (full D-pad/controller focus + swirl outline!)
+                    var primaryFocused by remember { mutableStateOf(false) }
                     if (justBuilt || directPreferred) {
                         Button(
                             onClick = onPlay,
-                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .focusRequester(primaryFocusRequester)
+                                .flipFocusOutline(focused = primaryFocused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
+                                .onFocusChanged { primaryFocused = it.isFocused },
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -594,7 +616,12 @@ private fun FloatingGamePopup(
                                     }
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .focusRequester(primaryFocusRequester)
+                                .flipFocusOutline(focused = primaryFocused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
+                                .onFocusChanged { primaryFocused = it.isFocused },
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(17.dp))
@@ -604,10 +631,17 @@ private fun FloatingGamePopup(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        var leftBtnFocused by remember { mutableStateOf(false) }
+                        var rightBtnFocused by remember { mutableStateOf(false) }
+
                         if (!justBuilt && !directPreferred) {
                             OutlinedButton(
                                 onClick = onPlay,
-                                modifier = Modifier.weight(1f).height(42.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .flipFocusOutline(focused = leftBtnFocused, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
+                                    .onFocusChanged { leftBtnFocused = it.isFocused },
                                 shape = RoundedCornerShape(11.dp)
                             ) {
                                 Text("Direct Play", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -627,7 +661,11 @@ private fun FloatingGamePopup(
                                         }
                                     }
                                 },
-                                modifier = Modifier.weight(1f).height(42.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .flipFocusOutline(focused = leftBtnFocused, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
+                                    .onFocusChanged { leftBtnFocused = it.isFocused },
                                 shape = RoundedCornerShape(11.dp)
                             ) {
                                 Text("Make Build", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -640,7 +678,11 @@ private fun FloatingGamePopup(
                                         onBuildSuccess()
                                     }
                                 },
-                                modifier = Modifier.weight(1f).height(42.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .flipFocusOutline(focused = leftBtnFocused, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
+                                    .onFocusChanged { leftBtnFocused = it.isFocused },
                                 shape = RoundedCornerShape(11.dp)
                             ) {
                                 Text("Delete Build", fontSize = 12.sp, color = c.danger)
@@ -649,7 +691,11 @@ private fun FloatingGamePopup(
 
                         OutlinedButton(
                             onClick = onOpenProfile,
-                            modifier = Modifier.weight(1f).height(42.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .flipFocusOutline(focused = rightBtnFocused, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
+                                .onFocusChanged { rightBtnFocused = it.isFocused },
                             shape = RoundedCornerShape(11.dp)
                         ) {
                             Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(15.dp))

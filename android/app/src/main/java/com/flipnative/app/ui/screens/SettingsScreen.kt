@@ -175,6 +175,14 @@ fun SettingsScreen(
             HorizontalDivider(color = c.border)
 
             SettingsToggle(
+                title = "Hide All Touch Controls",
+                subtitle = "Disable on-screen buttons across all games (ideal for handhelds)",
+                checked = !settings.showTouchControls
+            ) { hide -> onUpdateSettings(settings.copy(showTouchControls = !hide)) }
+
+            HorizontalDivider(color = c.border)
+
+            SettingsToggle(
                 title = "Auto-Hide Touch on Gamepad Input",
                 subtitle = "Hide touch overlay when using physical controls",
                 checked = settings.autoHideTouchOnGamepad
@@ -184,7 +192,7 @@ fun SettingsScreen(
             Slider(
                 value = settings.touchOpacity,
                 onValueChange = { onUpdateSettings(settings.copy(touchOpacity = it)) },
-                valueRange = 0.2f..0.95f
+                valueRange = 0f..1f
             )
 
             HorizontalDivider(color = c.border)
