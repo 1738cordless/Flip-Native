@@ -25,9 +25,9 @@ import androidx.compose.ui.unit.dp
 import com.flipnative.app.ui.theme.FlipColors
 
 /**
- * Razor-thin (1.5dp), zero-bloom, duo-tone monochrome animated swirl focus outline.
- * Uses a rotated SweepGradient shader so the rounded border stays razor-sharp and stationary
- * while the black & white duo-tone swirl flows smoothly around the focused element.
+ * Razor-thin (1.5dp), zero-bloom, calm fluid duo-tone monochrome swirl focus outline.
+ * Re-binds the rotated SweepGradient shader per animation frame so the liquid black & white
+ * highlight glides smoothly and calmly around the stationary rounded border.
  */
 fun Modifier.flipFocusOutline(
     focused: Boolean,
@@ -54,54 +54,58 @@ fun Modifier.flipFocusOutline(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2200, easing = LinearEasing),
+                animation = tween(durationMillis = 4800, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "swirlAngle"
         )
 
+        // Smooth, calm symmetrical duo-tone stops (no harsh jumps, zero bloom)
         val argbColors = remember(c.isDark) {
             if (c.isDark) {
                 intArrayOf(
                     Color(0xFFFFFFFF).toArgb(),
-                    Color(0xFFA1A1AA).toArgb(),
-                    Color(0xFF18181B).toArgb(),
-                    Color(0xFFFFFFFF).toArgb(),
-                    Color(0xFF71717A).toArgb(),
-                    Color(0xFF18181B).toArgb(),
+                    Color(0xFFB4B4BC).toArgb(),
+                    Color(0xFF4A4A54).toArgb(),
+                    Color(0xFF18181D).toArgb(),
+                    Color(0xFF4A4A54).toArgb(),
+                    Color(0xFFB4B4BC).toArgb(),
                     Color(0xFFFFFFFF).toArgb()
                 )
             } else {
                 intArrayOf(
                     Color(0xFF09090B).toArgb(),
-                    Color(0xFF71717A).toArgb(),
-                    Color(0xFFE4E4E7).toArgb(),
-                    Color(0xFF09090B).toArgb(),
                     Color(0xFF52525B).toArgb(),
-                    Color(0xFFE4E4E7).toArgb(),
+                    Color(0xFFA1A1AA).toArgb(),
+                    Color(0xFFEAEAEF).toArgb(),
+                    Color(0xFFA1A1AA).toArgb(),
+                    Color(0xFF52525B).toArgb(),
                     Color(0xFF09090B).toArgb()
                 )
             }
         }
 
-        val brush = object : ShaderBrush() {
-            override fun createShader(size: Size): Shader {
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val shader = SweepGradient(cx, cy, argbColors, null)
-                val matrix = Matrix()
-                matrix.setRotate(angle, cx, cy)
-                shader.setLocalMatrix(matrix)
-                return shader
-            }
-        }
+        val matrix = remember { Matrix() }
 
         this.drawWithContent {
             drawContent()
             val cr = cornerRadius.toPx()
             val sw = strokeWidth.toPx()
+            val currentAngle = angle
+            // Constructing ShaderBrush inside drawWithContent ensures the rotated shader updates every frame
+            val animatedBrush = object : ShaderBrush() {
+                override fun createShader(size: Size): Shader {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val shader = SweepGradient(cx, cy, argbColors, null)
+                    matrix.reset()
+                    matrix.setRotate(currentAngle, cx, cy)
+                    shader.setLocalMatrix(matrix)
+                    return shader
+                }
+            }
             drawRoundRect(
-                brush = brush,
+                brush = animatedBrush,
                 cornerRadius = CornerRadius(cr, cr),
                 style = Stroke(width = sw)
             )
