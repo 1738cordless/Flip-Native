@@ -8,6 +8,7 @@ import android.view.Display
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -104,6 +105,22 @@ class MainActivity : ComponentActivity() {
         refreshSecondaryDisplay()
         rescanLibrary()
 
+        // Ensure Android Back button & Back gesture cleanly toggle the animated Floating Quick Menu
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    activeGameState.value != null -> {
+                        val next = !quickMenuOpenState.value
+                        quickMenuOpenState.value = next
+                        sessionController.setPaused(next)
+                    }
+                    buildTargetState.value != null -> buildTargetState.value = null
+                    profileTargetState.value != null -> profileTargetState.value = null
+                    else -> finish()
+                }
+            }
+        })
+
         setContent {
             FlipNativeTheme {
                 val snackbarHostState = remember { SnackbarHostState() }
@@ -136,13 +153,16 @@ class MainActivity : ComponentActivity() {
                         menuOpen = quickMenuOpenState.value,
                         onSwapScreens = { toggleSwapScreens() },
                         onSelectLayout = { layoutModeState.value = it },
-                        onCycleLayout = { cycleLayout() },
                         onSelectShader = { shaderId ->
                             val glsl = profileRepo.loadShaderSource(shaderId)
                             presentation?.updateShader(glsl)
                             glsl
                         },
                         onToggleMenu = { quickMenuOpenState.value = it },
+                        onUpdateSettings = { updated ->
+                            appSettingsState.value = updated
+                            settingsRepo.save(updated)
+                        },
                         onSaveState = { slot ->
                             val ok = FlipNativeBridge.nativeSaveState(libraryRepo.getStatePathForGame(activeGame!!, slot))
                             snackbarMessageState.value = if (ok) "Saved state to Slot $slot" else "Failed to save state"
@@ -256,7 +276,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchGame(entry: GameEntry) {
+        if (!entry.isSupported) {
+            snackbarMessageState.value = "${entry.cleanTitle} is not supported yet"
+            return
+        }
         lifecycleScope.launch {
+            // Direct Play pre-warms profile + shader pipeline identically to Native Build (without creating a build folder)
+            val modeLabel = if (entry.isBuilt) "Native Build" else "Direct Play"
+            LogManager.i(
+                "Launch",
+                "$modeLabel pre-warm: ${entry.cleanTitle} [${entry.gameCode}] -> shader=${entry.profile.shaderProfile}, JIT=${entry.profile.jitEnabled} (block=${entry.profile.jitMaxBlockSize}), battery=${entry.profile.batteryMode.id}"
+            )
+            // Pre-load shader source into memory before GL surface init
+            profileRepo.loadShaderSource(entry.profile.shaderProfile)
+
             val romPath = libraryRepo.ensureDirectPlayPath(entry)
             if (romPath == null) {
                 snackbarMessageState.value = "Could not open ${entry.cleanTitle}"

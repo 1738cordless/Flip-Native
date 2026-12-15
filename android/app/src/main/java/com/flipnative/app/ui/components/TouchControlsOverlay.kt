@@ -6,13 +6,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material.icons.filled.ViewAgenda
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -20,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -31,144 +23,72 @@ import com.flipnative.app.ui.theme.FlipPrimary
 import com.flipnative.app.ui.theme.FlipSecondary
 
 /**
- * melonDS / DraStic-inspired on-screen touch controller overlay + instant QoL action bar
- * (Swap Screens, Cycle Layout, Fast Forward, Mic Blow, Pause Menu).
+ * Minimal, clean translucent touch controls (no top bar clutter — the Floating Quick Menu
+ * opens cleanly when pressing the Back button or Mode hotkey).
  */
 @Composable
 fun TouchControlsOverlay(
     showControls: Boolean,
     opacity: Float,
-    fastForwardActive: Boolean,
     onButtonChange: (DsButton, Boolean) -> Unit,
-    onSwapScreens: () -> Unit,
-    onCycleLayout: () -> Unit,
-    onToggleFastForward: () -> Unit,
-    onMicBlowChange: (Boolean) -> Unit,
-    onOpenMenu: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier = modifier.fillMaxSize()) {
-        // Top QoL pill bar (always accessible via touch or hotkey)
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 8.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xAA0B0E14))
-                .border(1.dp, Color(0x4438BDF8), RoundedCornerShape(24.dp))
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            QolIconPill(Icons.Default.SwapVert, "Swap", false, onSwapScreens)
-            QolIconPill(Icons.Default.ViewAgenda, "Layout", false, onCycleLayout)
-            QolIconPill(Icons.Default.FastForward, "FF", fastForwardActive, onToggleFastForward)
-            // Hold-to-blow Mic pill
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0x33FFFFFF))
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onPress = {
-                                onMicBlowChange(true)
-                                tryAwaitRelease()
-                                onMicBlowChange(false)
-                            }
-                        )
-                    }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Icon(Icons.Default.Mic, contentDescription = "Mic Blow", tint = Color.White, modifier = Modifier.size(16.dp))
-            }
-            QolIconPill(Icons.Default.Menu, "Menu", false, onOpenMenu)
-        }
+    if (!showControls) return
 
-        if (!showControls) return
-
-        // L & R Shoulder Buttons
+    Box(modifier = modifier.fillMaxSize().alpha(opacity)) {
+        // L & R Minimal Shoulder Triggers
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .padding(horizontal = 16.dp, vertical = 48.dp)
-                .alpha(opacity),
+                .padding(horizontal = 18.dp, vertical = 18.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            ShoulderButton("L", DsButton.L, onButtonChange)
-            ShoulderButton("R", DsButton.R, onButtonChange)
+            MinimalShoulder("L", DsButton.L, onButtonChange)
+            MinimalShoulder("R", DsButton.R, onButtonChange)
         }
 
-        // Bottom Left D-Pad
+        // Bottom Left Minimal D-Pad
         Box(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 20.dp, bottom = 36.dp)
-                .size(144.dp)
-                .alpha(opacity)
+                .padding(start = 22.dp, bottom = 34.dp)
+                .size(138.dp)
         ) {
-            TouchKey("▲", DsButton.UP, onButtonChange, 46.dp, Modifier.align(Alignment.TopCenter))
-            TouchKey("▼", DsButton.DOWN, onButtonChange, 46.dp, Modifier.align(Alignment.BottomCenter))
-            TouchKey("◀", DsButton.LEFT, onButtonChange, 46.dp, Modifier.align(Alignment.CenterStart))
-            TouchKey("▶", DsButton.RIGHT, onButtonChange, 46.dp, Modifier.align(Alignment.CenterEnd))
+            MinimalKey("▲", DsButton.UP, onButtonChange, 44.dp, Modifier.align(Alignment.TopCenter))
+            MinimalKey("▼", DsButton.DOWN, onButtonChange, 44.dp, Modifier.align(Alignment.BottomCenter))
+            MinimalKey("◀", DsButton.LEFT, onButtonChange, 44.dp, Modifier.align(Alignment.CenterStart))
+            MinimalKey("▶", DsButton.RIGHT, onButtonChange, 44.dp, Modifier.align(Alignment.CenterEnd))
         }
 
-        // Bottom Right ABXY Diamond
+        // Bottom Right Minimal ABXY Diamond
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 36.dp)
-                .size(144.dp)
-                .alpha(opacity)
+                .padding(end = 22.dp, bottom = 34.dp)
+                .size(138.dp)
         ) {
-            TouchKey("X", DsButton.X, onButtonChange, 48.dp, Modifier.align(Alignment.TopCenter), FlipPrimary)
-            TouchKey("B", DsButton.B, onButtonChange, 48.dp, Modifier.align(Alignment.BottomCenter), FlipSecondary)
-            TouchKey("Y", DsButton.Y, onButtonChange, 48.dp, Modifier.align(Alignment.CenterStart), FlipSecondary)
-            TouchKey("A", DsButton.A, onButtonChange, 48.dp, Modifier.align(Alignment.CenterEnd), FlipPrimary)
+            MinimalKey("X", DsButton.X, onButtonChange, 46.dp, Modifier.align(Alignment.TopCenter), FlipPrimary)
+            MinimalKey("B", DsButton.B, onButtonChange, 46.dp, Modifier.align(Alignment.BottomCenter), FlipSecondary)
+            MinimalKey("Y", DsButton.Y, onButtonChange, 46.dp, Modifier.align(Alignment.CenterStart), FlipSecondary)
+            MinimalKey("A", DsButton.A, onButtonChange, 46.dp, Modifier.align(Alignment.CenterEnd), FlipPrimary)
         }
 
-        // Bottom Center SELECT & START
+        // Bottom Center Minimal SELECT & START
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 14.dp)
-                .alpha(opacity),
-            horizontalArrangement = Arrangement.spacedBy(18.dp)
+                .padding(bottom = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            SmallPillButton("SELECT", DsButton.SELECT, onButtonChange)
-            SmallPillButton("START", DsButton.START, onButtonChange)
+            MinimalPill("SELECT", DsButton.SELECT, onButtonChange)
+            MinimalPill("START", DsButton.START, onButtonChange)
         }
     }
 }
 
 @Composable
-private fun QolIconPill(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (active) FlipPrimary else Color(0x33FFFFFF))
-            .pointerInput(onClick) { detectTapGestures(onTap = { onClick() }) }
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Icon(
-            icon,
-            contentDescription = label,
-            tint = if (active) Color(0xFF031522) else Color.White,
-            modifier = Modifier.size(16.dp)
-        )
-        Text(
-            label,
-            color = if (active) Color(0xFF031522) else Color.White,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
-}
-
-@Composable
-private fun TouchKey(
+private fun MinimalKey(
     label: String,
     button: DsButton,
     onButtonChange: (DsButton, Boolean) -> Unit,
@@ -180,8 +100,8 @@ private fun TouchKey(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(Color(0x99131926))
-            .border(1.5.dp, accent.copy(alpha = 0.7f), CircleShape)
+            .background(Color(0x550A0E17))
+            .border(1.dp, accent.copy(alpha = 0.45f), CircleShape)
             .pointerInput(button) {
                 detectTapGestures(
                     onPress = {
@@ -193,49 +113,49 @@ private fun TouchKey(
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text(label, color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
     }
 }
 
 @Composable
-private fun ShoulderButton(
+private fun MinimalShoulder(
     label: String,
     button: DsButton,
     onButtonChange: (DsButton, Boolean) -> Unit
 ) {
     Box(
         modifier = Modifier
-            .width(72.dp)
-            .height(34.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0x99131926))
-            .border(1.5.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-            .pointerInput(button) {
-                detectTapGestures(
-                    onPress = {
-                        onButtonChange(button, true)
-                        tryAwaitRelease()
-                        onButtonChange(button, false)
-                    }
-                )
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Text(label, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-    }
-}
-
-@Composable
-private fun SmallPillButton(
-    label: String,
-    button: DsButton,
-    onButtonChange: (DsButton, Boolean) -> Unit
-) {
-    Box(
-        modifier = Modifier
+            .width(66.dp)
+            .height(30.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0x99131926))
-            .border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .background(Color(0x550A0E17))
+            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .pointerInput(button) {
+                detectTapGestures(
+                    onPress = {
+                        onButtonChange(button, true)
+                        tryAwaitRelease()
+                        onButtonChange(button, false)
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun MinimalPill(
+    label: String,
+    button: DsButton,
+    onButtonChange: (DsButton, Boolean) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0x550A0E17))
+            .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
             .pointerInput(button) {
                 detectTapGestures(
                     onPress = {
@@ -245,9 +165,9 @@ private fun SmallPillButton(
                     }
                 )
             }
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
     }
 }
