@@ -11,23 +11,29 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material.icons.filled.VideogameAsset
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,17 +42,15 @@ import androidx.lifecycle.lifecycleScope
 import com.flipnative.app.data.*
 import com.flipnative.app.engine.*
 import com.flipnative.app.model.*
+import com.flipnative.app.ui.components.ErrorLogDialog
+import com.flipnative.app.ui.components.ErrorPrompt
 import com.flipnative.app.ui.components.UpdateSheet
 import com.flipnative.app.ui.screens.*
 import com.flipnative.app.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class MainTab(val label: String) {
-    LIBRARY("Library"),
-    SETTINGS("Settings"),
-    LOGS("Logs")
-}
+private enum class TopSection { LIBRARY, SETTINGS }
 
 class MainActivity : ComponentActivity() {
     private lateinit var settingsRepo: SettingsRepository
@@ -62,14 +66,15 @@ class MainActivity : ComponentActivity() {
     private var scanningState = mutableStateOf(false)
     private var dualScreenDisplayState = mutableStateOf<Display?>(null)
 
+    private var activeSectionState = mutableStateOf(TopSection.LIBRARY)
     private var launchingGameState = mutableStateOf<GameEntry?>(null)
     private var launchingStageState = mutableStateOf("")
     private var activeGameState = mutableStateOf<GameEntry?>(null)
-    private var buildTargetState = mutableStateOf<GameEntry?>(null)
     private var profileTargetState = mutableStateOf<GameEntry?>(null)
 
     private var availableUpdateState = mutableStateOf<ReleaseInfo?>(null)
     private var showUpdaterSheetState = mutableStateOf(false)
+    private var errorPromptState = mutableStateOf<ErrorPrompt?>(null)
 
     private var screensSwappedState = mutableStateOf(false)
     private var layoutModeState = mutableStateOf(ScreenLayoutMode.STACKED)
@@ -113,21 +118,19 @@ class MainActivity : ComponentActivity() {
         buildManager = BuildManager(this, libraryRepo)
 
         appSettingsState.value = settingsRepo.load()
-        LogManager.i("App", "Flip Native v${BuildConfig.VERSION_NAME} initialized (${profileRepo.getBundledProfileCount()} profiles)")
+        LogManager.i("App", "Flip Native v${BuildConfig.VERSION_NAME} initialized")
 
         val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         dm.registerDisplayListener(displayListener, null)
         refreshSecondaryDisplay()
         rescanLibrary()
 
-        // Non-intrusive background update check
         lifecycleScope.launch {
             UpdateManager.checkForUpdate().onSuccess { rel ->
                 availableUpdateState.value = rel
             }
         }
 
-        // Back button & Back gesture cleanly toggle the animated Floating Quick Menu
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
@@ -136,15 +139,17 @@ class MainActivity : ComponentActivity() {
                         quickMenuOpenState.value = next
                         sessionController.setPaused(next)
                     }
-                    buildTargetState.value != null -> buildTargetState.value = null
                     profileTargetState.value != null -> profileTargetState.value = null
+                    activeSectionState.value == TopSection.SETTINGS -> activeSectionState.value = TopSection.LIBRARY
                     else -> finish()
                 }
             }
         })
 
         setContent {
-            FlipNativeTheme {
+            val settings by appSettingsState
+            FlipNativeTheme(darkTheme = settings.darkTheme) {
+                val c = FlipColors.current
                 val snackbarHostState = remember { SnackbarHostState() }
                 val pendingMsg by snackbarMessageState
                 LaunchedEffect(pendingMsg) {
@@ -156,14 +161,25 @@ class MainActivity : ComponentActivity() {
 
                 val launchingGame by launchingGameState
                 val activeGame by activeGameState
-                val buildTarget by buildTargetState
                 val profileTarget by profileTargetState
-                val settings by appSettingsState
                 val dualDisplay by dualScreenDisplayState
                 val dualActive = dualDisplay != null && settings.dualScreenAutoDetect
 
-                if (launchingGame != null) {
-                    // Clean Monochrome Game Loading Screen
+                if (!settings.setupCompleted) {
+                    SetupScreen(
+                        settings = settings,
+                        onUpdateSettings = { updated ->
+                            appSettingsState.value = updated
+                            settingsRepo.save(updated)
+                        },
+                        onPickRomFolder = { folderPicker.launch(null) },
+                        onFinishSetup = {
+                            val done = appSettingsState.value.copy(setupCompleted = true)
+                            appSettingsState.value = done
+                            settingsRepo.save(done)
+                        }
+                    )
+                } else if (launchingGame != null) {
                     GameLaunchOverlay(game = launchingGame!!, stage = launchingStageState.value)
                 } else if (activeGame != null) {
                     PlayScreen(
@@ -196,17 +212,6 @@ class MainActivity : ComponentActivity() {
                         onShareLogs = { LogManager.shareLogs(this@MainActivity) },
                         onExitGame = { stopActiveGame() }
                     )
-                } else if (buildTarget != null) {
-                    BuildScreen(
-                        game = buildTarget!!,
-                        buildManager = buildManager,
-                        onBack = { buildTargetState.value = null },
-                        onBuildChanged = { rescanLibrary() },
-                        onPlayGame = { g ->
-                            buildTargetState.value = null
-                            launchGame(g)
-                        }
-                    )
                 } else if (profileTarget != null) {
                     ProfileEditorScreen(
                         game = profileTarget!!,
@@ -216,78 +221,100 @@ class MainActivity : ComponentActivity() {
                             profileRepo.saveUserOverride(updatedProfile)
                             profileTargetState.value = null
                             rescanLibrary()
-                            snackbarMessageState.value = "Saved per-game config for ${updatedProfile.cleanTitle}"
+                            snackbarMessageState.value = "Saved config for ${updatedProfile.cleanTitle}"
                         },
                         onReset = {
                             profileRepo.resetUserOverride(profileTarget!!.gameCode)
                             profileTargetState.value = null
                             rescanLibrary()
-                            snackbarMessageState.value = "Reset to bundled profile"
+                            snackbarMessageState.value = "Reset to default profile"
                         },
                         onBack = { profileTargetState.value = null }
                     )
                 } else {
-                    var selectedTab by remember { mutableStateOf(MainTab.LIBRARY) }
+                    val activeSection by activeSectionState
                     Scaffold(
-                        containerColor = FlipBg,
+                        containerColor = c.bg,
                         snackbarHost = { SnackbarHost(snackbarHostState) },
-                        bottomBar = {
-                            Column {
-                                HorizontalDivider(color = FlipBorder, thickness = 1.dp)
-                                NavigationBar(containerColor = FlipBg) {
-                                    NavigationBarItem(
-                                        selected = selectedTab == MainTab.LIBRARY,
-                                        onClick = { selectedTab = MainTab.LIBRARY },
-                                        icon = { Icon(Icons.Default.SportsEsports, contentDescription = null) },
-                                        label = { Text("Library", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
-                                    )
-                                    NavigationBarItem(
-                                        selected = selectedTab == MainTab.SETTINGS,
-                                        onClick = { selectedTab = MainTab.SETTINGS },
-                                        icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                                        label = { Text("Settings", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
-                                    )
-                                    NavigationBarItem(
-                                        selected = selectedTab == MainTab.LOGS,
-                                        onClick = { selectedTab = MainTab.LOGS },
-                                        icon = { Icon(Icons.Default.BugReport, contentDescription = null) },
-                                        label = { Text("Logs", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
-                                    )
+                        topBar = {
+                            // Ultra-Compact Sleek Top Bar (Library & Settings icons only — zero bottom bar, zero Logs tab!)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(c.bg)
+                                    .statusBarsPadding()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // Left: Compact Library & Settings Nav Pills
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    TopNavPill(
+                                        icon = Icons.Default.Apps,
+                                        label = "Library",
+                                        selected = activeSection == TopSection.LIBRARY
+                                    ) { activeSectionState.value = TopSection.LIBRARY }
+
+                                    TopNavPill(
+                                        icon = Icons.Default.Settings,
+                                        label = "Settings",
+                                        selected = activeSection == TopSection.SETTINGS
+                                    ) { activeSectionState.value = TopSection.SETTINGS }
+                                }
+
+                                // Right: Compact Utility Icons (Update pill if newer, Folder, Refresh)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (availableUpdateState.value?.isNewer == true) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(c.primary)
+                                                .clickable { showUpdaterSheetState.value = true }
+                                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                        ) {
+                                            Text("UPDATE", color = c.onPrimary, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 0.7.sp)
+                                        }
+                                    }
+                                    if (activeSection == TopSection.LIBRARY) {
+                                        SmallTopIcon(Icons.Default.CreateNewFolder, "Pick Folder") { folderPicker.launch(null) }
+                                        SmallTopIcon(Icons.Default.Refresh, "Rescan") { rescanLibrary() }
+                                    }
                                 }
                             }
                         }
                     ) { innerPadding ->
                         Box(Modifier.fillMaxSize().padding(innerPadding)) {
-                            when (selectedTab) {
-                                MainTab.LIBRARY -> LibraryScreen(
-                                    games = gamesState.value,
-                                    isScanning = scanningState.value,
-                                    bundledProfileCount = profileRepo.getBundledProfileCount(),
-                                    romFolderLabel = settings.romFolderDisplayName,
-                                    dualScreenDetected = dualDisplay != null,
-                                    availableUpdate = availableUpdateState.value,
-                                    onOpenUpdater = { showUpdaterSheetState.value = true },
-                                    onPickRomFolder = { folderPicker.launch(null) },
-                                    onRefresh = { rescanLibrary() },
-                                    onPlayGame = { launchGame(it) },
-                                    onOpenBuild = { buildTargetState.value = it },
-                                    onOpenProfile = { profileTargetState.value = it },
-                                    onShareLogs = { LogManager.shareLogs(this@MainActivity) }
-                                )
-                                MainTab.SETTINGS -> SettingsScreen(
-                                    settings = settings,
-                                    dualScreenDetected = dualDisplay != null,
-                                    availableUpdate = availableUpdateState.value,
-                                    onOpenUpdater = { showUpdaterSheetState.value = true },
-                                    onUpdateSettings = { updated ->
-                                        appSettingsState.value = updated
-                                        settingsRepo.save(updated)
-                                    },
-                                    onPickRomFolder = { folderPicker.launch(null) }
-                                )
-                                MainTab.LOGS -> LogsScreen(
-                                    onNotify = { snackbarMessageState.value = it }
-                                )
+                            AnimatedContent(
+                                targetState = activeSection,
+                                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                                label = "topSectionTransition"
+                            ) { section ->
+                                when (section) {
+                                    TopSection.LIBRARY -> LibraryScreen(
+                                        games = gamesState.value,
+                                        isScanning = scanningState.value,
+                                        settings = settings,
+                                        buildManager = buildManager,
+                                        onPickRomFolder = { folderPicker.launch(null) },
+                                        onBuildChanged = { rescanLibrary() },
+                                        onPlayGame = { launchGame(it) },
+                                        onOpenProfile = { profileTargetState.value = it },
+                                        onReportError = { title, msg ->
+                                            errorPromptState.value = ErrorPrompt(title, msg)
+                                        }
+                                    )
+                                    TopSection.SETTINGS -> SettingsScreen(
+                                        settings = settings,
+                                        dualScreenDetected = dualDisplay != null,
+                                        availableUpdate = availableUpdateState.value,
+                                        onOpenUpdater = { showUpdaterSheetState.value = true },
+                                        onUpdateSettings = { updated ->
+                                            appSettingsState.value = updated
+                                            settingsRepo.save(updated)
+                                        },
+                                        onPickRomFolder = { folderPicker.launch(null) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -298,6 +325,15 @@ class MainActivity : ComponentActivity() {
                             onDismiss = { showUpdaterSheetState.value = false }
                         )
                     }
+                }
+
+                // Contextual Error / Crash Log Prompt — ONLY appears if something goes wrong!
+                errorPromptState.value?.let { err ->
+                    ErrorLogDialog(
+                        error = err,
+                        onShareLogs = { LogManager.shareLogs(this@MainActivity) },
+                        onDismiss = { errorPromptState.value = null }
+                    )
                 }
             }
         }
@@ -312,23 +348,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchGame(entry: GameEntry) {
-        if (!entry.isSupported) {
-            snackbarMessageState.value = "${entry.cleanTitle} is not supported yet"
-            return
-        }
+        if (!entry.isSupported) return
         lifecycleScope.launch {
-            // Refresh latest saved per-game profile before booting
             val freshProfile = profileRepo.getProfileForGame(entry.gameCode, entry.cleanTitle, entry.system.contains("DSi"))
             val freshEntry = entry.copy(profile = freshProfile)
 
             launchingGameState.value = freshEntry
-            launchingStageState.value = "Applying per-game profile & pre-warming shaders..."
+            launchingStageState.value = "Applying profile & pre-warming shaders..."
             profileRepo.loadActiveShaderSource(freshProfile)
 
             val romPath = libraryRepo.ensureDirectPlayPath(freshEntry)
             if (romPath == null) {
                 launchingGameState.value = null
-                snackbarMessageState.value = "Could not open ${freshEntry.cleanTitle}"
+                errorPromptState.value = ErrorPrompt(
+                    "Launch Failed",
+                    "Could not read ${freshEntry.cleanTitle}. Share logs if this persists."
+                )
                 return@launch
             }
 
@@ -343,10 +378,13 @@ class MainActivity : ComponentActivity() {
             )
             if (!ok) {
                 launchingGameState.value = null
-                snackbarMessageState.value = "Failed to boot ${freshEntry.cleanTitle} (check Logs)"
+                errorPromptState.value = ErrorPrompt(
+                    "Game Failed to Boot",
+                    "${freshEntry.cleanTitle} failed to start on the native core. You can share the diagnostic logs to help fix it."
+                )
                 return@launch
             }
-            delay(180)
+            delay(160)
             screensSwappedState.value = freshProfile.screensSwapped
             layoutModeState.value = freshProfile.defaultLayout
             quickMenuOpenState.value = false
@@ -400,6 +438,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // In-game gamepad + Back hotkey handling
         if (activeGameState.value != null) {
             if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
                 val next = !quickMenuOpenState.value
@@ -426,6 +465,22 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (handled) return true
+            }
+        } else if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            // Full Controller Navigation in UI: L1/R1 switch Library <-> Settings, B goes Back
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_BUTTON_L1 -> {
+                    activeSectionState.value = TopSection.LIBRARY
+                    return true
+                }
+                KeyEvent.KEYCODE_BUTTON_R1 -> {
+                    activeSectionState.value = TopSection.SETTINGS
+                    return true
+                }
+                KeyEvent.KEYCODE_BUTTON_B -> {
+                    onBackPressedDispatcher.onBackPressed()
+                    return true
+                }
             }
         }
         return super.dispatchKeyEvent(event)
@@ -454,22 +509,72 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun GameLaunchOverlay(game: GameEntry, stage: String) {
+private fun TopNavPill(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val c = FlipColors.current
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) c.primary else c.surface)
+            .border(
+                width = if (focused) 2.dp else 1.dp,
+                color = if (focused || selected) c.primary else c.border,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable { onClick() }
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(icon, contentDescription = label, tint = if (selected) c.onPrimary else c.textMuted, modifier = Modifier.size(15.dp))
+        Text(label, color = if (selected) c.onPrimary else c.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun SmallTopIcon(icon: ImageVector, desc: String, onClick: () -> Unit) {
+    val c = FlipColors.current
+    var focused by remember { mutableStateOf(false) }
     Box(
-        modifier = Modifier.fillMaxSize().background(FlipBg),
+        modifier = Modifier
+            .size(32.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(c.surface)
+            .border(if (focused) 2.dp else 1.dp, if (focused) c.primary else c.border, RoundedCornerShape(9.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = desc, tint = c.text, modifier = Modifier.size(16.dp))
+    }
+}
+
+@Composable
+private fun GameLaunchOverlay(game: GameEntry, stage: String) {
+    val c = FlipColors.current
+    Box(
+        modifier = Modifier.fillMaxSize().background(c.bg),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.padding(32.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(84.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(FlipSurface)
-                    .border(1.dp, FlipBorderStrong, RoundedCornerShape(20.dp)),
+                    .size(80.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.borderStrong, RoundedCornerShape(18.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (game.icon != null) {
@@ -477,20 +582,20 @@ private fun GameLaunchOverlay(game: GameEntry, stage: String) {
                         bitmap = game.icon.asImageBitmap(),
                         contentDescription = null,
                         filterQuality = FilterQuality.None,
-                        modifier = Modifier.fillMaxSize().padding(12.dp)
+                        modifier = Modifier.size(56.dp)
                     )
                 } else {
-                    Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(38.dp))
+                    Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = c.primary, modifier = Modifier.size(36.dp))
                 }
             }
-            Text(game.cleanTitle, color = FlipText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text("${game.publisher} • ${game.genre} • ${game.releaseYear}", color = FlipTextMuted, fontSize = 12.sp)
+            Text(game.cleanTitle, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text("${game.publisher} • ${game.genre} • ${game.releaseYear}", color = c.textMuted, fontSize = 11.sp)
             LinearProgressIndicator(
-                color = FlipPrimary,
-                trackColor = FlipSurfaceVariant,
-                modifier = Modifier.width(180.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
+                color = c.primary,
+                trackColor = c.surfaceVariant,
+                modifier = Modifier.width(160.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
             )
-            Text(stage, color = FlipTextDim, fontSize = 11.sp)
+            Text(stage, color = c.textDim, fontSize = 11.sp)
         }
     }
 }

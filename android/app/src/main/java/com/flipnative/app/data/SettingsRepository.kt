@@ -9,6 +9,9 @@ class SettingsRepository(context: Context) {
     private val prefs = context.getSharedPreferences("flip_native_settings", Context.MODE_PRIVATE)
 
     fun load(): AppSettings = AppSettings(
+        setupCompleted = prefs.getBoolean("setup_completed", false),
+        darkTheme = prefs.getBoolean("dark_theme", true),
+        alwaysDirectLaunch = prefs.getBoolean("always_direct_launch", false),
         playerName = prefs.getString("player_name", "Player") ?: "Player",
         romFolderUri = prefs.getString("rom_folder_uri", null),
         romFolderDisplayName = prefs.getString("rom_folder_name", null),
@@ -33,6 +36,9 @@ class SettingsRepository(context: Context) {
 
     fun save(s: AppSettings) {
         prefs.edit()
+            .putBoolean("setup_completed", s.setupCompleted)
+            .putBoolean("dark_theme", s.darkTheme)
+            .putBoolean("always_direct_launch", s.alwaysDirectLaunch)
             .putString("player_name", s.playerName.take(10).ifBlank { "Player" })
             .putString("rom_folder_uri", s.romFolderUri)
             .putString("rom_folder_name", s.romFolderDisplayName)

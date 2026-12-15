@@ -59,6 +59,7 @@ data class GameProfile(
     val hideAllUi: Boolean = false,
     val showPerfHud: Boolean = false,
     val showTouchControls: Boolean = true,
+    val directLaunchFromRom: Boolean = false,
     val audioInterpolation: Int = 1, // 0=None, 1=Linear (cleanest/fastest), 2=Cosine, 3=Cubic
     val dsiEnhanced: Boolean = false,
     val preferDsiMode: Boolean = false,
@@ -87,6 +88,9 @@ data class GameEntry(
 )
 
 data class AppSettings(
+    val setupCompleted: Boolean = false,
+    val darkTheme: Boolean = true,
+    val alwaysDirectLaunch: Boolean = false,
     val playerName: String = "Player",
     val romFolderUri: String? = null,
     val romFolderDisplayName: String? = null,

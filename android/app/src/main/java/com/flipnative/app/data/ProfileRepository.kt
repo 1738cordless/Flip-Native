@@ -190,6 +190,7 @@ class ProfileRepository(private val context: Context) {
                     hideAllUi = o.optBoolean("hideAllUi", false),
                     showPerfHud = o.optBoolean("showPerfHud", false),
                     showTouchControls = o.optBoolean("showTouchControls", true),
+                    directLaunchFromRom = o.optBoolean("directLaunchFromRom", false),
                     audioInterpolation = o.optInt("audioInterpolation", 1),
                     dsiEnhanced = o.optBoolean("dsiEnhanced", false),
                     preferDsiMode = o.optBoolean("preferDsiMode", false),
@@ -224,6 +225,7 @@ class ProfileRepository(private val context: Context) {
                     put("hideAllUi", p.hideAllUi)
                     put("showPerfHud", p.showPerfHud)
                     put("showTouchControls", p.showTouchControls)
+                    put("directLaunchFromRom", p.directLaunchFromRom)
                     put("audioInterpolation", p.audioInterpolation)
                     put("dsiEnhanced", p.dsiEnhanced)
                     put("preferDsiMode", p.preferDsiMode)
