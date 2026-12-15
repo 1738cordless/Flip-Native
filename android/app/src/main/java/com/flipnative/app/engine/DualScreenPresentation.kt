@@ -35,6 +35,7 @@ class DualScreenPresentation(
         val view = GLSurfaceView(context).apply {
             setEGLContextClientVersion(3)
             setRenderer(r)
+            setBackgroundColor(android.graphics.Color.BLACK)
             renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {

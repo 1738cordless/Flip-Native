@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.KeyEvent
 import com.flipnative.app.model.AppSettings
 import com.flipnative.app.model.BatteryPerfMode
+import com.flipnative.app.model.FastForwardMode
 
 class SettingsRepository(context: Context) {
     companion object {
@@ -30,6 +31,9 @@ class SettingsRepository(context: Context) {
         showPerformanceHud = prefs.getBoolean("show_perf_hud", true),
         defaultBatteryMode = BatteryPerfMode.fromId(
             prefs.getString("default_battery_mode", BatteryPerfMode.BATTERY_SMART.id) ?: BatteryPerfMode.BATTERY_SMART.id
+        ),
+        fastForwardMode = FastForwardMode.fromId(
+            prefs.getString("fast_forward_mode", FastForwardMode.HOLD.id) ?: FastForwardMode.HOLD.id
         ),
         dsiFolderUri = prefs.getString("dsi_folder_uri", null),
         dsiFolderDisplayName = prefs.getString("dsi_folder_name", null),
@@ -63,6 +67,7 @@ class SettingsRepository(context: Context) {
             .putBoolean("dual_screen_auto", s.dualScreenAutoDetect)
             .putBoolean("show_perf_hud", s.showPerformanceHud)
             .putString("default_battery_mode", s.defaultBatteryMode.id)
+            .putString("fast_forward_mode", s.fastForwardMode.id)
             .putString("dsi_folder_uri", s.dsiFolderUri)
             .putString("dsi_folder_name", s.dsiFolderDisplayName)
             .putString("dsi_bios9_path", s.dsiBios9Path)

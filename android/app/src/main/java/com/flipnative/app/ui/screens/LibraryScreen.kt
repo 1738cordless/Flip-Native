@@ -124,11 +124,6 @@ fun LibraryScreen(
     var filter by remember { mutableStateOf(LibraryFilter.ALL) }
     var popupGame by remember { mutableStateOf<GameEntry?>(null) }
     var unsupportedGame by remember { mutableStateOf<GameEntry?>(null) }
-    val searchOverlayFocus = remember { FocusRequester() }
-
-    LaunchedEffect(searchActive) {
-        if (searchActive) runCatching { searchOverlayFocus.requestFocus() }
-    }
 
     // DSi chip only appears when the library actually contains DSi titles
     val dsiAvailable = remember(games) {
@@ -157,7 +152,6 @@ fun LibraryScreen(
         }
     }
 
-    // Live search preview ignores the active filter so every matching game shows up
     // Primary action: auto-direct games launch immediately; the menu only opens for games
     // without a build/direct preference, or when the user presses Y / long-presses a cover.
     fun openGame(game: GameEntry) {
@@ -167,15 +161,6 @@ fun LibraryScreen(
             onPlayGame(game)
         } else {
             popupGame = game
-        }
-    }
-
-    val searchResults = remember(games, search) {
-        if (search.isBlank()) games else games.filter { g ->
-            g.cleanTitle.contains(search, ignoreCase = true) ||
-                g.genre.contains(search, ignoreCase = true) ||
-                g.publisher.contains(search, ignoreCase = true) ||
-                g.gameCode.contains(search, ignoreCase = true)
         }
     }
 
@@ -347,7 +332,8 @@ fun LibraryScreen(
             }
         }
 
-        // Floating custom search keyboard: search box + live results preview above the keys
+        // Floating custom search keyboard: just the hovering search bar + keyboard.
+        // Results appear in the library grid once the user presses DONE / closes the keyboard.
         if (searchActive) {
             Box(
                 modifier = Modifier
@@ -361,25 +347,25 @@ fun LibraryScreen(
             ) {
                 Column(
                     modifier = Modifier
-                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                        .padding(horizontal = 8.dp, vertical = 8.dp)
                         .fillMaxWidth()
-                        .widthIn(max = 560.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(c.surface)
-                        .border(1.dp, c.borderStrong, RoundedCornerShape(24.dp))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {}
-                        )
-                        .focusRequester(searchOverlayFocus)
-                        .focusable()
+                        .widthIn(max = 560.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    // Search box showing the live query
+                    // Hovering search bar above the keyboard
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(c.surface)
+                            .border(1.dp, c.borderStrong, RoundedCornerShape(16.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {}
+                            )
+                            .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
@@ -413,45 +399,27 @@ fun LibraryScreen(
                         }
                     }
 
-                    HorizontalDivider(color = c.border.copy(alpha = 0.7f))
-
-                    // Live results preview
-                    Box(modifier = Modifier.fillMaxWidth().heightIn(max = 176.dp)) {
-                        if (searchResults.isEmpty()) {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().height(78.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (search.isBlank()) "No games in library yet" else "No games match \"$search\"",
-                                    color = c.textMuted,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        } else {
-                            LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                                items(searchResults, key = { it.id }) { g ->
-                                    SearchPreviewRow(
-                                        game = g,
-                                        onClick = {
-                                            searchActive = false
-                                            openGame(g)
-                                        }
-                                    )
-                                }
-                            }
-                        }
+                    // Keyboard panel
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(c.surface)
+                            .border(1.dp, c.borderStrong, RoundedCornerShape(22.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {}
+                            )
+                            .padding(8.dp)
+                    ) {
+                        FlipKeyboard(
+                            onKey = { search += it },
+                            onBackspace = { search = search.dropLast(1) },
+                            onDone = { searchActive = false },
+                            doneLabel = "DONE"
+                        )
                     }
-
-                    HorizontalDivider(color = c.border.copy(alpha = 0.7f))
-
-                    FlipKeyboard(
-                        onKey = { search += it },
-                        onBackspace = { search = search.dropLast(1) },
-                        onDone = { searchActive = false },
-                        doneLabel = "DONE",
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
-                    )
                 }
             }
         }
@@ -518,82 +486,6 @@ fun LibraryScreen(
                 }
             )
         }
-    }
-}
-
-@Composable
-private fun SearchPreviewRow(
-    game: GameEntry,
-    onClick: () -> Unit
-) {
-    val c = FlipColors.current
-    var focused by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-            .flipFocusOutline(focused = focused, cornerRadius = 10.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (focused) c.surfaceElevated else Color.Transparent)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(c.bg)
-                .border(0.5.dp, c.border, RoundedCornerShape(8.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            if (game.icon != null) {
-                Image(
-                    bitmap = game.icon.asImageBitmap(),
-                    contentDescription = null,
-                    filterQuality = FilterQuality.None,
-                    modifier = Modifier.size(24.dp)
-                )
-            } else {
-                Icon(
-                    Icons.Default.VideogameAsset,
-                    contentDescription = null,
-                    tint = c.textMuted,
-                    modifier = Modifier.size(17.dp)
-                )
-            }
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = game.cleanTitle,
-                color = if (game.isSupported) c.text else c.textMuted,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = buildString {
-                    append(if (game.system.contains("DSi", ignoreCase = true)) "DSi" else "DS")
-                    append(" · ${game.gameCode}")
-                    if (game.isBuilt) append(" · BUILT")
-                    if (!game.isSupported) append(" · NOT PROFILED")
-                },
-                color = c.textDim,
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-        }
-        Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = c.textDim,
-            modifier = Modifier.size(16.dp)
-        )
     }
 }
 

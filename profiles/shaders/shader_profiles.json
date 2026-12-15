@@ -40,6 +40,38 @@
       "fragmentShader": "crt_handheld.frag",
       "batteryImpact": "Low",
       "recommendedFor": "Arcade & Action"
+    },
+    {
+      "id": "sharp_lcd",
+      "name": "Sharp LCD",
+      "description": "RetroArch-style sharp-bilinear scaling with a subtle DS LCD line mask \u2014 crisp 2D and clean 3D.",
+      "fragmentShader": "sharp_lcd.frag",
+      "batteryImpact": "Lowest",
+      "recommendedFor": "All games, pixel-crisp handheld look"
+    },
+    {
+      "id": "crt_geom",
+      "name": "CRT Geometric",
+      "description": "Curved-glass CRT inspired by RetroArch geometry shaders: scanlines, RGB aperture triads and soft vignette.",
+      "fragmentShader": "crt_geom.frag",
+      "batteryImpact": "Low",
+      "recommendedFor": "2D action, arcade ports, retro TV feel"
+    },
+    {
+      "id": "lcd_dotmatrix",
+      "name": "Dot Matrix LCD",
+      "description": "Authentic rounded dot-matrix LCD pixels with gentle inter-dot glow.",
+      "fragmentShader": "lcd_dotmatrix.frag",
+      "batteryImpact": "Low",
+      "recommendedFor": "GBA/DS 2D classics, RPGs"
+    },
+    {
+      "id": "crt_arcade",
+      "name": "Arcade CRT",
+      "description": "Crisp scanlines with a subtle vertical phosphor glow for arcade-style RGB separation.",
+      "fragmentShader": "crt_arcade.frag",
+      "batteryImpact": "Low",
+      "recommendedFor": "Action, fighters, shooters"
     }
   ]
 }

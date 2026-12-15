@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
     private var mappingActionState = mutableStateOf<HotkeyAction?>(null)
     private var gamepadConnectedState = mutableStateOf(false)
     private var gamepadActiveState = mutableStateOf(false)
+    private var lastMenuAxisKey = 0
 
     private var screensSwappedState = mutableStateOf(false)
     private var layoutModeState = mutableStateOf(ScreenLayoutMode.STACKED)
@@ -355,13 +356,12 @@ class MainActivity : ComponentActivity() {
                         onShaderUpdated = { glsl -> presentation?.updateShader(glsl) },
                         onToggleMenu = { quickMenuOpenState.value = it },
                         onSaveState = { slot ->
-                            val ok = FlipNativeBridge.nativeSaveState(libraryRepo.getStatePathForGame(activeGame!!, slot))
-                            snackbarMessageState.value = if (ok) "Saved state to Slot $slot" else "Failed to save state"
+                            FlipNativeBridge.nativeSaveState(libraryRepo.getStatePathForGame(activeGame!!, slot))
                         },
                         onLoadState = { slot ->
-                            val ok = FlipNativeBridge.nativeLoadState(libraryRepo.getStatePathForGame(activeGame!!, slot))
-                            snackbarMessageState.value = if (ok) "Loaded state from Slot $slot" else "No save state in Slot $slot"
+                            FlipNativeBridge.nativeLoadState(libraryRepo.getStatePathForGame(activeGame!!, slot))
                         },
+                        hasSaveState = { slot -> libraryRepo.hasStateForGame(activeGame!!, slot) },
                         onShareLogs = { LogManager.shareLogs(this@MainActivity) },
                         onExitGame = { stopActiveGame() }
                     )
@@ -674,31 +674,47 @@ class MainActivity : ComponentActivity() {
             ) {
                 gamepadActiveState.value = true
             }
-            if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
-                val next = !quickMenuOpenState.value
-                quickMenuOpenState.value = next
-                sessionController.setPaused(next)
-                return true
-            }
-            if (!quickMenuOpenState.value && event.repeatCount == 0) {
-                val isDown = event.action == KeyEvent.ACTION_DOWN
-                val handled = gamepadMapper.handleKeyEvent(
-                    keyCode = event.keyCode,
-                    isDown = isDown,
-                    settings = appSettingsState.value
-                ) { action, pressed ->
-                    when (action) {
-                        HotkeyAction.SWAP_SCREENS -> if (pressed) toggleSwapScreens()
-                        HotkeyAction.CYCLE_LAYOUT -> if (pressed) cycleLayout()
-                        HotkeyAction.FAST_FORWARD -> if (pressed) sessionController.toggleFastForward()
-                        HotkeyAction.MIC_BLOW -> FlipNativeBridge.nativeSetMicBlow(pressed)
-                        HotkeyAction.QUICK_MENU -> if (pressed) {
-                            quickMenuOpenState.value = true
-                            sessionController.setPaused(true)
+            if (quickMenuOpenState.value) {
+                // Menu open: Back / controller B closes the menu and resumes the game.
+                // Everything else falls through to Compose so the focused menu item handles D-pad/A.
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+                    (event.keyCode == KeyEvent.KEYCODE_BUTTON_B || event.keyCode == KeyEvent.KEYCODE_BACK)
+                ) {
+                    quickMenuOpenState.value = false
+                    sessionController.setPaused(false)
+                    return true
+                }
+            } else {
+                if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
+                    sessionController.setFastForward(false)
+                    quickMenuOpenState.value = true
+                    sessionController.setPaused(true)
+                    return true
+                }
+                if (event.repeatCount == 0) {
+                    val isDown = event.action == KeyEvent.ACTION_DOWN
+                    val handled = gamepadMapper.handleKeyEvent(
+                        keyCode = event.keyCode,
+                        isDown = isDown,
+                        settings = appSettingsState.value
+                    ) { action, pressed ->
+                        when (action) {
+                            HotkeyAction.SWAP_SCREENS -> if (pressed) toggleSwapScreens()
+                            HotkeyAction.CYCLE_LAYOUT -> if (pressed) cycleLayout()
+                            HotkeyAction.FAST_FORWARD -> when (appSettingsState.value.fastForwardMode) {
+                                FastForwardMode.HOLD -> sessionController.setFastForward(pressed)
+                                FastForwardMode.TOGGLE -> if (pressed) sessionController.toggleFastForward()
+                            }
+                            HotkeyAction.MIC_BLOW -> FlipNativeBridge.nativeSetMicBlow(pressed)
+                            HotkeyAction.QUICK_MENU -> if (pressed) {
+                                sessionController.setFastForward(false)
+                                quickMenuOpenState.value = true
+                                sessionController.setPaused(true)
+                            }
                         }
                     }
+                    if (handled) return true
                 }
-                if (handled) return true
             }
         } else if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             // Full Controller Navigation in UI: L1/R1 switch Library <-> Settings (main tabs only), B goes Back
@@ -732,6 +748,29 @@ class MainActivity : ComponentActivity() {
             val x = if (kotlin.math.abs(hatX) > 0.2f) hatX else stickX
             val y = if (kotlin.math.abs(hatY) > 0.2f) hatY else stickY
             gamepadMapper.setGamepadAxisDpad(x, y)
+            return true
+        }
+        if (activeGameState.value != null && quickMenuOpenState.value) {
+            // Translate left stick / hat into one D-pad step so the Compose menu focuses items
+            val hatX = ev.getAxisValue(MotionEvent.AXIS_HAT_X)
+            val hatY = ev.getAxisValue(MotionEvent.AXIS_HAT_Y)
+            val stickX = ev.getAxisValue(MotionEvent.AXIS_X)
+            val stickY = ev.getAxisValue(MotionEvent.AXIS_Y)
+            val x = if (kotlin.math.abs(hatX) > 0.2f) hatX else stickX
+            val y = if (kotlin.math.abs(hatY) > 0.2f) hatY else stickY
+            val keyCode = when {
+                x < -0.55f -> KeyEvent.KEYCODE_DPAD_LEFT
+                x > 0.55f -> KeyEvent.KEYCODE_DPAD_RIGHT
+                y < -0.55f -> KeyEvent.KEYCODE_DPAD_UP
+                y > 0.55f -> KeyEvent.KEYCODE_DPAD_DOWN
+                else -> 0
+            }
+            if (keyCode != 0 && keyCode != lastMenuAxisKey) {
+                lastMenuAxisKey = keyCode
+                dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            } else if (keyCode == 0) {
+                lastMenuAxisKey = 0
+            }
             return true
         }
         return super.dispatchGenericMotionEvent(ev)

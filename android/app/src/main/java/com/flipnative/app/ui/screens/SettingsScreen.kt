@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flipnative.app.BuildConfig
 import com.flipnative.app.model.AppSettings
+import com.flipnative.app.model.FastForwardMode
 import com.flipnative.app.ui.components.FlipKeyboard
 import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.theme.FlipColors
@@ -81,14 +82,9 @@ fun SettingsScreen(
     val c = FlipColors.current
     var editingName by remember { mutableStateOf(false) }
     var draftName by remember { mutableStateOf(settings.playerName) }
-    val overlayFocus = remember { FocusRequester() }
 
     BackHandler(enabled = editingName) {
         editingName = false
-    }
-
-    LaunchedEffect(editingName) {
-        if (editingName) runCatching { overlayFocus.requestFocus() }
     }
 
     Box(modifier = Modifier.fillMaxSize().background(c.bg)) {
@@ -220,6 +216,35 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = c.border)
 
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Fast Forward Mode", color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Hold: fast-forward only while the hotkey is held down. Toggle: press once to start, press again to stop.",
+                        color = c.textMuted,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FastForwardChoice(
+                            title = "HOLD",
+                            subtitle = "While button is held",
+                            selected = settings.fastForwardMode == FastForwardMode.HOLD,
+                            modifier = Modifier.weight(1f)
+                        ) { onUpdateSettings(settings.copy(fastForwardMode = FastForwardMode.HOLD)) }
+                        FastForwardChoice(
+                            title = "TOGGLE",
+                            subtitle = "Press to switch on / off",
+                            selected = settings.fastForwardMode == FastForwardMode.TOGGLE,
+                            modifier = Modifier.weight(1f)
+                        ) { onUpdateSettings(settings.copy(fastForwardMode = FastForwardMode.TOGGLE)) }
+                    }
+                }
+
+                HorizontalDivider(color = c.border)
+
                 SettingsActionRow(
                     icon = Icons.Default.Build,
                     title = "Button Mapping",
@@ -306,7 +331,7 @@ fun SettingsScreen(
             )
         }
 
-        // In-place floating keyboard overlay for editing the DS system name
+        // Floating keyboard overlay for the DS system name: hovering input bar + keyboard
         if (editingName) {
             Box(
                 modifier = Modifier
@@ -320,87 +345,84 @@ fun SettingsScreen(
             ) {
                 Column(
                     modifier = Modifier
-                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                        .padding(horizontal = 8.dp, vertical = 8.dp)
                         .fillMaxWidth()
-                        .widthIn(max = 560.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(c.surface)
-                        .border(1.dp, c.borderStrong, RoundedCornerShape(24.dp))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {}
-                        )
-                        .focusRequester(overlayFocus)
-                        .focusable()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .widthIn(max = 560.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
+                    // Hovering input bar above the keyboard
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(c.surface)
+                            .border(1.dp, c.borderStrong, RoundedCornerShape(16.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {}
+                            )
+                            .padding(start = 14.dp, end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 "DS SYSTEM NAME",
                                 color = c.textDim,
-                                fontSize = 10.sp,
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.8.sp
                             )
                             Text(
-                                "Up to 10 characters • click or press A on keys",
-                                color = c.textMuted,
-                                fontSize = 10.5.sp
+                                draftName.ifBlank { "Player" },
+                                color = if (draftName.isBlank()) c.textDim else c.text,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        TextButton(onClick = { editingName = false }) {
-                            Text("Cancel", color = c.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(c.bg)
-                            .border(1.dp, c.border, RoundedCornerShape(12.dp))
-                            .padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
                         Text(
-                            text = draftName.ifBlank { "Player" },
-                            color = if (draftName.isBlank()) c.textDim else c.text,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "${draftName.length}/10",
+                            "${draftName.length}/10",
                             color = c.textDim,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
                         )
+                        TextButton(onClick = { editingName = false }) {
+                            Text("Cancel", color = c.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
 
-                    FlipKeyboard(
-                        onKey = { key ->
-                            if (draftName.length < 10) {
-                                draftName = (draftName + key).take(10)
-                            }
-                        },
-                        onBackspace = { draftName = draftName.dropLast(1) },
-                        onDone = {
-                            onUpdateSettings(settings.copy(playerName = draftName.ifBlank { "Player" }))
-                            editingName = false
-                        },
-                        doneLabel = "SAVE"
-                    )
+                    // Keyboard panel
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(c.surface)
+                            .border(1.dp, c.borderStrong, RoundedCornerShape(22.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {}
+                            )
+                            .padding(8.dp)
+                    ) {
+                        FlipKeyboard(
+                            onKey = { key ->
+                                if (draftName.length < 10) {
+                                    draftName = (draftName + key).take(10)
+                                }
+                            },
+                            onBackspace = { draftName = draftName.dropLast(1) },
+                            onDone = {
+                                onUpdateSettings(settings.copy(playerName = draftName.ifBlank { "Player" }))
+                                editingName = false
+                            },
+                            doneLabel = "SAVE"
+                        )
+                    }
                 }
             }
         }
@@ -613,5 +635,46 @@ private fun ThemeTogglePill(
         Icon(icon, contentDescription = null, tint = if (selected) c.onPrimary else c.text, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
         Text(label, color = if (selected) c.onPrimary else c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun FastForwardChoice(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val c = FlipColors.current
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        modifier = modifier
+            .flipFocusOutline(
+                focused = focused,
+                cornerRadius = 11.dp,
+                unfocusedColor = if (selected) c.primary else c.border
+            )
+            .clip(RoundedCornerShape(11.dp))
+            .background(if (selected) c.primary else c.bg)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable(onClickLabel = "Set fast forward to $title") { onClick() }
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            title,
+            color = if (selected) c.onPrimary else c.text,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 0.6.sp
+        )
+        Text(
+            subtitle,
+            color = if (selected) c.onPrimary.copy(alpha = 0.7f) else c.textMuted,
+            fontSize = 9.5.sp,
+            lineHeight = 12.sp
+        )
     }
 }

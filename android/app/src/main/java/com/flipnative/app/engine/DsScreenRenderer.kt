@@ -70,7 +70,8 @@ class DsScreenRenderer(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES30.glClearColor(0.035f, 0.045f, 0.065f, 1.0f)
+        // Pure OLED black behind every single-screen layout (stacked, side-by-side, hybrid, single focus)
+        GLES30.glClearColor(0f, 0f, 0f, 1f)
         GLES30.glGenTextures(2, texIds, 0)
         for (i in 0..1) {
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texIds[i])

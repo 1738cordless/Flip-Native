@@ -1,7 +1,8 @@
 package com.flipnative.app.ui.components
 
+import android.view.KeyEvent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -17,19 +19,29 @@ import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flipnative.app.ui.theme.FlipColors
+import kotlin.math.roundToInt
 
 private val LETTER_ROWS = listOf(
     listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
@@ -43,10 +55,21 @@ private val SYMBOL_ROWS = listOf(
     listOf("#", "%", "+", "=", "_", "*", "?", "!")
 )
 
+private data class FlipKey(
+    val id: String,
+    val label: String? = null,
+    val icon: ImageVector? = null,
+    val weight: Float = 1f,
+    val accent: Boolean = false,
+    val small: Boolean = false,
+    val onPress: () -> Unit = {}
+)
+
 /**
  * Flip Native's clean, self-contained on-screen keyboard. Rendered in Compose so it never
- * depends on the system IME, works in immersive fullscreen, and keeps the app's focus/swirl
- * language. Callers supply the surrounding panel (search box, results preview, input field).
+ * depends on the system IME, works in immersive fullscreen, keeps the app's focus/swirl
+ * language, and is fully navigable with a controller: D-pad moves the highlighted key,
+ * A / D-pad Center / Enter types it, Y deletes, X inserts a space, and Back closes.
  */
 @Composable
 fun FlipKeyboard(
@@ -56,182 +79,226 @@ fun FlipKeyboard(
     modifier: Modifier = Modifier,
     doneLabel: String = "DONE"
 ) {
+    val c = FlipColors.current
     var symbols by remember { mutableStateOf(false) }
     var shift by remember { mutableStateOf(false) }
+    var selRow by remember { mutableIntStateOf(0) }
+    var selIndex by remember { mutableIntStateOf(0) }
+    val rootFocus = remember { FocusRequester() }
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        val rows = if (symbols) SYMBOL_ROWS else LETTER_ROWS
-        val keyHeight = 40.dp
+    LaunchedEffect(Unit) {
+        runCatching { rootFocus.requestFocus() }
+    }
 
-        // Row 1
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            rows[0].forEach { ch ->
-                val label = if (!symbols && shift) ch.uppercase() else ch
-                KeyboardKey(
-                    label = label,
-                    height = keyHeight,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    onKey(label)
-                    if (!symbols && shift) shift = false
-                }
-            }
+    fun letterKey(ch: String): FlipKey {
+        val out = if (shift) ch.uppercase() else ch
+        return FlipKey(id = ch, label = out) {
+            onKey(out)
+            if (shift) shift = false
         }
+    }
 
-        // Row 2
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            if (!symbols) Spacer(Modifier.weight(0.5f))
-            rows[1].forEach { ch ->
-                val label = if (!symbols && shift) ch.uppercase() else ch
-                KeyboardKey(
-                    label = label,
-                    height = keyHeight,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    onKey(label)
-                    if (!symbols && shift) shift = false
-                }
-            }
-            if (!symbols) Spacer(Modifier.weight(0.5f))
-        }
-
-        // Row 3: shift / letters / backspace — or ABC / symbols / backspace
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            if (!symbols) {
-                KeyboardKey(
-                    label = "⇧",
-                    height = keyHeight,
-                    accent = shift,
-                    modifier = Modifier.weight(1.45f)
-                ) { shift = !shift }
-            } else {
-                KeyboardKey(
-                    label = "ABC",
-                    height = keyHeight,
-                    fontSize = 11.5f,
-                    modifier = Modifier.weight(1.45f)
-                ) {
+    val rows: List<List<FlipKey>> = if (!symbols) {
+        listOf(
+            LETTER_ROWS[0].map { letterKey(it) },
+            LETTER_ROWS[1].map { letterKey(it) },
+            buildList {
+                add(
+                    FlipKey(id = "shift", label = "⇧", weight = 1.45f, accent = shift) {
+                        shift = !shift
+                    }
+                )
+                LETTER_ROWS[2].forEach { add(letterKey(it)) }
+                add(
+                    FlipKey(
+                        id = "backspace",
+                        icon = Icons.AutoMirrored.Filled.Backspace,
+                        weight = 1.45f,
+                        onPress = onBackspace
+                    )
+                )
+            },
+            listOf(
+                FlipKey(id = "symbols", label = "?123", weight = 1.35f, small = true) {
+                    symbols = true
+                    shift = false
+                },
+                FlipKey(id = "comma", label = ",") { onKey(",") },
+                FlipKey(id = "space", label = "space", weight = 4.2f, small = true) { onKey(" ") },
+                FlipKey(id = "period", label = ".") { onKey(".") },
+                FlipKey(id = "done", label = doneLabel, weight = 1.6f, accent = true, small = true, onPress = onDone)
+            )
+        )
+    } else {
+        listOf(
+            SYMBOL_ROWS[0].map { ch -> FlipKey(id = ch, label = ch) { onKey(ch) } },
+            SYMBOL_ROWS[1].map { ch -> FlipKey(id = ch, label = ch) { onKey(ch) } },
+            buildList {
+                add(
+                    FlipKey(id = "letters", label = "ABC", weight = 1.45f, small = true) {
+                        symbols = false
+                        shift = false
+                    }
+                )
+                SYMBOL_ROWS[2].forEach { ch -> add(FlipKey(id = ch, label = ch) { onKey(ch) }) }
+                add(
+                    FlipKey(
+                        id = "backspace",
+                        icon = Icons.AutoMirrored.Filled.Backspace,
+                        weight = 1.45f,
+                        onPress = onBackspace
+                    )
+                )
+            },
+            listOf(
+                FlipKey(id = "abc", label = "ABC", weight = 1.35f, small = true) {
                     symbols = false
                     shift = false
-                }
-            }
-            rows[2].forEach { ch ->
-                val label = if (!symbols && shift) ch.uppercase() else ch
-                KeyboardKey(
-                    label = label,
-                    height = keyHeight,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    onKey(label)
-                    if (!symbols && shift) shift = false
-                }
-            }
-            KeyboardKey(
-                icon = Icons.AutoMirrored.Filled.Backspace,
-                height = keyHeight,
-                modifier = Modifier.weight(1.45f),
-                onClick = onBackspace
+                },
+                FlipKey(id = "comma", label = ",") { onKey(",") },
+                FlipKey(id = "space", label = "space", weight = 4.2f, small = true) { onKey(" ") },
+                FlipKey(id = "period", label = ".") { onKey(".") },
+                FlipKey(id = "done", label = doneLabel, weight = 1.6f, accent = true, small = true, onPress = onDone)
             )
-        }
+        )
+    }
 
-        // Row 4: symbols toggle, comma, space, period, done
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            KeyboardKey(
-                label = if (symbols) "ABC" else "?123",
-                height = keyHeight,
-                fontSize = 11.5f,
-                modifier = Modifier.weight(1.35f)
-            ) {
-                symbols = !symbols
-                shift = false
+    val safeRow = selRow.coerceIn(0, rows.lastIndex)
+    val safeRowKeys = rows[safeRow]
+    val safeIndex = selIndex.coerceIn(0, safeRowKeys.lastIndex)
+
+    fun moveVertical(delta: Int) {
+        val nextRow = (safeRow + delta).coerceIn(0, rows.lastIndex)
+        if (nextRow == safeRow) return
+        val oldLen = safeRowKeys.size
+        val newLen = rows[nextRow].size
+        val ratio = if (oldLen <= 1) 0f else safeIndex.toFloat() / (oldLen - 1).toFloat()
+        selRow = nextRow
+        selIndex = (ratio * (newLen - 1).toFloat()).roundToInt().coerceIn(0, newLen - 1)
+    }
+
+    fun moveHorizontal(delta: Int) {
+        selIndex = (safeIndex + delta + safeRowKeys.size) % safeRowKeys.size
+    }
+
+    fun activateCurrent() {
+        safeRowKeys.getOrNull(safeIndex)?.onPress?.invoke()
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .focusRequester(rootFocus)
+            .onPreviewKeyEvent { ev ->
+                val nativeCode = ev.nativeKeyEvent.keyCode
+                if (ev.type == KeyEventType.KeyDown) {
+                    when {
+                        ev.key == Key.DirectionLeft || nativeCode == KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            moveHorizontal(-1); true
+                        }
+                        ev.key == Key.DirectionRight || nativeCode == KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            moveHorizontal(1); true
+                        }
+                        ev.key == Key.DirectionUp || nativeCode == KeyEvent.KEYCODE_DPAD_UP -> {
+                            moveVertical(-1); true
+                        }
+                        ev.key == Key.DirectionDown || nativeCode == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            moveVertical(1); true
+                        }
+                        ev.nativeKeyEvent.repeatCount == 0 && (
+                            ev.key == Key.Enter ||
+                                ev.key == Key.NumPadEnter ||
+                                ev.key == Key.DirectionCenter ||
+                                nativeCode == KeyEvent.KEYCODE_BUTTON_A ||
+                                nativeCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                                nativeCode == KeyEvent.KEYCODE_ENTER
+                            ) -> {
+                            activateCurrent(); true
+                        }
+                        ev.nativeKeyEvent.repeatCount == 0 && (
+                            nativeCode == KeyEvent.KEYCODE_BUTTON_Y
+                            ) -> {
+                            onBackspace(); true
+                        }
+                        ev.nativeKeyEvent.repeatCount == 0 && (
+                            nativeCode == KeyEvent.KEYCODE_BUTTON_X
+                            ) -> {
+                            onKey(" "); true
+                        }
+                        else -> false
+                    }
+                } else {
+                    false
+                }
             }
-            KeyboardKey(
-                label = ",",
-                height = keyHeight,
-                modifier = Modifier.weight(0.85f)
-            ) { onKey(",") }
-            KeyboardKey(
-                label = "space",
-                height = keyHeight,
-                fontSize = 11.5f,
-                modifier = Modifier.weight(4.2f)
-            ) { onKey(" ") }
-            KeyboardKey(
-                label = ".",
-                height = keyHeight,
-                modifier = Modifier.weight(0.85f)
-            ) { onKey(".") }
-            KeyboardKey(
-                label = doneLabel,
-                height = keyHeight,
-                fontSize = 11.5f,
-                accent = true,
-                modifier = Modifier.weight(1.6f),
-                onClick = onDone
-            )
+            .focusable()
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        rows.forEachIndexed { rowIdx, rowKeys ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                // Letter row 2 is slightly indented like a real keyboard
+                if (!symbols && rowIdx == 1) Spacer(Modifier.weight(0.5f))
+                rowKeys.forEachIndexed { keyIdx, key ->
+                    val selected = rowIdx == safeRow && keyIdx == safeIndex
+                    KeyboardKeyBox(
+                        key = key,
+                        selected = selected,
+                        height = 40.dp,
+                        modifier = Modifier.weight(key.weight)
+                    ) {
+                        selRow = rowIdx
+                        selIndex = keyIdx
+                        key.onPress()
+                    }
+                }
+                if (!symbols && rowIdx == 1) Spacer(Modifier.weight(0.5f))
+            }
         }
     }
 }
 
 @Composable
-private fun KeyboardKey(
+private fun KeyboardKeyBox(
+    key: FlipKey,
+    selected: Boolean,
     height: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
-    label: String? = null,
-    icon: ImageVector? = null,
-    fontSize: Float = 14f,
-    accent: Boolean = false,
     onClick: () -> Unit
 ) {
     val c = FlipColors.current
-    var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(8.dp)
-    val bg = if (accent) c.primary else c.surfaceElevated
-    val fg = if (accent) c.onPrimary else c.text
-    val content: @Composable () -> Unit = {
-        if (icon != null) {
-            Icon(icon, contentDescription = "Backspace", tint = fg, modifier = Modifier.size(18.dp))
-        } else {
-            Text(
-                text = label ?: "",
-                color = fg,
-                fontSize = fontSize.sp,
-                fontWeight = if (accent) FontWeight.Black else FontWeight.SemiBold,
-                maxLines = 1,
-                letterSpacing = if (accent && label != null) 0.5.sp else 0.sp
-            )
-        }
-    }
+    val bg = if (key.accent) c.primary else c.surfaceElevated
+    val fg = if (key.accent) c.onPrimary else c.text
     Box(
         modifier = modifier
             .height(height)
             .flipFocusOutline(
-                focused = focused,
+                focused = selected,
                 cornerRadius = 8.dp,
-                unfocusedColor = if (accent) c.primary else c.border
+                unfocusedColor = if (key.accent) c.primary else c.border
             )
             .clip(shape)
             .background(bg)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .clickable(onClickLabel = "Type ${label ?: ""}") { onClick() },
+            .pointerInput(key.id, key.label) {
+                detectTapGestures(onTap = { onClick() })
+            },
         contentAlignment = Alignment.Center
     ) {
-        content()
+        if (key.icon != null) {
+            Icon(key.icon, contentDescription = "Backspace", tint = fg, modifier = Modifier.size(18.dp))
+        } else {
+            Text(
+                text = key.label ?: "",
+                color = fg,
+                fontSize = if (key.small) 11.5.sp else 14.sp,
+                fontWeight = if (key.accent) FontWeight.Black else FontWeight.SemiBold,
+                maxLines = 1,
+                letterSpacing = if (key.accent) 0.5.sp else 0.sp
+            )
+        }
     }
 }

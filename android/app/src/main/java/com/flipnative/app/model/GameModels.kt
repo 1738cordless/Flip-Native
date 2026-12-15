@@ -15,6 +15,15 @@ enum class ScreenLayoutMode(val id: String, val label: String) {
     }
 }
 
+enum class FastForwardMode(val id: String, val label: String, val summary: String) {
+    HOLD("hold", "Hold", "Fast forward only while the hotkey is held down"),
+    TOGGLE("toggle", "Toggle", "Press once to start fast forward, press again to stop");
+
+    companion object {
+        fun fromId(id: String): FastForwardMode = entries.firstOrNull { it.id == id } ?: HOLD
+    }
+}
+
 enum class BatteryPerfMode(val id: String, val label: String, val summary: String) {
     BATTERY_SMART("battery_smart", "Battery Smart", "Adaptive frame pacing & idle sleep for maximum battery life"),
     BALANCED_PERF("balanced_perf", "Balanced", "High performance with smooth thermal & battery balance"),
@@ -105,6 +114,7 @@ data class AppSettings(
     val dualScreenAutoDetect: Boolean = true,
     val showPerformanceHud: Boolean = false,
     val defaultBatteryMode: BatteryPerfMode = BatteryPerfMode.BATTERY_SMART,
+    val fastForwardMode: FastForwardMode = FastForwardMode.HOLD,
     val dsiFolderUri: String? = null,
     val dsiFolderDisplayName: String? = null,
     val dsiBios9Path: String? = null,

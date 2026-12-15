@@ -164,6 +164,11 @@ class LibraryRepository(
         return File(statesRootDir, "${entry.buildFolderName}_slot$slot.fnstate").absolutePath
     }
 
+    fun hasStateForGame(entry: GameEntry, slot: Int): Boolean {
+        val file = File(statesRootDir, "${entry.buildFolderName}_slot$slot.fnstate")
+        return file.isFile && file.length() > 0L
+    }
+
     private fun decodeIcon(romPath: String): Bitmap? {
         val pixels = runCatching { FlipNativeBridge.nativeExtractIcon(romPath) }.getOrNull() ?: return null
         if (pixels.size != 32 * 32) return null
