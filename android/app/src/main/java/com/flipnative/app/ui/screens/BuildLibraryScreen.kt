@@ -470,13 +470,13 @@ private fun ChoiceSegment(
     var focused by remember { mutableStateOf(false) }
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(11.dp))
-            .background(if (selected) c.primary else c.bg)
             .flipFocusOutline(
                 focused = focused,
                 cornerRadius = 11.dp,
                 unfocusedColor = if (selected) c.primary else c.border
             )
+            .clip(RoundedCornerShape(11.dp))
+            .background(if (selected) c.primary else c.bg)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }
@@ -505,9 +505,9 @@ private fun SmallActionChip(label: String, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
+            .flipFocusOutline(focused = focused, cornerRadius = 8.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(c.surface)
-            .flipFocusOutline(focused = focused, cornerRadius = 8.dp)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }
@@ -538,13 +538,13 @@ private fun BuildSelectRow(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (built) 0.6f else 1f)
-            .clip(shape)
-            .background(if (selected) c.surfaceElevated else c.surface)
             .flipFocusOutline(
                 focused = focused,
                 cornerRadius = 14.dp,
                 unfocusedColor = if (selected) c.borderStrong else c.border
             )
+            .clip(shape)
+            .background(if (selected) c.surfaceElevated else c.surface)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable(enabled = !built, onClickLabel = if (selected) "Deselect ${game.cleanTitle}" else "Select ${game.cleanTitle}") {
@@ -640,13 +640,13 @@ private fun BuildSelectRow(
                     var chipFocused by remember { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(if (deleteOriginal) c.primary else c.bg)
                             .flipFocusOutline(
                                 focused = chipFocused,
                                 cornerRadius = 7.dp,
                                 unfocusedColor = if (deleteOriginal) c.primary else c.borderStrong
                             )
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (deleteOriginal) c.primary else c.bg)
                             .onFocusChanged { chipFocused = it.isFocused }
                             .focusable()
                             .clickable(onClickLabel = "Toggle original .nds handling for ${game.cleanTitle}") {

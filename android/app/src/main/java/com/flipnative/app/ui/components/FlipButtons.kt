@@ -32,9 +32,9 @@ fun FlipBackButton(
     Box(
         modifier = Modifier
             .size(36.dp)
+            .flipFocusOutline(focused = focused, cornerRadius = 11.dp)
             .clip(RoundedCornerShape(11.dp))
             .background(c.surface)
-            .flipFocusOutline(focused = focused, cornerRadius = 11.dp)
             .onFocusChanged { focused = it.isFocused }
             .focusable(enabled)
             .clickable(enabled = enabled, onClickLabel = "Back") { onClick() },

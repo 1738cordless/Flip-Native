@@ -38,6 +38,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -277,6 +279,38 @@ class MainActivity : ComponentActivity() {
                 val profileTarget by profileTargetState
                 val dualDisplay by dualScreenDisplayState
                 val dualActive = dualDisplay != null && settings.dualScreenAutoDetect
+                val libraryTabFocus = remember { FocusRequester() }
+                val settingsTabFocus = remember { FocusRequester() }
+                val currentSection = activeSectionState.value
+
+                // Whenever the visible tab changes (or we return from a subpage), move focus to the
+                // active tab pill so the swirl outline follows the tab the user switched to.
+                LaunchedEffect(
+                    currentSection,
+                    settings.setupVersion >= SettingsRepository.CURRENT_SETUP_VERSION,
+                    launchingGame?.id,
+                    activeGame?.id,
+                    profileTarget?.id,
+                    showBuildLibraryState.value,
+                    showButtonMappingState.value
+                ) {
+                    val showMainTabs = settings.setupVersion >= SettingsRepository.CURRENT_SETUP_VERSION &&
+                        launchingGame == null &&
+                        activeGame == null &&
+                        profileTarget == null &&
+                        !showBuildLibraryState.value &&
+                        !showButtonMappingState.value
+                    if (showMainTabs) {
+                        delay(50)
+                        runCatching {
+                            if (currentSection == TopSection.LIBRARY) {
+                                libraryTabFocus.requestFocus()
+                            } else {
+                                settingsTabFocus.requestFocus()
+                            }
+                        }
+                    }
+                }
 
                 if (settings.setupVersion < SettingsRepository.CURRENT_SETUP_VERSION) {
                     SetupScreen(
@@ -394,13 +428,15 @@ class MainActivity : ComponentActivity() {
                                     TopNavPill(
                                         icon = Icons.Default.Apps,
                                         label = "Library",
-                                        selected = activeSection == TopSection.LIBRARY
+                                        selected = activeSection == TopSection.LIBRARY,
+                                        modifier = Modifier.focusRequester(libraryTabFocus)
                                     ) { activeSectionState.value = TopSection.LIBRARY }
 
                                     TopNavPill(
                                         icon = Icons.Default.Settings,
                                         label = "Settings",
-                                        selected = activeSection == TopSection.SETTINGS
+                                        selected = activeSection == TopSection.SETTINGS,
+                                        modifier = Modifier.focusRequester(settingsTabFocus)
                                     ) { activeSectionState.value = TopSection.SETTINGS }
                                 }
 
@@ -727,15 +763,16 @@ private fun TopNavPill(
     icon: ImageVector,
     label: String,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val c = FlipColors.current
     var focused by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier
+        modifier = modifier
+            .flipFocusOutline(focused = focused, cornerRadius = 10.dp, unfocusedColor = if (selected) c.primary else c.border)
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) c.primary else c.surface)
-            .flipFocusOutline(focused = focused, cornerRadius = 10.dp, unfocusedColor = if (selected) c.primary else c.border)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }

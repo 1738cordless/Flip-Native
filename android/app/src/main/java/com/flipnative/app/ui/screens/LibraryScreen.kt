@@ -8,7 +8,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,6 +70,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -151,6 +158,18 @@ fun LibraryScreen(
     }
 
     // Live search preview ignores the active filter so every matching game shows up
+    // Primary action: auto-direct games launch immediately; the menu only opens for games
+    // without a build/direct preference, or when the user presses Y / long-presses a cover.
+    fun openGame(game: GameEntry) {
+        if (!game.isSupported) {
+            unsupportedGame = game
+        } else if (game.isBuilt || settings.alwaysDirectLaunch || game.profile.directLaunchFromRom) {
+            onPlayGame(game)
+        } else {
+            popupGame = game
+        }
+    }
+
     val searchResults = remember(games, search) {
         if (search.isBlank()) games else games.filter { g ->
             g.cleanTitle.contains(search, ignoreCase = true) ||
@@ -173,9 +192,9 @@ fun LibraryScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(38.dp)
+                        .flipFocusOutline(focused = searchFocused, cornerRadius = 12.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(c.surface)
-                        .flipFocusOutline(focused = searchFocused, cornerRadius = 12.dp)
                         .onFocusChanged { searchFocused = it.isFocused }
                         .focusable()
                         .clickable(onClickLabel = "Open search keyboard") { searchActive = true }
@@ -226,9 +245,9 @@ fun LibraryScreen(
                 Box(
                     modifier = Modifier
                         .size(31.dp)
+                        .flipFocusOutline(focused = refreshFocused, cornerRadius = 10.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(c.surface)
-                        .flipFocusOutline(focused = refreshFocused, cornerRadius = 10.dp)
                         .onFocusChanged { refreshFocused = it.isFocused }
                         .focusable()
                         .clickable(onClickLabel = "Rescan library") { onRescan() },
@@ -252,13 +271,13 @@ fun LibraryScreen(
                         var focused by remember { mutableStateOf(false) }
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) c.primary else c.surface)
                                 .flipFocusOutline(
                                     focused = focused,
                                     cornerRadius = 10.dp,
                                     unfocusedColor = if (selected) c.primary else c.border
                                 )
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) c.primary else c.surface)
                                 .onFocusChanged { focused = it.isFocused }
                                 .focusable()
                                 .clickable { filter = f }
@@ -314,7 +333,8 @@ fun LibraryScreen(
                     items(filtered, key = { it.id }) { game ->
                         LibraryCartridge(
                             game = game,
-                            onClick = {
+                            onClick = { openGame(game) },
+                            onMenu = {
                                 if (game.isSupported) {
                                     popupGame = game
                                 } else {
@@ -415,7 +435,7 @@ fun LibraryScreen(
                                         game = g,
                                         onClick = {
                                             searchActive = false
-                                            if (g.isSupported) popupGame = g else unsupportedGame = g
+                                            openGame(g)
                                         }
                                     )
                                 }
@@ -512,9 +532,9 @@ private fun SearchPreviewRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = 2.dp)
+            .flipFocusOutline(focused = focused, cornerRadius = 10.dp, unfocusedColor = Color.Transparent)
             .clip(RoundedCornerShape(10.dp))
             .background(if (focused) c.surfaceElevated else Color.Transparent)
-            .flipFocusOutline(focused = focused, cornerRadius = 10.dp, unfocusedColor = Color.Transparent)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }
@@ -669,10 +689,12 @@ private fun LibraryNoMatchesState(onClear: () -> Unit) {
  * A single library cartridge. The DS cartridge silhouette IS the cover: genuine label
  * layout with the ROM icon, clean title, wordmark, and swirl outline hugging the chamfered shape.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryCartridge(
     game: GameEntry,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onMenu: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
@@ -694,10 +716,27 @@ private fun LibraryCartridge(
             .semantics(mergeDescendants = true) {
                 contentDescription = game.cleanTitle
             }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown &&
+                    (ev.key == Key.Y || ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_Y)
+                ) {
+                    onMenu()
+                    true
+                } else {
+                    false
+                }
+            }
             .onFocusChanged { focused = it.isFocused }
             .focusable()
-            .clickable(
-                onClickLabel = if (game.isSupported) "Open ${game.cleanTitle}" else "View unsupported game"
-            ) { onClick() }
+            .combinedClickable(
+                onClickLabel = when {
+                    !game.isSupported -> "View unsupported game"
+                    game.isBuilt || game.profile.directLaunchFromRom -> "Launch ${game.cleanTitle}"
+                    else -> "Open ${game.cleanTitle}"
+                },
+                onLongClickLabel = "Open game menu",
+                onLongClick = onMenu,
+                onClick = onClick
+            )
     )
 }

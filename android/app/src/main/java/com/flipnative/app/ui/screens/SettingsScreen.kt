@@ -117,9 +117,9 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .flipFocusOutline(focused = nameRowFocused, cornerRadius = 12.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(c.bg)
-                        .flipFocusOutline(focused = nameRowFocused, cornerRadius = 12.dp)
                         .onFocusChanged { nameRowFocused = it.isFocused }
                         .focusable()
                         .clickable(onClickLabel = "Edit DS system name") {
@@ -212,8 +212,8 @@ fun SettingsScreen(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
                             .flipFocusOutline(focused = sliderFocused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
+                            .clip(RoundedCornerShape(12.dp))
                             .onFocusChanged { sliderFocused = it.isFocused }
                     )
                 }
@@ -436,8 +436,8 @@ private fun SettingsToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(11.dp))
             .flipFocusOutline(focused = focused, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(11.dp))
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable(onClickLabel = if (checked) "Turn off $title" else "Turn on $title") { onChange(!checked) }
@@ -492,9 +492,9 @@ private fun SettingsActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .flipFocusOutline(focused = focused, cornerRadius = 12.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(c.bg)
-            .flipFocusOutline(focused = focused, cornerRadius = 12.dp)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }
@@ -596,13 +596,13 @@ private fun ThemeTogglePill(
     var focused by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(11.dp))
-            .background(if (selected) c.primary else c.bg)
             .flipFocusOutline(
                 focused = focused,
                 cornerRadius = 11.dp,
                 unfocusedColor = if (selected) c.primary else c.border
             )
+            .clip(RoundedCornerShape(11.dp))
+            .background(if (selected) c.primary else c.bg)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }

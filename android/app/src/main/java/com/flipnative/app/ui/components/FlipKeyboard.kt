@@ -220,13 +220,13 @@ private fun KeyboardKey(
     Box(
         modifier = modifier
             .height(height)
-            .clip(shape)
-            .background(bg)
             .flipFocusOutline(
                 focused = focused,
                 cornerRadius = 8.dp,
                 unfocusedColor = if (accent) c.primary else c.border
             )
+            .clip(shape)
+            .background(bg)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable(onClickLabel = "Type ${label ?: ""}") { onClick() },

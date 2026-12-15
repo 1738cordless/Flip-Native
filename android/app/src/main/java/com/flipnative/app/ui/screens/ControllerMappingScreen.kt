@@ -91,6 +91,9 @@ fun ControllerMappingScreen(
                     Text("Button Mapping", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Text("Remap controller hotkeys used during gameplay", color = c.textMuted, fontSize = 11.sp)
                 }
+                ResetControlsButton(enabled = captureAction == null) {
+                    onUpdateSettings(settings.withDefaultHotkeys())
+                }
             }
 
             LazyColumn(
@@ -185,26 +188,6 @@ fun ControllerMappingScreen(
                     }
                 }
 
-                item(key = "reset") {
-                    var resetFocused by remember { mutableStateOf(false) }
-                    OutlinedButton(
-                        onClick = { onUpdateSettings(settings.withDefaultHotkeys()) },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .flipFocusOutline(
-                                focused = resetFocused,
-                                cornerRadius = 12.dp,
-                                unfocusedColor = Color.Transparent
-                            )
-                            .onFocusChanged { resetFocused = it.isFocused }
-                    ) {
-                        Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Reset to Defaults", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
             }
         }
 
@@ -293,13 +276,13 @@ private fun HotkeyRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(c.surface)
             .flipFocusOutline(
                 focused = focused,
                 cornerRadius = 14.dp,
                 unfocusedColor = c.border
             )
+            .clip(RoundedCornerShape(14.dp))
+            .background(c.surface)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable(onClickLabel = "Remap $title") { onClick() }
@@ -332,5 +315,43 @@ private fun HotkeyRow(
             Spacer(Modifier.height(3.dp))
             Text("PRESS TO CHANGE", color = c.textDim, fontSize = 7.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
         }
+    }
+}
+
+@Composable
+private fun ResetControlsButton(enabled: Boolean, onClick: () -> Unit) {
+    val c = FlipColors.current
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .height(36.dp)
+            .flipFocusOutline(
+                focused = focused && enabled,
+                cornerRadius = 11.dp,
+                unfocusedColor = Color.Transparent
+            )
+            .clip(RoundedCornerShape(11.dp))
+            .background(c.surface)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable(enabled)
+            .clickable(enabled = enabled, onClickLabel = "Reset controls to defaults") { onClick() }
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(
+            Icons.Default.Restore,
+            contentDescription = null,
+            tint = if (enabled) c.text else c.textDim,
+            modifier = Modifier.size(14.dp)
+        )
+        Text(
+            "RESET CONTROLS",
+            color = if (enabled) c.text else c.textDim,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 0.5.sp,
+            maxLines = 1
+        )
     }
 }

@@ -245,12 +245,12 @@ fun FloatingGamePopup(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
                                 .flipFocusOutline(
                                     focused = checkFocused,
                                     cornerRadius = 10.dp,
                                     unfocusedColor = Color.Transparent
                                 )
+                                .clip(RoundedCornerShape(10.dp))
                                 .onFocusChanged { checkFocused = it.isFocused }
                                 .focusable()
                                 .clickable { removeOriginal = !removeOriginal }

@@ -83,8 +83,9 @@ fun Modifier.flipFocusOutline(
  */
 fun Modifier.dsCartridgeFocusOutline(
     focused: Boolean,
-    cornerRadius: Dp = 10.dp,
-    notchSize: Dp = 11.5.dp,
+    cornerRadius: Dp = 9.5.dp,
+    notchDepth: Dp = 2.dp,
+    notchHeight: Dp = 4.2.dp,
     unfocusedColor: Color? = null,
     strokeWidth: Dp = 1.5.dp
 ): Modifier = composed {
@@ -95,7 +96,7 @@ fun Modifier.dsCartridgeFocusOutline(
     if (!focused) {
         this.drawWithContent {
             drawContent()
-            val path = buildDsCartridgePath(size, cornerRadius.toPx(), notchSize.toPx())
+            val path = buildDsCartridgePath(size, cornerRadius.toPx(), notchDepth.toPx(), notchHeight.toPx())
             drawPath(
                 path = path,
                 color = baseBorder,
@@ -108,7 +109,7 @@ fun Modifier.dsCartridgeFocusOutline(
 
         this.drawWithContent {
             drawContent()
-            val path = buildDsCartridgePath(size, cornerRadius.toPx(), notchSize.toPx())
+            val path = buildDsCartridgePath(size, cornerRadius.toPx(), notchDepth.toPx(), notchHeight.toPx())
             drawPath(
                 path = path,
                 color = c.borderStrong,
