@@ -45,7 +45,10 @@ public:
         const std::string& romPath,
         const std::string& buildDir,
         const std::string& cleanTitle,
-        const std::string& shaderProfileId
+        const std::string& shaderProfileId,
+        int safRomFd = -1,
+        int safAotFd = -1,
+        int safManifestFd = -1
     );
 };
 

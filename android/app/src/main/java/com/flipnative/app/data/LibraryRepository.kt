@@ -28,6 +28,26 @@ class LibraryRepository(
     val statesRootDir: File
         get() = File(context.getExternalFilesDir(null) ?: context.filesDir, "States").apply { mkdirs() }
 
+    /**
+     * Finds an existing native build folder for a game (by clean folder name, or manifest game code).
+     * Used so launching a game after building always boots the native build payload.
+     */
+    fun findExistingBuild(gameCode: String, cleanTitle: String): File? {
+        fun isValidBuild(dir: File): Boolean =
+            File(dir, "game.fnrom").isFile && File(dir, "build_manifest.json").isFile
+        val direct = File(buildsRootDir, TitleCleaner.toBuildFolderName(cleanTitle))
+        if (direct.isDirectory && isValidBuild(direct)) return direct
+        val code = gameCode.trim().uppercase()
+        buildsRootDir.listFiles()?.forEach { dir ->
+            if (dir.isDirectory && isValidBuild(dir)) {
+                val m = runCatching { JSONObject(File(dir, "build_manifest.json").readText()) }.getOrNull()
+                val manifestCode = m?.optString("gameCode", "")?.trim()?.uppercase() ?: ""
+                if (manifestCode == code && code.isNotBlank()) return dir
+            }
+        }
+        return null
+    }
+
     suspend fun scanLibrary(romFolderUriString: String?): List<GameEntry> = withContext(Dispatchers.IO) {
         val entriesByKey = LinkedHashMap<String, GameEntry>()
 
@@ -39,7 +59,8 @@ class LibraryRepository(
                 runCatching {
                     val m = JSONObject(manifestFile.readText())
                     val cleanTitle = TitleCleaner.cleanDisplayTitle(m.optString("cleanTitle", buildDir.name))
-                    val gameCode = m.optString("gameCode", "XXXX")
+                    val rawCode = m.optString("gameCode", "XXXX")
+                    val gameCode = rawCode.trim().uppercase().filter { it.isLetterOrDigit() }.take(4).ifBlank { "XXXX" }
                     val system = m.optString("system", "NDS")
                     val icon = decodeIcon(payloadFile.absolutePath)
                     val profile = profileRepo.getProfileForGame(gameCode, cleanTitle, system.contains("DSi"))

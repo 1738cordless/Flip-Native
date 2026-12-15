@@ -59,6 +59,7 @@ import com.flipnative.app.ui.components.UpdateSheet
 import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.screens.*
 import com.flipnative.app.ui.theme.*
+import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -553,7 +554,23 @@ class MainActivity : ComponentActivity() {
         if (!entry.isSupported) return
         lifecycleScope.launch {
             val freshProfile = profileRepo.getProfileForGame(entry.gameCode, entry.cleanTitle, entry.system.contains("DSi"))
-            val freshEntry = entry.copy(profile = freshProfile)
+            var freshEntry = entry.copy(profile = freshProfile)
+
+            // Always boot the compiled native build package when one exists (even if the
+            // tapped entry came from a stale pre-build popup item).
+            val existingBuildDir = if (freshEntry.isBuilt && !freshEntry.buildDirPath.isNullOrBlank()) {
+                File(freshEntry.buildDirPath!!)
+            } else {
+                libraryRepo.findExistingBuild(freshEntry.gameCode, freshEntry.cleanTitle)
+            }
+            if (existingBuildDir != null && File(existingBuildDir, "game.fnrom").isFile) {
+                freshEntry = freshEntry.copy(
+                    romPath = File(existingBuildDir, "game.fnrom").absolutePath,
+                    buildDirPath = existingBuildDir.absolutePath,
+                    buildFolderName = existingBuildDir.name,
+                    isBuilt = true
+                )
+            }
 
             launchingGameState.value = freshEntry
             launchingStageState.value = "Applying profile & pre-warming shaders..."

@@ -135,8 +135,8 @@ fun DsCartridgeCover(
 ) {
     val context = LocalContext.current
     val grayMatrix = remember { ColorMatrix().apply { setToSaturation(0f) } }
-    val cartScan = remember(game.id, game.gameCode) {
-        loadCartScan(context, game.gameCode)
+    val cartScan = remember(game.id, game.gameCode, game.cleanTitle) {
+        loadCartScan(context, game.gameCode, game.cleanTitle)
     }
 
     BoxWithConstraints(
@@ -327,24 +327,56 @@ fun DsCartridgeCover(
     }
 }
 
-private fun loadCartScan(context: Context, gameCode: String): Bitmap? {
-    val code = gameCode.trim().uppercase()
-    if (code.isBlank()) return null
+private var cartTitleCodeMap: Map<String, String>? = null
+
+private fun normalizeCartTitle(value: String): String {
+    return value.lowercase()
+        .replace("&", "and")
+        .replace("é", "e")
+        .replace(Regex("[^a-z0-9]+"), " ")
+        .trim()
+}
+
+private fun resolveCodeFromTitle(context: Context, cleanTitle: String): String? {
+    val key = normalizeCartTitle(cleanTitle)
+    if (key.isBlank()) return null
+    val map = cartTitleCodeMap ?: runCatching {
+        context.assets.open("carts_titles.txt").bufferedReader().useLines { lines ->
+            lines.mapNotNull { line ->
+                val parts = line.split('|', limit = 2)
+                if (parts.size == 2) normalizeCartTitle(parts[1]) to parts[0].trim().uppercase() else null
+            }.toMap()
+        }
+    }.getOrNull() ?: emptyMap()
+    cartTitleCodeMap = map
+    return map[key]
+}
+
+private fun loadCartScan(context: Context, gameCode: String, cleanTitle: String): Bitmap? {
+    val rawCode = gameCode.trim().uppercase().filter { it.isLetterOrDigit() }.take(4)
+    val codes = buildList {
+        if (rawCode.length == 4) add(rawCode)
+        resolveCodeFromTitle(context, cleanTitle)?.let { if (it != rawCode) add(it) }
+    }
     // 1) Bundled authentic Nintendo DS cartridge front scan (full shell + label)
-    runCatching {
-        context.assets.open("carts/$code.webp").use { stream -> BitmapFactory.decodeStream(stream) }
-    }.getOrNull()?.let { return it }
+    for (code in codes) {
+        runCatching {
+            context.assets.open("carts/$code.webp").use { stream -> BitmapFactory.decodeStream(stream) }
+        }.getOrNull()?.let { return it }
+    }
     // 2) Optional user-provided override in app storage
     val dir = File(context.filesDir, "covers")
-    val candidates = listOf(
-        File(dir, "$code.png"),
-        File(dir, "$code.jpg"),
-        File(dir, "$code.jpeg"),
-        File(dir, "$code.webp")
-    )
-    val file = candidates.firstOrNull { it.isFile }
-    if (file != null) {
-        runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()?.let { return it }
+    for (code in codes) {
+        val candidates = listOf(
+            File(dir, "$code.png"),
+            File(dir, "$code.jpg"),
+            File(dir, "$code.jpeg"),
+            File(dir, "$code.webp")
+        )
+        val file = candidates.firstOrNull { it.isFile }
+        if (file != null) {
+            runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()?.let { return it }
+        }
     }
     return null
 }

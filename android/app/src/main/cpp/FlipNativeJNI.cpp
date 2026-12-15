@@ -155,13 +155,19 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeCompileBuild(
     jstring jRomPath,
     jstring jBuildDir,
     jstring jCleanTitle,
-    jstring jShaderProfile
+    jstring jShaderProfile,
+    jint jSafRomFd,
+    jint jSafAotFd,
+    jint jSafManifestFd
 ) {
     auto res = flip::NdsRomAnalyzer::CompileNativeBuild(
         JStringToStd(env, jRomPath),
         JStringToStd(env, jBuildDir),
         JStringToStd(env, jCleanTitle),
-        JStringToStd(env, jShaderProfile)
+        JStringToStd(env, jShaderProfile),
+        static_cast<int>(jSafRomFd),
+        static_cast<int>(jSafAotFd),
+        static_cast<int>(jSafManifestFd)
     );
     std::string summary;
     if (res.success) {

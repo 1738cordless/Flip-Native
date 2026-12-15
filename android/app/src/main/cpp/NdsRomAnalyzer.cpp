@@ -2,6 +2,7 @@
 #include "FlipLogger.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <ctime>
 #include <cstdio>
 #include <cstring>
@@ -10,6 +11,7 @@
 #include <map>
 #include <sstream>
 #include <sys/stat.h>
+#include <unistd.h>
 
 namespace flip {
 
@@ -87,6 +89,22 @@ std::string EscapeJson(const std::string& s) {
         }
     }
     return out;
+}
+
+bool WriteAllFd(int fd, const void* data, size_t len) {
+    if (fd < 0) return true;
+    const uint8_t* p = static_cast<const uint8_t*>(data);
+    size_t off = 0;
+    while (off < len) {
+        ssize_t n = ::write(fd, p + off, len - off);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+        if (n == 0) return false;
+        off += static_cast<size_t>(n);
+    }
+    return true;
 }
 
 // Scans ARM32 and Thumb instruction streams for function entry points and BL/BLX targets.
@@ -261,7 +279,10 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
     const std::string& romPath,
     const std::string& buildDir,
     const std::string& cleanTitle,
-    const std::string& shaderProfileId
+    const std::string& shaderProfileId,
+    int safRomFd,
+    int safAotFd,
+    int safManifestFd
 ) {
     BuildCompileResult res;
     FlipLogger::Log(LogSeverity::Info, "FlipBuilder", "Starting native build for '%s' -> %s",
@@ -337,6 +358,11 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
         if (got > 0) {
             runningCrc = Crc32Update(runningCrc, copyBuf.data(), static_cast<size_t>(got));
             romOut.write(reinterpret_cast<const char*>(copyBuf.data()), got);
+            if (!WriteAllFd(safRomFd, copyBuf.data(), static_cast<size_t>(got))) {
+                romOut.close();
+                res.errorMessage = "Failed writing game.fnrom to the selected Builds folder.";
+                return res;
+            }
             copiedBytes += static_cast<uint64_t>(got);
         }
     }
@@ -344,6 +370,9 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
     romOut.flush();
     bool romWriteOk = romOut.good();
     romOut.close();
+    if (safRomFd >= 0) {
+        fsync(safRomFd);
+    }
     if (!romWriteOk || copiedBytes != hdr.fileSize) {
         res.errorMessage = "I/O error while writing native build package.";
         return res;
@@ -360,23 +389,27 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
 
     // 5. Write AOT block index binary (FLIPAOT2: addr + size + ARM/Thumb flag descriptors)
     std::string aotPath = buildDir + "/aot_index.bin";
+    std::string aotBlob;
+    {
+        const char magic[8] = {'F', 'L', 'I', 'P', 'A', 'O', 'T', '2'};
+        aotBlob.append(magic, 8);
+        uint32_t header[3] = {2u, res.arm9BlockCount, res.arm7BlockCount};
+        aotBlob.append(reinterpret_cast<const char*>(header), sizeof(header));
+        if (!arm9Blocks.empty()) {
+            aotBlob.append(reinterpret_cast<const char*>(arm9Blocks.data()),
+                           arm9Blocks.size() * sizeof(AotBlockEntry));
+        }
+        if (!arm7Blocks.empty()) {
+            aotBlob.append(reinterpret_cast<const char*>(arm7Blocks.data()),
+                           arm7Blocks.size() * sizeof(AotBlockEntry));
+        }
+    }
     std::ofstream aotOut(aotPath, std::ios::binary | std::ios::trunc);
     if (!aotOut.is_open()) {
         res.errorMessage = "Failed to create AOT block index.";
         return res;
     }
-    const char magic[8] = {'F', 'L', 'I', 'P', 'A', 'O', 'T', '2'};
-    aotOut.write(magic, 8);
-    uint32_t header[3] = {2u, res.arm9BlockCount, res.arm7BlockCount};
-    aotOut.write(reinterpret_cast<const char*>(header), sizeof(header));
-    auto writeBlocks = [&](const std::vector<AotBlockEntry>& blocks) {
-        if (!blocks.empty()) {
-            aotOut.write(reinterpret_cast<const char*>(blocks.data()),
-                         static_cast<std::streamsize>(blocks.size() * sizeof(AotBlockEntry)));
-        }
-    };
-    writeBlocks(arm9Blocks);
-    writeBlocks(arm7Blocks);
+    aotOut.write(aotBlob.data(), static_cast<std::streamsize>(aotBlob.size()));
     aotOut.flush();
     bool aotOk = aotOut.good();
     aotOut.close();
@@ -384,18 +417,19 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
         res.errorMessage = "Failed to write AOT block index.";
         return res;
     }
+    if (!WriteAllFd(safAotFd, aotBlob.data(), aotBlob.size())) {
+        res.errorMessage = "Failed writing aot_index.bin to the selected Builds folder.";
+        return res;
+    }
+    if (safAotFd >= 0) fsync(safAotFd);
 
     // 6. Write build manifest JSON (build_manifest.json)
     std::string manifestPath = buildDir + "/build_manifest.json";
-    std::ofstream manOut(manifestPath, std::ios::trunc);
-    if (!manOut.is_open()) {
-        res.errorMessage = "Failed to create build manifest.";
-        return res;
-    }
+    std::ostringstream manBuf;
     const char* sysStr = (hdr.unitCode == 2) ? "DSi-Enhanced" :
                          (hdr.unitCode == 3) ? "DSi-Exclusive" : "NDS";
     const long long builtAt = static_cast<long long>(std::time(nullptr));
-    manOut << "{\n"
+    manBuf << "{\n"
            << "  \"formatVersion\": 2,\n"
            << "  \"cleanTitle\": \"" << EscapeJson(cleanTitle) << "\",\n"
            << "  \"gameCode\": \"" << EscapeJson(hdr.gameCode) << "\",\n"
@@ -412,6 +446,13 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
            << "  \"verified\": true,\n"
            << "  \"builtAt\": " << builtAt << "\n"
            << "}\n";
+    std::string manifestBlob = manBuf.str();
+    std::ofstream manOut(manifestPath, std::ios::trunc);
+    if (!manOut.is_open()) {
+        res.errorMessage = "Failed to create build manifest.";
+        return res;
+    }
+    manOut.write(manifestBlob.data(), static_cast<std::streamsize>(manifestBlob.size()));
     manOut.flush();
     bool manOk = manOut.good();
     manOut.close();
@@ -419,6 +460,11 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
         res.errorMessage = "Failed to write build manifest.";
         return res;
     }
+    if (!WriteAllFd(safManifestFd, manifestBlob.data(), manifestBlob.size())) {
+        res.errorMessage = "Failed writing build_manifest.json to the selected Builds folder.";
+        return res;
+    }
+    if (safManifestFd >= 0) fsync(safManifestFd);
 
     // 7. Final on-disk artifact verification
     struct stat st {};

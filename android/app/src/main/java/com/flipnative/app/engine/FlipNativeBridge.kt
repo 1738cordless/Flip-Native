@@ -47,7 +47,10 @@ object FlipNativeBridge {
         romPath: String,
         buildDir: String,
         cleanTitle: String,
-        shaderProfile: String
+        shaderProfile: String,
+        safRomFd: Int,
+        safAotFd: Int,
+        safManifestFd: Int
     ): String
 
     external fun nativeDumpLogs(): String

@@ -2,6 +2,7 @@ package com.flipnative.app.data
 
 import android.content.Context
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.documentfile.provider.DocumentFile
 import com.flipnative.app.engine.FlipNativeBridge
 import com.flipnative.app.model.AppSettings
@@ -30,6 +31,22 @@ data class BuildOutcome(
     val error: String? = null
 )
 
+private data class SafBuildSink(
+    val gameDir: DocumentFile,
+    val romDoc: DocumentFile,
+    val aotDoc: DocumentFile,
+    val manifestDoc: DocumentFile,
+    val romPfd: ParcelFileDescriptor,
+    val aotPfd: ParcelFileDescriptor,
+    val manifestPfd: ParcelFileDescriptor
+) {
+    fun close() {
+        runCatching { romPfd.close() }
+        runCatching { aotPfd.close() }
+        runCatching { manifestPfd.close() }
+    }
+}
+
 class BuildManager(
     private val context: Context,
     private val libraryRepo: LibraryRepository,
@@ -39,9 +56,10 @@ class BuildManager(
      * Compiles a clean Flip Native build into Builds/<Clean Game Name>/
      * (never numeric IDs, never region/revision tags).
      *
-     * Produces game.fnrom, aot_index.bin and build_manifest.json, verifies the copy against
-     * the source ROM, then mirrors the completed build folder into the user's selected
-     * Builds directory (via SAF) so the build folder is visible where they chose it.
+     * When a Builds folder is selected in Settings, the native compiler writes the build
+     * artifacts directly into that SAF folder at the same time as the app-storage build
+     * (streaming game.fnrom, aot_index.bin and build_manifest.json into both destinations
+     * during compilation — no post-build copying).
      * Optionally removes the original .nds file ONLY after verification succeeds.
      */
     suspend fun compileNativeBuild(
@@ -72,24 +90,55 @@ class BuildManager(
             return@withContext BuildOutcome(false, error = "Source ROM is missing or invalid.")
         }
 
+        // Prepare the selected Builds folder target so the compiler writes directly into it
+        val settings = settingsProvider()
+        val userTreeUri = settings.buildsFolderUri
+            ?: if (settings.sameFolderForBuildsAndSaves) settings.savesFolderUri else null
+        var safSink: SafBuildSink? = null
+        if (!userTreeUri.isNullOrBlank()) {
+            onProgress(
+                BuildProgress(
+                    "Preparing native build in your Builds folder",
+                    0.35f,
+                    "$cleanFolderName/ • streaming artifacts directly into the selected folder"
+                )
+            )
+            safSink = openUserFolderSink(userTreeUri, cleanFolderName)
+            if (safSink == null) {
+                LogManager.w("BuildManager", "Could not open the selected Builds folder; compiling in app storage only.")
+            }
+        }
+
         onProgress(
             BuildProgress(
                 "Scanning ARM9 & ARM7 code",
                 0.45f,
-                "Building AOT block index & verifying CRC32 into Builds/$cleanFolderName/"
+                if (safSink != null) {
+                    "Compiling into app storage & your selected Builds folder simultaneously"
+                } else {
+                    "Building AOT block index & verifying CRC32 into Builds/$cleanFolderName/"
+                }
             )
         )
 
-        val resultStr = FlipNativeBridge.nativeCompileBuild(
-            romPath = sourcePath,
-            buildDir = buildDir.absolutePath,
-            cleanTitle = entry.cleanTitle,
-            shaderProfile = entry.profile.shaderProfile
-        )
+        val resultStr = try {
+            FlipNativeBridge.nativeCompileBuild(
+                romPath = sourcePath,
+                buildDir = buildDir.absolutePath,
+                cleanTitle = entry.cleanTitle,
+                shaderProfile = entry.profile.shaderProfile,
+                safRomFd = safSink?.romPfd?.fd ?: -1,
+                safAotFd = safSink?.aotPfd?.fd ?: -1,
+                safManifestFd = safSink?.manifestPfd?.fd ?: -1
+            )
+        } finally {
+            safSink?.close()
+        }
 
         if (!resultStr.startsWith("OK|")) {
             val errMsg = resultStr.removePrefix("ERR|")
             LogManager.e("BuildManager", "Build failed for ${entry.cleanTitle}: $errMsg")
+            runCatching { safSink?.gameDir?.delete() }
             return@withContext BuildOutcome(false, error = errMsg)
         }
 
@@ -98,41 +147,30 @@ class BuildManager(
         val arm7Blocks = parts.getOrNull(3)?.toIntOrNull() ?: 0
         val crc32 = parts.getOrNull(4) ?: ""
 
-        onProgress(BuildProgress("Verifying native build package", 0.78f, "Checking payload, AOT index & manifest..."))
+        onProgress(BuildProgress("Verifying native build package", 0.80f, "Checking payload, AOT index & manifest..."))
         val verificationError = verifyBuildArtifacts(buildDir, entry, sourceFile.length(), crc32)
         if (verificationError != null) {
             LogManager.e("BuildManager", "Verification failed for ${entry.cleanTitle}: $verificationError")
             return@withContext BuildOutcome(false, error = verificationError)
         }
 
+        var safVerified = false
+        if (safSink != null) {
+            safVerified = verifySafArtifacts(safSink, sourceFile.length())
+            if (!safVerified) {
+                val msg = "Native build could not be verified in the selected Builds folder."
+                LogManager.e("BuildManager", "$msg (${entry.cleanTitle})")
+                return@withContext BuildOutcome(false, error = msg)
+            }
+        }
+
         onProgress(
             BuildProgress(
                 "Pre-warming shader & profile cache",
-                0.86f,
+                0.92f,
                 "Configured ${entry.profile.shaderProfile} shader + ${entry.profile.batteryMode.label} profile"
             )
         )
-
-        // Mirror the build folder into the user's selected Builds directory (SAF)
-        val settings = settingsProvider()
-        val userTreeUri = settings.buildsFolderUri
-            ?: if (settings.sameFolderForBuildsAndSaves) settings.savesFolderUri else null
-        var exportedUri: String? = null
-        if (!userTreeUri.isNullOrBlank()) {
-            onProgress(
-                BuildProgress(
-                    "Copying build to your Builds folder",
-                    0.93f,
-                    "Builds/$cleanFolderName/ • game.fnrom, aot_index.bin, build_manifest.json"
-                )
-            )
-            exportedUri = exportBuildToUserFolder(userTreeUri, cleanFolderName, buildDir)
-            if (exportedUri == null) {
-                LogManager.w("BuildManager", "Could not write to the selected Builds folder; kept the build in app storage.")
-            } else {
-                LogManager.i("BuildManager", "Exported native build '${entry.cleanTitle}' to selected Builds folder")
-            }
-        }
 
         var originalRemoved = false
         if (removeOriginalAfterBuild && !entry.sourceUri.isNullOrBlank()) {
@@ -152,10 +190,12 @@ class BuildManager(
             }
         }
 
-        val destinationNote = if (exportedUri != null) {
-            "Saved to Builds/$cleanFolderName/ and your selected Builds folder"
+        val destinationNote = if (safVerified) {
+            "Built in $cleanFolderName/ (app storage + selected Builds folder)"
+        } else if (!userTreeUri.isNullOrBlank()) {
+            "Built in Builds/$cleanFolderName/ (selected Builds folder unavailable)"
         } else {
-            "Saved to Builds/$cleanFolderName/"
+            "Built in Builds/$cleanFolderName/"
         }
         onProgress(BuildProgress("Build Ready!", 1.0f, destinationNote))
         BuildOutcome(
@@ -165,8 +205,8 @@ class BuildManager(
             arm7Blocks = arm7Blocks,
             crc32Hex = crc32,
             originalRemoved = originalRemoved,
-            exportedToUserFolder = exportedUri != null,
-            userFolderUri = exportedUri
+            exportedToUserFolder = safVerified,
+            userFolderUri = if (safVerified) safSink?.gameDir?.uri?.toString() else null
         )
     }
 
@@ -208,63 +248,84 @@ class BuildManager(
     }
 
     /**
-     * Writes the completed build folder into the user-selected SAF tree under
-     * <selected>/Builds/<Clean Game Name>/ (or directly if the selected folder is already
-     * named "Builds"). Mirrors all build files and verifies each document was created.
+     * Creates the SAF destination folders/files first and returns their file descriptors.
+     * The native compiler then writes the actual build artifacts straight into these files.
      */
-    private fun exportBuildToUserFolder(treeUriString: String, cleanFolderName: String, buildDir: File): String? {
+    private fun openUserFolderSink(treeUriString: String, cleanFolderName: String): SafBuildSink? {
+        var gameDir: DocumentFile? = null
+        val opened = mutableListOf<ParcelFileDescriptor>()
         return try {
-            val treeUri = Uri.parse(treeUriString)
-            val tree = DocumentFile.fromTreeUri(context, treeUri) ?: return null
+            val tree = DocumentFile.fromTreeUri(context, Uri.parse(treeUriString)) ?: return null
             if (!tree.exists() || !tree.canWrite()) return null
+            // Build directly inside the selected folder in a subfolder named after the game
+            val container: DocumentFile = tree
+            container.findFile(cleanFolderName)?.takeIf { it.isDirectory }?.delete()
+            gameDir = container.createDirectory(cleanFolderName) ?: return null
 
-            val container: DocumentFile = if (tree.name.equals("Builds", ignoreCase = true)) {
-                tree
-            } else {
-                tree.findFile("Builds")?.takeIf { it.isDirectory && it.canWrite() }
-                    ?: tree.createDirectory("Builds")
-                    ?: tree
-            }
-
-            val existing = container.findFile(cleanFolderName)
-            if (existing != null && existing.isDirectory) {
-                existing.delete()
-            }
-            val gameDir = container.createDirectory(cleanFolderName) ?: return null
-
-            val files = buildDir.listFiles()?.filter { it.isFile } ?: emptyList()
-            if (files.isEmpty()) return null
-            var copied = 0
-            for (file in files) {
-                val mime = when (file.name.substringAfterLast('.', "").lowercase()) {
-                    "json" -> "application/json"
-                    else -> "application/octet-stream"
+            fun create(name: String, mime: String): Pair<DocumentFile, ParcelFileDescriptor>? {
+                val doc = gameDir!!.createFile(mime, name) ?: return null
+                if (doc.name != name) {
+                    throw IllegalStateException("Provider renamed $name to ${doc.name}")
                 }
-                val doc = gameDir.createFile(mime, file.name) ?: continue
-                val streamOk = runCatching {
-                    context.contentResolver.openOutputStream(doc.uri, "w")?.use { out ->
-                        file.inputStream().use { input -> input.copyTo(out, bufferSize = 512 * 1024) }
-                    } != null
-                }.getOrDefault(false)
-                if (streamOk) copied++
+                val pfd = context.contentResolver.openFileDescriptor(doc.uri, "w")
+                    ?: context.contentResolver.openFileDescriptor(doc.uri, "rw")
+                    ?: return null
+                opened.add(pfd)
+                return doc to pfd
             }
-            if (copied >= 3) gameDir.uri.toString() else null
+
+            // Custom MIME types without a registered extension keep the exact artifact filenames
+            val rom = create("game.fnrom", "application/x-flipnative-rom")
+                ?: throw IllegalStateException("Could not create game.fnrom")
+            val aot = create("aot_index.bin", "application/x-flipnative-aot")
+                ?: throw IllegalStateException("Could not create aot_index.bin")
+            val man = create("build_manifest.json", "application/json")
+                ?: throw IllegalStateException("Could not create build_manifest.json")
+
+            SafBuildSink(
+                gameDir = gameDir!!,
+                romDoc = rom.first,
+                aotDoc = aot.first,
+                manifestDoc = man.first,
+                romPfd = rom.second,
+                aotPfd = aot.second,
+                manifestPfd = man.second
+            )
         } catch (t: Throwable) {
-            LogManager.w("BuildManager", "Exporting build to selected folder failed: ${t.message}")
+            opened.forEach { runCatching { it.close() } }
+            runCatching { gameDir?.delete() }
+            LogManager.w("BuildManager", "Preparing selected Builds folder failed: ${t.message}")
             null
         }
+    }
+
+    private fun safFileSize(doc: DocumentFile): Long {
+        return runCatching {
+            context.contentResolver.openFileDescriptor(doc.uri, "r")?.use { pfd -> pfd.statSize }
+        }.getOrNull()?.takeIf { it >= 0L } ?: runCatching { doc.length() }.getOrDefault(0L)
+    }
+
+    private fun verifySafArtifacts(sink: SafBuildSink, sourceLength: Long): Boolean {
+        val romOk = sink.romDoc.exists() && safFileSize(sink.romDoc) == sourceLength
+        val aotOk = sink.aotDoc.exists() && safFileSize(sink.aotDoc) > 20L
+        val manOk = sink.manifestDoc.exists() && safFileSize(sink.manifestDoc) > 64L
+        if (!romOk || !aotOk || !manOk) {
+            LogManager.e(
+                "BuildManager",
+                "SAF build verification failed: rom=$romOk aot=$aotOk manifest=$manOk " +
+                    "(sizes ${safFileSize(sink.romDoc)}, ${safFileSize(sink.aotDoc)}, ${safFileSize(sink.manifestDoc)})"
+            )
+            return false
+        }
+        return true
     }
 
     private fun deleteFromUserFolder(cleanFolderName: String) {
         val treeUri = settingsProvider().buildsFolderUri ?: return
         runCatching {
             val tree = DocumentFile.fromTreeUri(context, Uri.parse(treeUri)) ?: return
-            val container = if (tree.name.equals("Builds", ignoreCase = true)) {
-                tree
-            } else {
-                tree.findFile("Builds") ?: tree
-            }
-            container.findFile(cleanFolderName)?.takeIf { it.isDirectory }?.delete()
+            tree.findFile(cleanFolderName)?.takeIf { it.isDirectory }?.delete()
+            tree.findFile("Builds")?.findFile(cleanFolderName)?.takeIf { it.isDirectory }?.delete()
         }
     }
 
