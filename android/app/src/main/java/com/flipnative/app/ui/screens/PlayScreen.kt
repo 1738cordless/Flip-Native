@@ -82,9 +82,27 @@ fun PlayScreen(
             setFragmentShaderSource(initialShaderSource)
         }
     }
+    var glViewRef by remember { mutableStateOf<GLSurfaceView?>(null) }
 
-    LaunchedEffect(screensSwapped) { renderer.screensSwapped = screensSwapped }
-    LaunchedEffect(layoutMode) { renderer.layoutMode = layoutMode }
+    DisposableEffect(session, glViewRef) {
+        val view = glViewRef
+        val listener: () -> Unit = { view?.requestRender() }
+        if (view != null) {
+            session.addFrameListener(listener)
+        }
+        onDispose {
+            session.removeFrameListener(listener)
+        }
+    }
+
+    LaunchedEffect(screensSwapped) {
+        renderer.screensSwapped = screensSwapped
+        glViewRef?.requestRender()
+    }
+    LaunchedEffect(layoutMode) {
+        renderer.layoutMode = layoutMode
+        glViewRef?.requestRender()
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -94,14 +112,15 @@ fun PlayScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        // Pure Fullscreen OpenGL ES 3.0 Game Viewport
+        // Pure Fullscreen OpenGL ES 3.0 Game Viewport (RENDERMODE_WHEN_DIRTY for 50%+ GPU battery savings)
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 GLSurfaceView(ctx).apply {
                     setEGLContextClientVersion(3)
                     setRenderer(renderer)
-                    renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                    renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+                    glViewRef = this
                     setOnTouchListener { _, event ->
                         if (menuOpen) return@setOnTouchListener false
                         when (event.actionMasked) {

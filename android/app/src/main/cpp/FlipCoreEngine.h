@@ -17,6 +17,7 @@ struct CoreLaunchConfig {
     std::string romPath;
     std::string savePath;
     std::string dataDir;
+    std::string playerName = "Player";
     bool jitEnabled = true;
     int jitMaxBlockSize = 32;
     bool jitBranchOpt = true;
@@ -36,9 +37,10 @@ public:
     void Stop();
     bool IsRunning() const { return running_.load(std::memory_order_relaxed); }
 
-    // Runs one DS frame (60 Hz) and copies top & bottom 256x192 ARGB8888 buffers
+    // Runs one DS frame (59.83 Hz) and performs zero-swizzle memcpy into direct buffers
     bool RunFrame(uint32_t* outTop256x192, uint32_t* outBottom256x192,
-                  int16_t* outAudioStereo, int maxAudioFrames, int& outAudioFrames);
+                  int16_t* outAudioStereo, int maxAudioFrames, int& outAudioFrames,
+                  bool skipVideoCopy = false);
 
     void SetKeyMask(uint32_t mask);
     void TouchScreen(int x, int y);

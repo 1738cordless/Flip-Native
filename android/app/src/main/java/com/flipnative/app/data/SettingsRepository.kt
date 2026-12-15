@@ -9,6 +9,7 @@ class SettingsRepository(context: Context) {
     private val prefs = context.getSharedPreferences("flip_native_settings", Context.MODE_PRIVATE)
 
     fun load(): AppSettings = AppSettings(
+        playerName = prefs.getString("player_name", "Player") ?: "Player",
         romFolderUri = prefs.getString("rom_folder_uri", null),
         romFolderDisplayName = prefs.getString("rom_folder_name", null),
         showTouchControls = prefs.getBoolean("show_touch_controls", true),
@@ -32,6 +33,7 @@ class SettingsRepository(context: Context) {
 
     fun save(s: AppSettings) {
         prefs.edit()
+            .putString("player_name", s.playerName.take(10).ifBlank { "Player" })
             .putString("rom_folder_uri", s.romFolderUri)
             .putString("rom_folder_name", s.romFolderDisplayName)
             .putBoolean("show_touch_controls", s.showTouchControls)

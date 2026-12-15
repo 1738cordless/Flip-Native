@@ -296,7 +296,13 @@ class MainActivity : ComponentActivity() {
                 return@launch
             }
             val savePath = libraryRepo.getSavePathForGame(entry)
-            val ok = sessionController.start(entry, romPath, savePath, filesDir.absolutePath)
+            val ok = sessionController.start(
+                entry = entry,
+                romPath = romPath,
+                savePath = savePath,
+                dataDir = filesDir.absolutePath,
+                playerName = appSettingsState.value.playerName
+            )
             if (!ok) {
                 snackbarMessageState.value = "Failed to boot ${entry.cleanTitle} (check Logs)"
                 return@launch

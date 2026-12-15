@@ -103,6 +103,20 @@ bool FlipCoreEngine::LoadAndStart(const CoreLaunchConfig& config) {
         default: args.Interpolation = melonDS::AudioInterpolation::None; break;
     }
 
+    // Configure Flip Native DS Firmware player identity (replaces default upstream nickname)
+    std::string nick = config.playerName.empty() ? "Player" : config.playerName;
+    if (nick.size() > 10) nick.resize(10);
+    for (auto& ud : args.Firmware.GetUserData()) {
+        memset(ud.Nickname, 0, sizeof(ud.Nickname));
+        for (size_t i = 0; i < nick.size(); ++i) {
+            ud.Nickname[i] = static_cast<char16_t>(static_cast<unsigned char>(nick[i]));
+        }
+        ud.NameLength = static_cast<melonDS::u16>(nick.size());
+        ud.FavoriteColor = 4; // Sky Blue
+        ud.UpdateChecksum();
+    }
+    args.Firmware.UpdateChecksums();
+
     // Construct NDS with default SoftwareRenderer, then configure threading cleanly
     args.Renderer = nullptr;
     nds_ = std::make_unique<melonDS::NDS>(std::move(args), this);
@@ -139,7 +153,8 @@ bool FlipCoreEngine::RunFrame(
     uint32_t* outBottom256x192,
     int16_t* outAudioStereo,
     int maxAudioFrames,
-    int& outAudioFrames
+    int& outAudioFrames,
+    bool skipVideoCopy
 ) {
     outAudioFrames = 0;
     if (!running_.load(std::memory_order_acquire)) return false;
@@ -152,20 +167,16 @@ bool FlipCoreEngine::RunFrame(
     auto t1 = std::chrono::steady_clock::now();
     lastFrameMs_.store(std::chrono::duration<double, std::milli>(t1 - t0).count(), std::memory_order_relaxed);
 
-    void* topPtr = nullptr;
-    void* botPtr = nullptr;
-    if (nds_->GPU.GetFramebuffers(&topPtr, &botPtr)) {
-        constexpr size_t kPixels = 256 * 192;
-        if (topPtr && outTop256x192) {
-            const auto* src = static_cast<const uint32_t*>(topPtr);
-            for (size_t i = 0; i < kPixels; ++i) {
-                outTop256x192[i] = src[i] | 0xFF000000u;
+    if (!skipVideoCopy) {
+        void* topPtr = nullptr;
+        void* botPtr = nullptr;
+        if (nds_->GPU.GetFramebuffers(&topPtr, &botPtr)) {
+            constexpr size_t kBytes = 256 * 192 * sizeof(uint32_t);
+            if (topPtr && outTop256x192) {
+                memcpy(outTop256x192, topPtr, kBytes);
             }
-        }
-        if (botPtr && outBottom256x192) {
-            const auto* src = static_cast<const uint32_t*>(botPtr);
-            for (size_t i = 0; i < kPixels; ++i) {
-                outBottom256x192[i] = src[i] | 0xFF000000u;
+            if (botPtr && outBottom256x192) {
+                memcpy(outBottom256x192, botPtr, kBytes);
             }
         }
     }

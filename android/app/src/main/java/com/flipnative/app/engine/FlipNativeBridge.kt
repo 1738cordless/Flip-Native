@@ -1,5 +1,7 @@
 package com.flipnative.app.engine
 
+import java.nio.ByteBuffer
+
 object FlipNativeBridge {
     init {
         System.loadLibrary("flipnative")
@@ -9,6 +11,7 @@ object FlipNativeBridge {
         romPath: String,
         savePath: String,
         dataDir: String,
+        playerName: String,
         jitEnabled: Boolean,
         jitMaxBlockSize: Int,
         jitBranchOpt: Boolean,
@@ -21,10 +24,11 @@ object FlipNativeBridge {
 
     external fun nativeStopGame()
 
-    external fun nativeRunFrame(
-        topPixels: IntArray,
-        bottomPixels: IntArray,
-        audioPcm: ShortArray
+    external fun nativeRunFrameDirect(
+        topDirectBuf: ByteBuffer,
+        bottomDirectBuf: ByteBuffer,
+        audioPcm: ShortArray,
+        skipVideoCopy: Boolean
     ): Int
 
     external fun nativeSetKeyMask(mask: Int)

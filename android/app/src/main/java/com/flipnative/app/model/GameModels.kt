@@ -73,6 +73,7 @@ data class GameEntry(
 )
 
 data class AppSettings(
+    val playerName: String = "Player",
     val romFolderUri: String? = null,
     val romFolderDisplayName: String? = null,
     val showTouchControls: Boolean = true,

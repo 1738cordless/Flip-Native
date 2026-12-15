@@ -5,7 +5,6 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_STANDARD 11)
 
-# Configure melonDS static core
 set(BUILD_QT_SDL OFF CACHE BOOL "" FORCE)
 set(ENABLE_OGLRENDERER OFF CACHE BOOL "" FORCE)
 set(ENABLE_GDBSTUB OFF CACHE BOOL "" FORCE)
@@ -22,12 +21,18 @@ else()
     set(ENABLE_JIT OFF CACHE BOOL "" FORCE)
 endif()
 
-# Include melonDS core CMake directly
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/third_party/melonDS/cmake")
 add_subdirectory(third_party/melonDS/src melonds_core EXCLUDE_FROM_ALL)
 
 if(ENABLE_JIT)
     target_compile_definitions(core PUBLIC JIT_ENABLED)
+endif()
+
+# Release-grade ARM64 SIMD optimization for maximum FPS & battery efficiency
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    target_compile_options(core PRIVATE -O3 -fomit-frame-pointer -march=armv8-a+simd)
+else()
+    target_compile_options(core PRIVATE -O3 -fomit-frame-pointer)
 endif()
 
 add_library(flipnative SHARED
@@ -37,6 +42,8 @@ add_library(flipnative SHARED
     FlipCoreEngine.cpp
     FlipNativeJNI.cpp
 )
+
+target_compile_options(flipnative PRIVATE -O3 -fomit-frame-pointer)
 
 target_include_directories(flipnative PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}

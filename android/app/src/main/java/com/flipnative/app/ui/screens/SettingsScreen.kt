@@ -36,6 +36,26 @@ fun SettingsScreen(
     ) {
         Text("Settings", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = FlipText)
 
+        // Player Identity (replaces default DS firmware nickname)
+        SettingsCard("Player Profile") {
+            Text(
+                "Used as your Nintendo DS system nickname inside games (max 10 characters).",
+                color = FlipTextMuted,
+                fontSize = 12.sp
+            )
+            OutlinedTextField(
+                value = settings.playerName,
+                onValueChange = { input ->
+                    val clean = input.filter { it.code in 32..126 }.take(10)
+                    onUpdateSettings(settings.copy(playerName = clean))
+                },
+                label = { Text("Player Name") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         // Library Storage
         SettingsCard("Game Library") {
             Text(

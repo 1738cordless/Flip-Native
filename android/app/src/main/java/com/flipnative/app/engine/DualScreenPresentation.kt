@@ -23,6 +23,7 @@ class DualScreenPresentation(
 
     private var glView: GLSurfaceView? = null
     private var renderer: DsScreenRenderer? = null
+    private var frameListener: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,7 +35,7 @@ class DualScreenPresentation(
         val view = GLSurfaceView(context).apply {
             setEGLContextClientVersion(3)
             setRenderer(r)
-            renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+            renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
@@ -51,19 +52,26 @@ class DualScreenPresentation(
             }
         }
         glView = view
+        val listener: () -> Unit = { view.requestRender() }
+        frameListener = listener
+        session.addFrameListener(listener)
         setContentView(FrameLayout(context).apply { addView(view) })
         LogManager.i("DualScreen", "Presentation active on secondary display '${display.name}' (id=${display.displayId})")
     }
 
     fun setSwapped(swapped: Boolean) {
         renderer?.screensSwapped = swapped
+        glView?.requestRender()
     }
 
     fun updateShader(glsl: String) {
         renderer?.setFragmentShaderSource(glsl)
+        glView?.requestRender()
     }
 
     override fun onStop() {
+        frameListener?.let { session.removeFrameListener(it) }
+        frameListener = null
         glView?.onPause()
         super.onStop()
     }

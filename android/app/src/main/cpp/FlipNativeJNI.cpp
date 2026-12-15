@@ -28,6 +28,7 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeStartGame(
     jstring jRomPath,
     jstring jSavePath,
     jstring jDataDir,
+    jstring jPlayerName,
     jboolean jitEnabled,
     jint jitMaxBlockSize,
     jboolean jitBranchOpt,
@@ -44,6 +45,7 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeStartGame(
     cfg.romPath = JStringToStd(env, jRomPath);
     cfg.savePath = JStringToStd(env, jSavePath);
     cfg.dataDir = JStringToStd(env, jDataDir);
+    cfg.playerName = JStringToStd(env, jPlayerName);
     cfg.jitEnabled = jitEnabled == JNI_TRUE;
     cfg.jitMaxBlockSize = jitMaxBlockSize;
     cfg.jitBranchOpt = jitBranchOpt == JNI_TRUE;
@@ -63,32 +65,31 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeStopGame(JNIEnv*, jobject)
 }
 
 JNIEXPORT jint JNICALL
-Java_com_flipnative_app_engine_FlipNativeBridge_nativeRunFrame(
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeRunFrameDirect(
     JNIEnv* env, jobject,
-    jintArray jTopPixels,
-    jintArray jBottomPixels,
-    jshortArray jAudioPcm
+    jobject jTopDirectBuf,
+    jobject jBottomDirectBuf,
+    jshortArray jAudioPcm,
+    jboolean skipVideoCopy
 ) {
     if (!gEngine || !gEngine->IsRunning()) return -1;
 
-    jint* topPtr = jTopPixels ? env->GetIntArrayElements(jTopPixels, nullptr) : nullptr;
-    jint* botPtr = jBottomPixels ? env->GetIntArrayElements(jBottomPixels, nullptr) : nullptr;
+    auto* topPtr = jTopDirectBuf ? static_cast<uint32_t*>(env->GetDirectBufferAddress(jTopDirectBuf)) : nullptr;
+    auto* botPtr = jBottomDirectBuf ? static_cast<uint32_t*>(env->GetDirectBufferAddress(jBottomDirectBuf)) : nullptr;
     jshort* audPtr = jAudioPcm ? env->GetShortArrayElements(jAudioPcm, nullptr) : nullptr;
     jsize audCap = jAudioPcm ? env->GetArrayLength(jAudioPcm) / 2 : 0;
 
     int framesRead = 0;
     bool ok = gEngine->RunFrame(
-        reinterpret_cast<uint32_t*>(topPtr),
-        reinterpret_cast<uint32_t*>(botPtr),
+        topPtr,
+        botPtr,
         audPtr,
         audCap,
-        framesRead
+        framesRead,
+        skipVideoCopy == JNI_TRUE
     );
 
-    if (topPtr) env->ReleaseIntArrayElements(jTopPixels, topPtr, 0);
-    if (botPtr) env->ReleaseIntArrayElements(jBottomPixels, botPtr, 0);
     if (audPtr) env->ReleaseShortArrayElements(jAudioPcm, audPtr, 0);
-
     return ok ? framesRead : -1;
 }
 

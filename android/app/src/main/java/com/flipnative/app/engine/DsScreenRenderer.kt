@@ -39,8 +39,6 @@ class DsScreenRenderer(
     private var surfaceH = 1
     private var program = 0
     private val texIds = IntArray(2)
-    private var topBuffer: IntBuffer = ByteBuffer.allocateDirect(256 * 192 * 4).order(ByteOrder.nativeOrder()).asIntBuffer()
-    private var botBuffer: IntBuffer = ByteBuffer.allocateDirect(256 * 192 * 4).order(ByteOrder.nativeOrder()).asIntBuffer()
 
     private val quadBuf: FloatBuffer = ByteBuffer.allocateDirect(4 * 4 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
@@ -63,7 +61,7 @@ class DsScreenRenderer(
         uniform sampler2D uTexture;
         uniform vec2 uTexSize;
         void main() {
-            fragColor = texture(uTexture, vTexCoord);
+            fragColor = vec4(texture(uTexture, vTexCoord).bgr, 1.0);
         }
     """.trimIndent()
 
@@ -104,17 +102,14 @@ class DsScreenRenderer(
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         if (program == 0) return
 
-        // Copy latest thread-safe framebuffers from FlipSessionController
-        session.copyLatestFrames(topBuffer, botBuffer)
+        // Zero-copy upload straight from FlipSessionController's Direct ByteBuffers
+        session.withLatestFrameBuffers { topBuf, botBuf ->
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texIds[0])
+            GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, 256, 192, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, topBuf)
 
-        // Upload textures (melonDS outputs XRGB8888; swap R/B in shader or fast upload)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texIds[0])
-        topBuffer.position(0)
-        GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, 256, 192, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, topBuffer)
-
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texIds[1])
-        botBuffer.position(0)
-        GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, 256, 192, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, botBuffer)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texIds[1])
+            GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, 256, 192, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, botBuf)
+        }
 
         GLES30.glUseProgram(program)
         val uTexSize = GLES30.glGetUniformLocation(program, "uTexSize")
