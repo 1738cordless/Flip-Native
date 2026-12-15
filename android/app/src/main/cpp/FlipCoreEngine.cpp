@@ -1,0 +1,251 @@
+#include "FlipCoreEngine.h"
+#include "FlipLogger.h"
+
+#include "Args.h"
+#include "GPU.h"
+#include "GPU_Soft.h"
+#include "NDS.h"
+#include "NDSCart.h"
+#include "SPU.h"
+#include "Savestate.h"
+
+#include <chrono>
+#include <cstring>
+#include <fstream>
+
+namespace melonDS::Platform {
+void SetFlipLocalDataDir(const std::string& dir);
+void SetFlipMicBlow(bool active);
+}
+
+namespace flip {
+
+FlipCoreEngine::FlipCoreEngine() = default;
+
+FlipCoreEngine::~FlipCoreEngine() {
+    Stop();
+}
+
+bool FlipCoreEngine::LoadAndStart(const CoreLaunchConfig& config) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (nds_) {
+        nds_->Stop();
+        nds_.reset();
+    }
+    running_.store(false);
+
+    melonDS::Platform::SetFlipLocalDataDir(config.dataDir);
+    savePath_ = config.savePath;
+
+    FlipLogger::Log(LogSeverity::Info, "FlipCore", "Loading ROM: %s (JIT=%d, block=%d, threaded3D=%d)",
+                    config.romPath.c_str(), config.jitEnabled ? 1 : 0, config.jitMaxBlockSize,
+                    config.threaded3D ? 1 : 0);
+
+    std::ifstream romFile(config.romPath, std::ios::binary | std::ios::ate);
+    if (!romFile.is_open()) {
+        FlipLogger::Log(LogSeverity::Error, "FlipCore", "Failed to open ROM file: %s", config.romPath.c_str());
+        return false;
+    }
+
+    std::streamsize romSize = romFile.tellg();
+    if (romSize <= 512) {
+        FlipLogger::Log(LogSeverity::Error, "FlipCore", "ROM file too small (%lld bytes)", static_cast<long long>(romSize));
+        return false;
+    }
+    romFile.seekg(0, std::ios::beg);
+
+    auto romBuffer = std::make_unique<melonDS::u8[]>(static_cast<size_t>(romSize));
+    if (!romFile.read(reinterpret_cast<char*>(romBuffer.get()), romSize)) {
+        FlipLogger::Log(LogSeverity::Error, "FlipCore", "Failed to read ROM bytes");
+        return false;
+    }
+    romFile.close();
+
+    // Load existing SRAM save file if present
+    melonDS::NDSCart::NDSCartArgs cartArgs;
+    if (!savePath_.empty()) {
+        std::ifstream savIn(savePath_, std::ios::binary | std::ios::ate);
+        if (savIn.is_open()) {
+            std::streamsize savSize = savIn.tellg();
+            if (savSize > 0) {
+                savIn.seekg(0, std::ios::beg);
+                cartArgs.SRAM = std::make_unique<melonDS::u8[]>(static_cast<size_t>(savSize));
+                savIn.read(reinterpret_cast<char*>(cartArgs.SRAM.get()), savSize);
+                cartArgs.SRAMLength = static_cast<melonDS::u32>(savSize);
+                FlipLogger::Log(LogSeverity::Info, "FlipCore", "Loaded SRAM save (%lld bytes)", static_cast<long long>(savSize));
+            }
+        }
+    }
+
+    auto cart = melonDS::NDSCart::ParseROM(std::move(romBuffer), static_cast<melonDS::u32>(romSize), this, std::move(cartArgs));
+    if (!cart) {
+        FlipLogger::Log(LogSeverity::Error, "FlipCore", "NDSCart::ParseROM failed for %s", config.romPath.c_str());
+        return false;
+    }
+
+    melonDS::NDSArgs args;
+    if (config.jitEnabled) {
+        melonDS::JITArgs jit;
+        jit.MaxBlockSize = static_cast<unsigned>(config.jitMaxBlockSize);
+        jit.BranchOptimizations = config.jitBranchOpt;
+        jit.LiteralOptimizations = config.jitLiteralOpt;
+        jit.FastMemory = config.jitFastMemory;
+        args.JIT = jit;
+    } else {
+        args.JIT = std::nullopt;
+    }
+
+    args.OutputSampleRate = 48000.0;
+    switch (config.audioInterpolation) {
+        case 1: args.Interpolation = melonDS::AudioInterpolation::Linear; break;
+        case 2: args.Interpolation = melonDS::AudioInterpolation::Cosine; break;
+        case 3: args.Interpolation = melonDS::AudioInterpolation::Cubic; break;
+        default: args.Interpolation = melonDS::AudioInterpolation::None; break;
+    }
+
+    // Construct NDS with default SoftwareRenderer, then configure threading cleanly
+    args.Renderer = nullptr;
+    nds_ = std::make_unique<melonDS::NDS>(std::move(args), this);
+    melonDS::RendererSettings rSettings{};
+    rSettings.ScaleFactor = 1;
+    rSettings.Threaded = config.threaded3D;
+    rSettings.HiresCoordinates = false;
+    rSettings.BetterPolygons = false;
+    nds_->GetRenderer().SetRenderSettings(rSettings);
+
+    nds_->SetNDSCart(std::move(cart));
+    nds_->Reset();
+    nds_->SetupDirectBoot(config.romPath);
+    nds_->Start();
+
+    running_.store(true, std::memory_order_release);
+    FlipLogger::Log(LogSeverity::Info, "FlipCore", "DS core booted successfully (DirectBoot + FreeBIOS + ARM64 JIT=%d)",
+                    nds_->IsJITEnabled() ? 1 : 0);
+    return true;
+}
+
+void FlipCoreEngine::Stop() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    running_.store(false, std::memory_order_release);
+    if (nds_) {
+        nds_->Stop();
+        nds_.reset();
+        FlipLogger::Log(LogSeverity::Info, "FlipCore", "DS core stopped cleanly");
+    }
+}
+
+bool FlipCoreEngine::RunFrame(
+    uint32_t* outTop256x192,
+    uint32_t* outBottom256x192,
+    int16_t* outAudioStereo,
+    int maxAudioFrames,
+    int& outAudioFrames
+) {
+    outAudioFrames = 0;
+    if (!running_.load(std::memory_order_acquire)) return false;
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!nds_ || !running_.load(std::memory_order_relaxed)) return false;
+
+    auto t0 = std::chrono::steady_clock::now();
+    nds_->RunFrame();
+    auto t1 = std::chrono::steady_clock::now();
+    lastFrameMs_.store(std::chrono::duration<double, std::milli>(t1 - t0).count(), std::memory_order_relaxed);
+
+    void* topPtr = nullptr;
+    void* botPtr = nullptr;
+    if (nds_->GPU.GetFramebuffers(&topPtr, &botPtr)) {
+        constexpr size_t kPixels = 256 * 192;
+        if (topPtr && outTop256x192) {
+            const auto* src = static_cast<const uint32_t*>(topPtr);
+            for (size_t i = 0; i < kPixels; ++i) {
+                outTop256x192[i] = src[i] | 0xFF000000u;
+            }
+        }
+        if (botPtr && outBottom256x192) {
+            const auto* src = static_cast<const uint32_t*>(botPtr);
+            for (size_t i = 0; i < kPixels; ++i) {
+                outBottom256x192[i] = src[i] | 0xFF000000u;
+            }
+        }
+    }
+
+    if (outAudioStereo && maxAudioFrames > 0) {
+        outAudioFrames = nds_->SPU.ReadOutput(outAudioStereo, maxAudioFrames);
+    }
+    return true;
+}
+
+void FlipCoreEngine::SetKeyMask(uint32_t mask) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (nds_) nds_->SetKeyMask(mask);
+}
+
+void FlipCoreEngine::TouchScreen(int x, int y) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (nds_) {
+        if (x < 0) x = 0;
+        if (x > 255) x = 255;
+        if (y < 0) y = 0;
+        if (y > 191) y = 191;
+        nds_->TouchScreen(static_cast<melonDS::u16>(x), static_cast<melonDS::u16>(y));
+    }
+}
+
+void FlipCoreEngine::ReleaseScreen() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (nds_) nds_->ReleaseScreen();
+}
+
+void FlipCoreEngine::SetLidClosed(bool closed) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (nds_) nds_->SetLidClosed(closed);
+}
+
+void FlipCoreEngine::SetMicBlow(bool active) {
+    melonDS::Platform::SetFlipMicBlow(active);
+}
+
+bool FlipCoreEngine::SaveState(const std::string& statePath) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!nds_) return false;
+    melonDS::Savestate state;
+    if (!nds_->DoSavestate(&state)) return false;
+
+    std::ofstream out(statePath, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) return false;
+    out.write(reinterpret_cast<const char*>(state.Buffer()), static_cast<std::streamsize>(state.Length()));
+    FlipLogger::Log(LogSeverity::Info, "FlipCore", "Saved state -> %s (%u bytes)", statePath.c_str(), state.Length());
+    return out.good();
+}
+
+bool FlipCoreEngine::LoadState(const std::string& statePath) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!nds_) return false;
+    std::ifstream in(statePath, std::ios::binary | std::ios::ate);
+    if (!in.is_open()) return false;
+    std::streamsize sz = in.tellg();
+    if (sz <= 0) return false;
+    in.seekg(0, std::ios::beg);
+    std::vector<uint8_t> buf(static_cast<size_t>(sz));
+    if (!in.read(reinterpret_cast<char*>(buf.data()), sz)) return false;
+
+    melonDS::Savestate state(buf.data(), static_cast<melonDS::u32>(buf.size()), false);
+    bool ok = nds_->DoSavestate(&state);
+    FlipLogger::Log(LogSeverity::Info, "FlipCore", "Load state %s: %s", statePath.c_str(), ok ? "OK" : "FAILED");
+    return ok;
+}
+
+void FlipCoreEngine::OnCoreStop(int reason) {
+    running_.store(false, std::memory_order_release);
+}
+
+void FlipCoreEngine::OnSaveWrite(const uint8_t* data, uint32_t len, uint32_t, uint32_t) {
+    if (savePath_.empty() || !data || len == 0) return;
+    std::ofstream out(savePath_, std::ios::binary | std::ios::trunc);
+    if (out.is_open()) {
+        out.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(len));
+    }
+}
+
+} // namespace flip

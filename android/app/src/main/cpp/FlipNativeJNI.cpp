@@ -1,0 +1,187 @@
+#include <jni.h>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "FlipCoreEngine.h"
+#include "FlipLogger.h"
+#include "NdsRomAnalyzer.h"
+
+namespace {
+std::unique_ptr<flip::FlipCoreEngine> gEngine;
+
+std::string JStringToStd(JNIEnv* env, jstring s) {
+    if (!s) return "";
+    const char* c = env->GetStringUTFChars(s, nullptr);
+    if (!c) return "";
+    std::string out(c);
+    env->ReleaseStringUTFChars(s, c);
+    return out;
+}
+} // namespace
+
+extern "C" {
+
+JNIEXPORT jboolean JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeStartGame(
+    JNIEnv* env, jobject,
+    jstring jRomPath,
+    jstring jSavePath,
+    jstring jDataDir,
+    jboolean jitEnabled,
+    jint jitMaxBlockSize,
+    jboolean jitBranchOpt,
+    jboolean jitLiteralOpt,
+    jboolean jitFastMemory,
+    jboolean threaded3D,
+    jint audioInterp,
+    jboolean useDsiMode
+) {
+    if (!gEngine) {
+        gEngine = std::make_unique<flip::FlipCoreEngine>();
+    }
+    flip::CoreLaunchConfig cfg;
+    cfg.romPath = JStringToStd(env, jRomPath);
+    cfg.savePath = JStringToStd(env, jSavePath);
+    cfg.dataDir = JStringToStd(env, jDataDir);
+    cfg.jitEnabled = jitEnabled == JNI_TRUE;
+    cfg.jitMaxBlockSize = jitMaxBlockSize;
+    cfg.jitBranchOpt = jitBranchOpt == JNI_TRUE;
+    cfg.jitLiteralOpt = jitLiteralOpt == JNI_TRUE;
+    cfg.jitFastMemory = jitFastMemory == JNI_TRUE;
+    cfg.threaded3D = threaded3D == JNI_TRUE;
+    cfg.audioInterpolation = audioInterp;
+    cfg.useDsiMode = useDsiMode == JNI_TRUE;
+    return gEngine->LoadAndStart(cfg) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeStopGame(JNIEnv*, jobject) {
+    if (gEngine) {
+        gEngine->Stop();
+    }
+}
+
+JNIEXPORT jint JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeRunFrame(
+    JNIEnv* env, jobject,
+    jintArray jTopPixels,
+    jintArray jBottomPixels,
+    jshortArray jAudioPcm
+) {
+    if (!gEngine || !gEngine->IsRunning()) return -1;
+
+    jint* topPtr = jTopPixels ? env->GetIntArrayElements(jTopPixels, nullptr) : nullptr;
+    jint* botPtr = jBottomPixels ? env->GetIntArrayElements(jBottomPixels, nullptr) : nullptr;
+    jshort* audPtr = jAudioPcm ? env->GetShortArrayElements(jAudioPcm, nullptr) : nullptr;
+    jsize audCap = jAudioPcm ? env->GetArrayLength(jAudioPcm) / 2 : 0;
+
+    int framesRead = 0;
+    bool ok = gEngine->RunFrame(
+        reinterpret_cast<uint32_t*>(topPtr),
+        reinterpret_cast<uint32_t*>(botPtr),
+        audPtr,
+        audCap,
+        framesRead
+    );
+
+    if (topPtr) env->ReleaseIntArrayElements(jTopPixels, topPtr, 0);
+    if (botPtr) env->ReleaseIntArrayElements(jBottomPixels, botPtr, 0);
+    if (audPtr) env->ReleaseShortArrayElements(jAudioPcm, audPtr, 0);
+
+    return ok ? framesRead : -1;
+}
+
+JNIEXPORT void JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeSetKeyMask(JNIEnv*, jobject, jint mask) {
+    if (gEngine) gEngine->SetKeyMask(static_cast<uint32_t>(mask));
+}
+
+JNIEXPORT void JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeTouchScreen(JNIEnv*, jobject, jint x, jint y) {
+    if (gEngine) gEngine->TouchScreen(x, y);
+}
+
+JNIEXPORT void JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeReleaseScreen(JNIEnv*, jobject) {
+    if (gEngine) gEngine->ReleaseScreen();
+}
+
+JNIEXPORT void JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeSetLidClosed(JNIEnv*, jobject, jboolean closed) {
+    if (gEngine) gEngine->SetLidClosed(closed == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeSetMicBlow(JNIEnv*, jobject, jboolean active) {
+    if (gEngine) gEngine->SetMicBlow(active == JNI_TRUE);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeSaveState(JNIEnv* env, jobject, jstring jPath) {
+    if (!gEngine) return JNI_FALSE;
+    return gEngine->SaveState(JStringToStd(env, jPath)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeLoadState(JNIEnv* env, jobject, jstring jPath) {
+    if (!gEngine) return JNI_FALSE;
+    return gEngine->LoadState(JStringToStd(env, jPath)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jdouble JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeGetLastFrameMs(JNIEnv*, jobject) {
+    return gEngine ? gEngine->GetLastFrameMs() : 0.0;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeExtractIcon(JNIEnv* env, jobject, jstring jRomPath) {
+    std::vector<uint32_t> pixels;
+    if (!flip::NdsRomAnalyzer::ExtractIconARGB(JStringToStd(env, jRomPath), pixels)) {
+        return nullptr;
+    }
+    jintArray out = env->NewIntArray(static_cast<jsize>(pixels.size()));
+    if (out) {
+        env->SetIntArrayRegion(out, 0, static_cast<jsize>(pixels.size()),
+                               reinterpret_cast<const jint*>(pixels.data()));
+    }
+    return out;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeCompileBuild(
+    JNIEnv* env, jobject,
+    jstring jRomPath,
+    jstring jBuildDir,
+    jstring jCleanTitle,
+    jstring jShaderProfile
+) {
+    auto res = flip::NdsRomAnalyzer::CompileNativeBuild(
+        JStringToStd(env, jRomPath),
+        JStringToStd(env, jBuildDir),
+        JStringToStd(env, jCleanTitle),
+        JStringToStd(env, jShaderProfile)
+    );
+    std::string summary;
+    if (res.success) {
+        char buf[256];
+        snprintf(buf, sizeof(buf), "OK|%s|%u|%u|%08X",
+                 res.gameCode.c_str(), res.arm9BlockCount, res.arm7BlockCount, res.romCrc32);
+        summary = buf;
+    } else {
+        summary = "ERR|" + res.errorMessage;
+    }
+    return env->NewStringUTF(summary.c_str());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeDumpLogs(JNIEnv* env, jobject) {
+    return env->NewStringUTF(flip::FlipLogger::DumpLogs().c_str());
+}
+
+JNIEXPORT void JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeClearLogs(JNIEnv*, jobject) {
+    flip::FlipLogger::Clear();
+}
+
+} // extern "C"

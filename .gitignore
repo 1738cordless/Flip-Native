@@ -1,0 +1,23 @@
+# Android / Gradle
+android/.gradle/
+android/local.properties
+android/build/
+android/app/build/
+android/app/.cxx/
+android/build_log.txt
+*.iml
+.idea/
+.DS_Store
+Thumbs.db
+
+# Never commit copyrighted ROMs, BIOS, or saves
+*.nds
+*.dsi
+*.3ds
+*.cia
+*.sav
+*.fnstate
+*.fnrom
+bios*.bin
+firmware*.bin
+nand*.bin

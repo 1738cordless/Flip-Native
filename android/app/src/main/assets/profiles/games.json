@@ -1,0 +1,1802 @@
+﻿{
+    "schemaVersion":  1,
+    "appVersion":  "0.1.0-alpha",
+    "generatedAt":  "2026-12-15T02:10:14Z",
+    "totalGames":  46,
+    "games":  [
+                  {
+                      "gameCode":  "YW2E",
+                      "cleanTitle":  "Advance Wars - Days of Ruin",
+                      "buildFolderName":  "Advance Wars - Days of Ruin",
+                      "headerTitle":  "ADWARSDS2",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "D1EB",
+                      "sizeBytes":  67108864,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  1254456
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x00283800",
+                                   "sizeBytes":  159160
+                               },
+                      "bannerOffset":  "0x002BF000",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "2D pixel-perfect profile: integer-sharp scaling with smart idle-sleep battery optimization.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "native_sharp"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "AWRE",
+                      "cleanTitle":  "Advance Wars - Dual Strike",
+                      "buildFolderName":  "Advance Wars - Dual Strike",
+                      "headerTitle":  "ADVANCEWARSE",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "B586",
+                      "sizeBytes":  33554432,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  1528216
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x002C1800",
+                                   "sizeBytes":  157268
+                               },
+                      "bannerOffset":  "0x002EDE00",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "2D pixel-perfect profile: integer-sharp scaling with smart idle-sleep battery optimization.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "native_sharp"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "TATE",
+                      "cleanTitle":  "Adventure Time - Hey Ice King! Why\u0027d You Steal Our Garbage!!",
+                      "buildFolderName":  "Adventure Time - Hey Ice King! Why\u0027d You Steal Our Garbage!!",
+                      "headerTitle":  "AT",
+                      "makerCode":  "G9",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "637F",
+                      "sizeBytes":  33554432,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000C00",
+                                   "ramAddr":  "0x02000400",
+                                   "sizeBytes":  916376
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x000E3C00",
+                                   "sizeBytes":  156808
+                               },
+                      "bannerOffset":  "0x00114800",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "2D pixel-perfect profile: integer-sharp scaling with smart idle-sleep battery optimization.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "native_sharp"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "ADME",
+                      "cleanTitle":  "Animal Crossing - Wild World",
+                      "buildFolderName":  "Animal Crossing - Wild World",
+                      "headerTitle":  "ANIMAL CROSS",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "FEBB",
+                      "sizeBytes":  33554432,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  839728
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x001DF000",
+                                   "sizeBytes":  166392
+                               },
+                      "bannerOffset":  "0x00236200",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  24,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "3D hardware profile: 2x native resolution, threaded 3D rasterizer, pre-warmed HD Clean shader.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "YQUE",
+                      "cleanTitle":  "Chrono Trigger",
+                      "buildFolderName":  "Chrono Trigger",
+                      "headerTitle":  "CHRONO_T",
+                      "makerCode":  "GD",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "C2DF",
+                      "sizeBytes":  134217728,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  262152
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x00151A00",
+                                   "sizeBytes":  159528
+                               },
+                      "bannerOffset":  "0x001B7A00",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "2D pixel-perfect profile: integer-sharp scaling with smart idle-sleep battery optimization.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "native_sharp"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "AOSE",
+                      "cleanTitle":  "Elite Beat Agents",
+                      "buildFolderName":  "Elite Beat Agents",
+                      "headerTitle":  "ELITEBEAT",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "0C14",
+                      "sizeBytes":  134217728,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  444516
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x00070A00",
+                                   "sizeBytes":  165552
+                               },
+                      "bannerOffset":  "0x0010A000",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "Touch-focused profile: hybrid bottom screen emphasis with low-latency stylus polling.",
+                                      "defaultLayout":  "hybrid_bottom",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "lcd_grid"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "AFFE",
+                      "cleanTitle":  "Final Fantasy III",
+                      "buildFolderName":  "Final Fantasy III",
+                      "headerTitle":  "FF3",
+                      "makerCode":  "GD",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "70A6",
+                      "sizeBytes":  134217728,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  653304
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x001CA200",
+                                   "sizeBytes":  165536
+                               },
+                      "bannerOffset":  "0x0020EA00",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  24,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "3D hardware profile: 2x native resolution, threaded 3D rasterizer, pre-warmed HD Clean shader.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "YF4E",
+                      "cleanTitle":  "Final Fantasy IV",
+                      "buildFolderName":  "Final Fantasy IV",
+                      "headerTitle":  "FF4",
+                      "makerCode":  "GD",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "2635",
+                      "sizeBytes":  134217728,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  440532
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0011EE00",
+                                   "sizeBytes":  166336
+                               },
+                      "bannerOffset":  "0x00161200",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  24,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "3D hardware profile: 2x native resolution, threaded 3D rasterizer, pre-warmed HD Clean shader.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "A6FE",
+                      "cleanTitle":  "Final Fantasy Tactics A2 - Grimoire of the Rift",
+                      "buildFolderName":  "Final Fantasy Tactics A2 - Grimoire of the Rift",
+                      "headerTitle":  "FFTA2-NA",
+                      "makerCode":  "GD",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "7EDB",
+                      "sizeBytes":  134217728,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  1185400
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x00182000",
+                                   "sizeBytes":  159192
+                               },
+                      "bannerOffset":  "0x001A9200",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "2D pixel-perfect profile: integer-sharp scaling with smart idle-sleep battery optimization.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "native_sharp"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "CLJE",
+                      "cleanTitle":  "Mario \u0026 Luigi - Bowser\u0027s Inside Story",
+                      "buildFolderName":  "Mario \u0026 Luigi - Bowser\u0027s Inside Story",
+                      "headerTitle":  "MARIO\u0026LUIGI3",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "CE77",
+                      "sizeBytes":  134217728,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02004800",
+                                   "ramAddr":  "0x02004000",
+                                   "sizeBytes":  219452
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0025BC00",
+                                   "sizeBytes":  160036
+                               },
+                      "bannerOffset":  "0x00283E00",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "2D pixel-perfect profile: integer-sharp scaling with smart idle-sleep battery optimization.",
+                                      "defaultLayout":  "hybrid_top",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "native_sharp"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "ARME",
+                      "cleanTitle":  "Mario \u0026 Luigi - Partners in Time",
+                      "buildFolderName":  "Mario \u0026 Luigi - Partners in Time",
+                      "headerTitle":  "MARIO\u0026LUIGI2",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "089E",
+                      "sizeBytes":  67108864,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02004800",
+                                   "ramAddr":  "0x02004000",
+                                   "sizeBytes":  353240
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0019B600",
+                                   "sizeBytes":  159524
+                               },
+                      "bannerOffset":  "0x001C3000",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "2D pixel-perfect profile: integer-sharp scaling with smart idle-sleep battery optimization.",
+                                      "defaultLayout":  "hybrid_top",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "native_sharp"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "COLE",
+                      "cleanTitle":  "Mario \u0026 Sonic at the Olympic Winter Games",
+                      "buildFolderName":  "Mario \u0026 Sonic at the Olympic Winter Games",
+                      "headerTitle":  "MARIO\u0026SONIC2",
+                      "makerCode":  "8P",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "3E98",
+                      "sizeBytes":  134217728,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  471464
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x002B2000",
+                                   "sizeBytes":  159984
+                               },
+                      "bannerOffset":  "0x002D9600",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "balanced_perf",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  24,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "3D hardware profile: 2x native resolution, threaded 3D rasterizer, pre-warmed HD Clean shader.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "AB3E",
+                      "cleanTitle":  "Mario Hoops 3 on 3",
+                      "buildFolderName":  "Mario Hoops 3 on 3",
+                      "headerTitle":  "MARIO 3ON3",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "E6D9",
+                      "sizeBytes":  67108864,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  514764
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x00101000",
+                                   "sizeBytes":  167932
+                               },
+                      "bannerOffset":  "0x00137400",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  24,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "3D hardware profile: 2x native resolution, threaded 3D rasterizer, pre-warmed HD Clean shader.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "AMCE",
+                      "cleanTitle":  "Mario Kart DS",
+                      "buildFolderName":  "Mario Kart DS",
+                      "headerTitle":  "MARIOKARTDS",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "DEF2",
+                      "sizeBytes":  33554432,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  947508
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x00141600",
+                                   "sizeBytes":  166308
+                               },
+                      "bannerOffset":  "0x0016E400",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "balanced_perf",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "3D hardware profile: 2x native resolution, threaded 3D rasterizer, pre-warmed HD Clean shader.",
+                                      "defaultLayout":  "hybrid_top",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "A8TE",
+                      "cleanTitle":  "Mario Party DS",
+                      "buildFolderName":  "Mario Party DS",
+                      "headerTitle":  "MARIOPARTYDS",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "D190",
+                      "sizeBytes":  33554432,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  461912
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x002DE200",
+                                   "sizeBytes":  160344
+                               },
+                      "bannerOffset":  "0x00307A00",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  24,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "3D hardware profile: 2x native resolution, threaded 3D rasterizer, pre-warmed HD Clean shader.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "V2GE",
+                      "cleanTitle":  "Mario vs. Donkey Kong - Mini-Land Mayhem!",
+                      "buildFolderName":  "Mario vs. Donkey Kong - Mini-Land Mayhem!",
+                      "headerTitle":  "MARIO VS DK",
+                      "makerCode":  "01",
+                      "system":  "DSi-Enhanced",
+                      "romVersion":  2,
+                      "headerCrc16":  "2447",
+                      "sizeBytes":  33554432,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02004800",
+                                   "ramAddr":  "0x02004000",
+                                   "sizeBytes":  543360
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0021C000",
+                                   "sizeBytes":  168092
+                               },
+                      "bannerOffset":  "0x00249000",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  true,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "DSi-Enhanced title: runs in DS mode out of the box; optional DSi mode unlocks 134 MHz clock \u0026 extra RAM.",
+                                      "defaultLayout":  "hybrid_bottom",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "lcd_grid"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "AMQE",
+                      "cleanTitle":  "Mario vs. Donkey Kong 2 - March of the Minis",
+                      "buildFolderName":  "Mario vs. Donkey Kong 2 - March of the Minis",
+                      "headerTitle":  "MARIO VS DK2",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "8946",
+                      "sizeBytes":  67108864,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  499672
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x001E0000",
+                                   "sizeBytes":  165552
+                               },
+                      "bannerOffset":  "0x0020F200",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "Touch-focused profile: hybrid bottom screen emphasis with low-latency stylus polling.",
+                                      "defaultLayout":  "hybrid_bottom",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "lcd_grid"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "BMUE",
+                      "cleanTitle":  "Marvel Super Hero Squad",
+                      "buildFolderName":  "Marvel Super Hero Squad",
+                      "headerTitle":  "MSHS",
+                      "makerCode":  "78",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "F356",
+                      "sizeBytes":  67108864,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  1073624
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0010A200",
+                                   "sizeBytes":  159984
+                               },
+                      "bannerOffset":  "0x00140400",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  24,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "3D hardware profile: 2x native resolution, threaded 3D rasterizer, pre-warmed HD Clean shader.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "B6ZE",
+                      "cleanTitle":  "Mega Man Zero Collection",
+                      "buildFolderName":  "Mega Man Zero Collection",
+                      "headerTitle":  "MM_ZERO_CLCT",
+                      "makerCode":  "08",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "0026",
+                      "sizeBytes":  67108864,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02004800",
+                                   "ramAddr":  "0x02004000",
+                                   "sizeBytes":  114956
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0031BA00",
+                                   "sizeBytes":  160048
+                               },
+                      "bannerOffset":  "0x00345E00",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "2D pixel-perfect profile: integer-sharp scaling with smart idle-sleep battery optimization.",
+                                      "defaultLayout":  "hybrid_top",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "native_sharp"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "YM7E",
+                      "cleanTitle":  "Metal Slug 7",
+                      "buildFolderName":  "Metal Slug 7",
+                      "headerTitle":  "METALSLUG7",
+                      "makerCode":  "7U",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "D756",
+                      "sizeBytes":  67108864,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  317592
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x001DC400",
+                                   "sizeBytes":  159528
+                               },
+                      "bannerOffset":  "0x0020AE00",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "2D pixel-perfect profile: integer-sharp scaling with smart idle-sleep battery optimization.",
+                                      "defaultLayout":  "hybrid_top",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "native_sharp"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "AMHE",
+                      "cleanTitle":  "Metroid Prime - Hunters",
+                      "buildFolderName":  "Metroid Prime - Hunters",
+                      "headerTitle":  "MP HUNTERS",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "B516",
+                      "sizeBytes":  67108864,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02004800",
+                                   "ramAddr":  "0x02004000",
+                                   "sizeBytes":  517828
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0013AA00",
+                                   "sizeBytes":  164964
+                               },
+                      "bannerOffset":  "0x00178800",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "balanced_perf",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "3D hardware profile: 2x native resolution, threaded 3D rasterizer, pre-warmed HD Clean shader.",
+                                      "defaultLayout":  "hybrid_top",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "A2DE",
+                      "cleanTitle":  "New Super Mario Bros.",
+                      "buildFolderName":  "New Super Mario Bros.",
+                      "headerTitle":  "NEW MARIO",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "AE78",
+                      "sizeBytes":  33554432,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  389028
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x001FE800",
+                                   "sizeBytes":  165536
+                               },
+                      "bannerOffset":  "0x00235400",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  24,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "3D hardware profile: 2x native resolution, threaded 3D rasterizer, pre-warmed HD Clean shader.",
+                                      "defaultLayout":  "hybrid_top",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "YAYE",
+                      "cleanTitle":  "Nicktoons - Attack of the Toybots",
+                      "buildFolderName":  "Nicktoons - Attack of the Toybots",
+                      "headerTitle":  "NICK TOYBOTS",
+                      "makerCode":  "78",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "4BB6",
+                      "sizeBytes":  33554432,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  599908
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x00096800",
+                                   "sizeBytes":  158024
+                               },
+                      "bannerOffset":  "0x000BD600",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  24,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "3D hardware profile: 2x native resolution, threaded 3D rasterizer, pre-warmed HD Clean shader.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "ANUE",
+                      "cleanTitle":  "Nicktoons Unite!",
+                      "buildFolderName":  "Nicktoons Unite!",
+                      "headerTitle":  "NICKTOONSUNI",
+                      "makerCode":  "78",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "0FC4",
+                      "sizeBytes":  16777216,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  1042532
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x00107A00",
+                                   "sizeBytes":  159524
+                               },
+                      "bannerOffset":  "0x0012EE00",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  24,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "3D hardware profile: 2x native resolution, threaded 3D rasterizer, pre-warmed HD Clean shader.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "BSKE",
+                      "cleanTitle":  "Nine Hours, Nine Persons, Nine Doors",
+                      "buildFolderName":  "Nine Hours, Nine Persons, Nine Doors",
+                      "headerTitle":  "999HRPERDOOR",
+                      "makerCode":  "XS",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "D6FD",
+                      "sizeBytes":  134217728,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  432448
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0006F000",
+                                   "sizeBytes":  160048
+                               },
+                      "bannerOffset":  "0x000C5600",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "2D pixel-perfect profile: integer-sharp scaling with smart idle-sleep battery optimization.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "native_sharp"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "YNGE",
+                      "cleanTitle":  "Ninja Gaiden - Dragon Sword",
+                      "buildFolderName":  "Ninja Gaiden - Dragon Sword",
+                      "headerTitle":  "NNJ GDN DS",
+                      "makerCode":  "9B",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "264E",
+                      "sizeBytes":  134217728,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  819704
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0024E600",
+                                   "sizeBytes":  159192
+                               },
+                      "bannerOffset":  "0x00287000",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "balanced_perf",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "Touch-focused profile: hybrid bottom screen emphasis with low-latency stylus polling.",
+                                      "defaultLayout":  "book_vertical",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "BWBE",
+                      "cleanTitle":  "Plants vs. Zombies",
+                      "buildFolderName":  "Plants vs. Zombies",
+                      "headerTitle":  "PVZ",
+                      "makerCode":  "PQ",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "2585",
+                      "sizeBytes":  67108864,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  1054776
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0018B800",
+                                   "sizeBytes":  156716
+                               },
+                      "bannerOffset":  "0x001B2200",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "Touch-focused profile: hybrid bottom screen emphasis with low-latency stylus polling.",
+                                      "defaultLayout":  "hybrid_bottom",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "lcd_grid"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "IREO",
+                      "cleanTitle":  "Pokemon - Black Version 2",
+                      "buildFolderName":  "Pokemon - Black Version 2",
+                      "headerTitle":  "POKEMON B2",
+                      "makerCode":  "01",
+                      "system":  "DSi-Enhanced",
+                      "romVersion":  0,
+                      "headerCrc16":  "7680",
+                      "sizeBytes":  536870912,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02004800",
+                                   "ramAddr":  "0x02004000",
+                                   "sizeBytes":  472740
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0033A400",
+                                   "sizeBytes":  167812
+                               },
+                      "bannerOffset":  "0x00365000",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  true,
+                                      "batteryMode":  "balanced_perf",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "DSi-Enhanced title: runs in DS mode out of the box; optional DSi mode unlocks 134 MHz clock \u0026 extra RAM.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "ADAE",
+                      "cleanTitle":  "Pokemon - Diamond Version",
+                      "buildFolderName":  "Pokemon - Diamond Version",
+                      "headerTitle":  "POKEMON D",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  5,
+                      "headerCrc16":  "CA37",
+                      "sizeBytes":  67108864,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  1079076
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0030D000",
+                                   "sizeBytes":  168732
+                               },
+                      "bannerOffset":  "0x00338600",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  24,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "3D hardware profile: 2x native resolution, threaded 3D rasterizer, pre-warmed HD Clean shader.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "IPKE",
+                      "cleanTitle":  "Pokemon - HeartGold Version",
+                      "buildFolderName":  "Pokemon - HeartGold Version",
+                      "headerTitle":  "POKEMON HG",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "D061",
+                      "sizeBytes":  134217728,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  762644
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x002F7400",
+                                   "sizeBytes":  161496
+                               },
+                      "bannerOffset":  "0x00320A00",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  24,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "3D hardware profile: 2x native resolution, threaded 3D rasterizer, pre-warmed HD Clean shader.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "APAE",
+                      "cleanTitle":  "Pokemon - Pearl Version",
+                      "buildFolderName":  "Pokemon - Pearl Version",
+                      "headerTitle":  "POKEMON P",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  5,
+                      "headerCrc16":  "A80C",
+                      "sizeBytes":  67108864,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  1079076
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0030D000",
+                                   "sizeBytes":  168732
+                               },
+                      "bannerOffset":  "0x00338600",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  24,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "3D hardware profile: 2x native resolution, threaded 3D rasterizer, pre-warmed HD Clean shader.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "CPUE",
+                      "cleanTitle":  "Pokemon - Platinum Version",
+                      "buildFolderName":  "Pokemon - Platinum Version",
+                      "headerTitle":  "POKEMON PL",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  1,
+                      "headerCrc16":  "5153",
+                      "sizeBytes":  134217728,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  1057784
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x00409800",
+                                   "sizeBytes":  161788
+                               },
+                      "bannerOffset":  "0x00433C00",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  24,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "3D hardware profile: 2x native resolution, threaded 3D rasterizer, pre-warmed HD Clean shader.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "IPGE",
+                      "cleanTitle":  "Pokemon - SoulSilver Version",
+                      "buildFolderName":  "Pokemon - SoulSilver Version",
+                      "headerTitle":  "POKEMON SS",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "60B5",
+                      "sizeBytes":  134217728,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  762648
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x002F7400",
+                                   "sizeBytes":  161496
+                               },
+                      "bannerOffset":  "0x00320A00",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  24,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "3D hardware profile: 2x native resolution, threaded 3D rasterizer, pre-warmed HD Clean shader.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "IRAO",
+                      "cleanTitle":  "Pokemon - White Version",
+                      "buildFolderName":  "Pokemon - White Version",
+                      "headerTitle":  "POKEMON W",
+                      "makerCode":  "01",
+                      "system":  "DSi-Enhanced",
+                      "romVersion":  0,
+                      "headerCrc16":  "F6BF",
+                      "sizeBytes":  268435456,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02004800",
+                                   "ramAddr":  "0x02004000",
+                                   "sizeBytes":  456868
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x002C7E00",
+                                   "sizeBytes":  167812
+                               },
+                      "bannerOffset":  "0x002F2400",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  true,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "DSi-Enhanced title: runs in DS mode out of the box; optional DSi mode unlocks 134 MHz clock \u0026 extra RAM.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "IRDO",
+                      "cleanTitle":  "Pokemon - White Version 2",
+                      "buildFolderName":  "Pokemon - White Version 2",
+                      "headerTitle":  "POKEMON W2",
+                      "makerCode":  "01",
+                      "system":  "DSi-Enhanced",
+                      "romVersion":  0,
+                      "headerCrc16":  "D75C",
+                      "sizeBytes":  536870912,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02004800",
+                                   "ramAddr":  "0x02004000",
+                                   "sizeBytes":  472780
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0033A400",
+                                   "sizeBytes":  167812
+                               },
+                      "bannerOffset":  "0x00365000",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  true,
+                                      "batteryMode":  "balanced_perf",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  2,
+                                      "notes":  "DSi-Enhanced title: runs in DS mode out of the box; optional DSi mode unlocks 134 MHz clock \u0026 extra RAM.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  true,
+                                      "shaderProfile":  "hd_3d_clean"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "VPYT",
+                      "cleanTitle":  "Pokemon Conquest",
+                      "buildFolderName":  "Pokemon Conquest",
+                      "headerTitle":  "PSL_E",
+                      "makerCode":  "01",
+                      "system":  "DSi-Enhanced",
+                      "romVersion":  1,
+                      "headerCrc16":  "5FCD",
+                      "sizeBytes":  268435456,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02004800",
+                                   "ramAddr":  "0x02004000",
+                                   "sizeBytes":  452332
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0014FE00",
+                                   "sizeBytes":  168292
+                               },
+                      "bannerOffset":  "0x00181200",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  true,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "DSi-Enhanced title: runs in DS mode out of the box; optional DSi mode unlocks 134 MHz clock \u0026 extra RAM.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "native_sharp"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "APDE",
+                      "cleanTitle":  "Pokemon Dash",
+                      "buildFolderName":  "Pokemon Dash",
+                      "headerTitle":  "POKEMON_DASH",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "FFAB",
+                      "sizeBytes":  16777216,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  474756
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x000A4400",
+                                   "sizeBytes":  160280
+                               },
+                      "bannerOffset":  "0x000CF000",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "Touch-focused profile: hybrid bottom screen emphasis with low-latency stylus polling.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "lcd_grid"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "APHE",
+                      "cleanTitle":  "Pokemon Mystery Dungeon - Blue Rescue Team",
+                      "buildFolderName":  "Pokemon Mystery Dungeon - Blue Rescue Team",
+                      "headerTitle":  "POKE DUNGEON",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "D376",
+                      "sizeBytes":  33554432,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  975416
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x002E3800",
+                                   "sizeBytes":  165532
+                               },
+                      "bannerOffset":  "0x0030C800",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "2D pixel-perfect profile: integer-sharp scaling with smart idle-sleep battery optimization.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "native_sharp"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "YFYE",
+                      "cleanTitle":  "Pokemon Mystery Dungeon - Explorers of Darkness",
+                      "buildFolderName":  "Pokemon Mystery Dungeon - Explorers of Darkness",
+                      "headerTitle":  "POKEDUN YAMI",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "B0CE",
+                      "sizeBytes":  67108864,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  713880
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0025B800",
+                                   "sizeBytes":  166336
+                               },
+                      "bannerOffset":  "0x002A2000",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "2D pixel-perfect profile: integer-sharp scaling with smart idle-sleep battery optimization.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "native_sharp"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "C2SE",
+                      "cleanTitle":  "Pokemon Mystery Dungeon - Explorers of Sky",
+                      "buildFolderName":  "Pokemon Mystery Dungeon - Explorers of Sky",
+                      "headerTitle":  "POKEDUN SORA",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "C42E",
+                      "sizeBytes":  134217728,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  750584
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0028EA00",
+                                   "sizeBytes":  159872
+                               },
+                      "bannerOffset":  "0x002E1400",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "2D pixel-perfect profile: integer-sharp scaling with smart idle-sleep battery optimization.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "native_sharp"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "YFTE",
+                      "cleanTitle":  "Pokemon Mystery Dungeon - Explorers of Time",
+                      "buildFolderName":  "Pokemon Mystery Dungeon - Explorers of Time",
+                      "headerTitle":  "POKEDUN TOKI",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "A0BD",
+                      "sizeBytes":  67108864,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  714072
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0025B800",
+                                   "sizeBytes":  166336
+                               },
+                      "bannerOffset":  "0x002A2000",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "2D pixel-perfect profile: integer-sharp scaling with smart idle-sleep battery optimization.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "native_sharp"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "B3RE",
+                      "cleanTitle":  "Pokemon Ranger - Guardian Signs",
+                      "buildFolderName":  "Pokemon Ranger - Guardian Signs",
+                      "headerTitle":  "POKE RANGER3",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "50C9",
+                      "sizeBytes":  134217728,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  421012
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0013A400",
+                                   "sizeBytes":  162308
+                               },
+                      "bannerOffset":  "0x00164200",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "Touch-focused profile: hybrid bottom screen emphasis with low-latency stylus polling.",
+                                      "defaultLayout":  "hybrid_bottom",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "lcd_grid"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "YP2E",
+                      "cleanTitle":  "Pokemon Ranger - Shadows of Almia",
+                      "buildFolderName":  "Pokemon Ranger - Shadows of Almia",
+                      "headerTitle":  "POKE RANGER2",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "FE78",
+                      "sizeBytes":  67108864,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  588248
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0019F400",
+                                   "sizeBytes":  161420
+                               },
+                      "bannerOffset":  "0x001F5200",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "Touch-focused profile: hybrid bottom screen emphasis with low-latency stylus polling.",
+                                      "defaultLayout":  "hybrid_bottom",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "lcd_grid"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "ARGE",
+                      "cleanTitle":  "Pokemon Ranger",
+                      "buildFolderName":  "Pokemon Ranger",
+                      "headerTitle":  "POKE RANGER",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "5461",
+                      "sizeBytes":  33554432,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  1019512
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x0013E000",
+                                   "sizeBytes":  161760
+                               },
+                      "bannerOffset":  "0x00171A00",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "Touch-focused profile: hybrid bottom screen emphasis with low-latency stylus polling.",
+                                      "defaultLayout":  "hybrid_bottom",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "lcd_grid"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "APTE",
+                      "cleanTitle":  "Pokemon Trozei!",
+                      "buildFolderName":  "Pokemon Trozei!",
+                      "headerTitle":  "TROZEI",
+                      "makerCode":  "01",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "16D2",
+                      "sizeBytes":  16777216,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  934872
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x000E8400",
+                                   "sizeBytes":  161656
+                               },
+                      "bannerOffset":  "0x00116000",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "Touch-focused profile: hybrid bottom screen emphasis with low-latency stylus polling.",
+                                      "defaultLayout":  "hybrid_bottom",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "lcd_grid"
+                                  },
+                      "status":  "Profiled"
+                  },
+                  {
+                      "gameCode":  "AWLE",
+                      "cleanTitle":  "The World Ends with You",
+                      "buildFolderName":  "The World Ends with You",
+                      "headerTitle":  "WORLDENDSYOU",
+                      "makerCode":  "GD",
+                      "system":  "NDS",
+                      "romVersion":  0,
+                      "headerCrc16":  "3E3F",
+                      "sizeBytes":  134217728,
+                      "arm9":  {
+                                   "romOffset":  "0x00004000",
+                                   "entryAddr":  "0x02000800",
+                                   "ramAddr":  "0x02000000",
+                                   "sizeBytes":  421912
+                               },
+                      "arm7":  {
+                                   "romOffset":  "0x00385200",
+                                   "sizeBytes":  159192
+                               },
+                      "bannerOffset":  "0x003B1A00",
+                      "profile":  {
+                                      "audioInterp":  "cosine",
+                                      "jitLiteralOpt":  true,
+                                      "jitFastMemory":  true,
+                                      "frameLimitFps":  60,
+                                      "dsiEnhanced":  false,
+                                      "batteryMode":  "battery_smart",
+                                      "jitBranchOpt":  true,
+                                      "jitMaxBlockSize":  32,
+                                      "jitEnabled":  true,
+                                      "resolutionScale":  1,
+                                      "notes":  "Touch-focused profile: hybrid bottom screen emphasis with low-latency stylus polling.",
+                                      "defaultLayout":  "stacked",
+                                      "threaded3D":  false,
+                                      "shaderProfile":  "lcd_grid"
+                                  },
+                      "status":  "Profiled"
+                  }
+              ]
+}

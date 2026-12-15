@@ -1,0 +1,168 @@
+﻿<div align="center">
+
+<h1>Flip Native</h1>
+
+<p>
+  <strong>High-performance Nintendo DS &amp; DSi runner and native build packager for Android dual-screen &amp; single-screen handhelds.</strong>
+</p>
+
+<p>
+  <img alt="Release" src="https://img.shields.io/badge/release-0.1.0--alpha-38BDF8?style=for-the-badge">
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Android%208.0%2B%20(ARM64)-34D399?style=for-the-badge">
+  <img alt="Systems" src="https://img.shields.io/badge/systems-DS%20%7C%20DSi--Enhanced-818CF8?style=for-the-badge">
+  <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=for-the-badge">
+</p>
+
+<p>
+  <img alt="Roadmap" src="https://img.shields.io/badge/v0.1--0.49-Alpha-38BDF8?style=flat-square">
+  <img alt="Beta" src="https://img.shields.io/badge/v0.50--0.98-Beta-FBBF24?style=flat-square">
+  <img alt="Release" src="https://img.shields.io/badge/v0.99--1.00-Official%20Release-34D399?style=flat-square">
+  <img alt="Future" src="https://img.shields.io/badge/Roadmap-3DS%20Core%20Planned-A78BFA?style=flat-square">
+</p>
+
+</div>
+
+> [!NOTE]
+> **Flip Native `0.1.0-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
+
+## Contents
+
+[What it is](#what-it-is) | [Key Features](#key-features) | [Two Ways to Play](#two-ways-to-play) | [Dual-Screen & Controls](#dual-screen--controls) | [DSi Support](#dsi-support) | [Supported Games](#supported-games) | [Roadmap](#roadmap) | [Building from Source](#building-from-source) | [Credits & License](#credits--license)
+
+---
+
+## What it is
+
+**Flip Native** is a native Android handheld experience built for **maximum performance, crisp visuals, and long battery life** on Nintendo DS and DSi-Enhanced games — inspired by the clean, profile-driven workflows of [Peanuts Native](https://github.com/igawa6/peanuts-native) and [Pocket Native](https://github.com/whovian64/pocket-native).
+
+Powered by an ARM64 JIT native C++ core, pre-warmed OpenGL ES 3.0 shader profiles, and curated per-game optimization profiles, Flip Native lets you either **Direct Play** any `.nds` file immediately or **Compile a Native Build** into a clean named folder (`Builds/<Game Name>/`) with pre-indexed ARM9/ARM7 AOT block tables and optional cleanup of the original `.nds` file.
+
+---
+
+## Key Features
+
+- **Direct Play + Native Build Compiler** — Play `.nds` files immediately with zero setup, or compile a dedicated native build package (`Builds/<Clean Game Name>/` — never numeric ID folders) and optionally remove the original `.nds` after CRC32 verification.
+- **Clean Library Titles** — Automatically strips `(USA)`, `(Rev 1)`, `(En,Fr,Es)`, `(NDSi Enhanced)`, and `[...]` tags in-app and in build folder names.
+- **Dual-Screen & Single-Screen Handheld First** — Automatic Android `Presentation` secondary display support for dual-screen handhelds (AYN Thor, Ayaneo Pocket DS, Surface Duo, LG Dual Screen) plus single-screen multi-layout presets (**Stacked**, **Side-by-Side**, **Hybrid Large Top**, **Hybrid Large Touch**, **Single Focus**, **Book Mode**).
+- **melonDS-Style Controls & QoL** — Instant **Swap Screens** button & gamepad hotkey, **Cycle Layout**, **Fast Forward**, **Mic Blow**, **DS Lid Close/Open**, **Quick Save/Load**, and auto-hiding touch controls.
+- **Per-Game & Pre-Compiled Shader Profiles** — Ships with **46 tuned game profiles** and 4 lightweight GLSL ES 3.00 shaders (`native_sharp`, `hd_3d_clean`, `lcd_grid`, `crt_handheld`) tuned for OLED/LCD handhelds and smart battery pacing.
+- **Built-in Diagnostics & Log Sharing** — One-tap **Copy** or **Share Logs** (Android Share Sheet `.txt` report) combining app and native C++ core logs whenever something goes wrong.
+
+---
+
+## Two Ways to Play
+
+| Mode | How it works | Best for |
+|---|---|---|
+| **Direct Play** | Tap any `.nds` game in your library to boot immediately using its tuned per-game profile & pre-compiled shader pipeline. | Fast pick-up-and-play without creating extra folders. |
+| **Native Build** | Scans ARM9 & ARM7 code segments to build an AOT block index, packs a verified `.fnrom` + manifest into `Builds/<Clean Game Name>/`, and optionally deletes the source `.nds`. | Organized permanent library with clean game-name folders and zero duplicate files. |
+
+---
+
+## Dual-Screen & Controls
+
+- **Dual-Screen Handhelds**: Flip Native automatically detects secondary displays via Android `DisplayManager` + `Presentation`. Top screen renders on Display 0 and Bottom touch screen renders on Display 1 with native stylus touch — press **Swap Screens (`R2`)** to flip displays anytime.
+- **Single-Screen Handhelds & Phones**: Switch seamlessly between Stacked, Side-by-Side, Hybrid Top, Hybrid Bottom, and Single Screen Focus with **`L2`**, and swap screens instantly with **`R2`**.
+- **Default Handheld Hotkeys**:
+  - `R2` — Swap Screens
+  - `L2` — Cycle Screen Layout
+  - `R3` — Toggle Fast Forward
+  - `L3` — Hold to Blow Microphone
+  - `Home / Mode` — Open In-Game Quick Menu
+
+---
+
+## DSi Support
+
+- **Nintendo DS & DSi-Enhanced `.nds` titles** (such as *Pokémon Black 2*, *White*, *White 2*, *Pokémon Conquest*, and *Mario vs. Donkey Kong: Mini-Land Mayhem!*) boot **out of the box** using built-in FreeBIOS — no BIOS dumps required.
+- Full **DSi Mode** (134 MHz ARM9 clock, extra RAM, and DSiWare support) is supported when user-dumped DSi BIOS, firmware, and NAND files are provided.
+
+---
+
+## Supported Games
+
+<!-- FLIPNATIVE begin: Supported games table generated from profiles/games.tsv -->
+
+Flip Native **0.1.0-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
+
+| Game | Game Code | System | Shader Profile | Default Layout | Battery Profile | Status |
+|---|---|---|---|---|---|---|
+| Advance Wars - Days of Ruin | `YW2E` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
+| Advance Wars - Dual Strike | `AWRE` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
+| Adventure Time - Hey Ice King! Why'd You Steal Our Garbage!! | `TATE` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
+| Animal Crossing - Wild World | `ADME` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
+| Chrono Trigger | `YQUE` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
+| Elite Beat Agents | `AOSE` | DS | `lcd_grid` | `hybrid_bottom` | `battery_smart` | Profiled |
+| Final Fantasy III | `AFFE` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
+| Final Fantasy IV | `YF4E` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
+| Final Fantasy Tactics A2 - Grimoire of the Rift | `A6FE` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
+| Mario & Luigi - Bowser's Inside Story | `CLJE` | DS | `native_sharp` | `hybrid_top` | `battery_smart` | Profiled |
+| Mario & Luigi - Partners in Time | `ARME` | DS | `native_sharp` | `hybrid_top` | `battery_smart` | Profiled |
+| Mario & Sonic at the Olympic Winter Games | `COLE` | DS | `hd_3d_clean` | `stacked` | `balanced_perf` | Profiled |
+| Mario Hoops 3 on 3 | `AB3E` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
+| Mario Kart DS | `AMCE` | DS | `hd_3d_clean` | `hybrid_top` | `balanced_perf` | Profiled |
+| Mario Party DS | `A8TE` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
+| Mario vs. Donkey Kong - Mini-Land Mayhem! | `V2GE` | DSi-Enhanced | `lcd_grid` | `hybrid_bottom` | `battery_smart` | Profiled |
+| Mario vs. Donkey Kong 2 - March of the Minis | `AMQE` | DS | `lcd_grid` | `hybrid_bottom` | `battery_smart` | Profiled |
+| Marvel Super Hero Squad | `BMUE` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
+| Mega Man Zero Collection | `B6ZE` | DS | `native_sharp` | `hybrid_top` | `battery_smart` | Profiled |
+| Metal Slug 7 | `YM7E` | DS | `native_sharp` | `hybrid_top` | `battery_smart` | Profiled |
+| Metroid Prime - Hunters | `AMHE` | DS | `hd_3d_clean` | `hybrid_top` | `balanced_perf` | Profiled |
+| New Super Mario Bros. | `A2DE` | DS | `hd_3d_clean` | `hybrid_top` | `battery_smart` | Profiled |
+| Nicktoons - Attack of the Toybots | `YAYE` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
+| Nicktoons Unite! | `ANUE` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
+| Nine Hours, Nine Persons, Nine Doors | `BSKE` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
+| Ninja Gaiden - Dragon Sword | `YNGE` | DS | `hd_3d_clean` | `book_vertical` | `balanced_perf` | Profiled |
+| Plants vs. Zombies | `BWBE` | DS | `lcd_grid` | `hybrid_bottom` | `battery_smart` | Profiled |
+| Pokemon - Black Version 2 | `IREO` | DSi-Enhanced | `hd_3d_clean` | `stacked` | `balanced_perf` | Profiled |
+| Pokemon - Diamond Version | `ADAE` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
+| Pokemon - HeartGold Version | `IPKE` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
+| Pokemon - Pearl Version | `APAE` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
+| Pokemon - Platinum Version | `CPUE` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
+| Pokemon - SoulSilver Version | `IPGE` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
+| Pokemon - White Version | `IRAO` | DSi-Enhanced | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
+| Pokemon - White Version 2 | `IRDO` | DSi-Enhanced | `hd_3d_clean` | `stacked` | `balanced_perf` | Profiled |
+| Pokemon Conquest | `VPYT` | DSi-Enhanced | `native_sharp` | `stacked` | `battery_smart` | Profiled |
+| Pokemon Dash | `APDE` | DS | `lcd_grid` | `stacked` | `battery_smart` | Profiled |
+| Pokemon Mystery Dungeon - Blue Rescue Team | `APHE` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
+| Pokemon Mystery Dungeon - Explorers of Darkness | `YFYE` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
+| Pokemon Mystery Dungeon - Explorers of Sky | `C2SE` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
+| Pokemon Mystery Dungeon - Explorers of Time | `YFTE` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
+| Pokemon Ranger - Guardian Signs | `B3RE` | DS | `lcd_grid` | `hybrid_bottom` | `battery_smart` | Profiled |
+| Pokemon Ranger - Shadows of Almia | `YP2E` | DS | `lcd_grid` | `hybrid_bottom` | `battery_smart` | Profiled |
+| Pokemon Ranger | `ARGE` | DS | `lcd_grid` | `hybrid_bottom` | `battery_smart` | Profiled |
+| Pokemon Trozei! | `APTE` | DS | `lcd_grid` | `hybrid_bottom` | `battery_smart` | Profiled |
+| The World Ends with You | `AWLE` | DS | `lcd_grid` | `stacked` | `battery_smart` | Profiled |
+
+<!-- FLIPNATIVE end -->
+
+---
+
+## Roadmap
+
+| Milestone | Version | Target Highlights |
+|---|---|---|
+| **Alpha** *(Current)* | `0.1.0-alpha` – `0.49` | ARM64 JIT DS/DSi core, Direct Play + Native Build compiler, Dual-Screen `Presentation`, Swap Screens, 46 tuned per-game & shader profiles, Log Sharing. |
+| **Beta** | `0.50` – `0.98` | Vulkan renderer backend, hardware 2x–4x 3D upscaling, full DSi NAND/DSiWare manager, expanded community game profile catalog, custom per-button touch layout editor. |
+| **Official Release** | `0.99` – `1.00` | Production stability, complete DS/DSi compatibility, and modular **Nintendo 3DS** core integration. |
+
+---
+
+## Building from Source
+
+```bash
+git clone --recursive https://github.com/1738cordless/Flip-Native.git
+cd Flip-Native/android
+./gradlew :app:assembleDebug
+```
+
+Requirements: JDK 17, Android SDK 35, Android NDK 28 (or 26), CMake 3.22.1.
+
+---
+
+## Credits & License
+
+- Built on the open-source [melonDS](https://github.com/melonDS-emu/melonDS) C++ core (GPL-3.0).
+- Inspired by [Peanuts Native](https://github.com/igawa6/peanuts-native) and [Pocket Native](https://github.com/whovian64/pocket-native).
+- Licensed under **GPL-3.0-or-later**. See [LICENSE](LICENSE).
+

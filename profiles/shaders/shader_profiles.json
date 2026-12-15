@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "profiles": [
+    {
+      "id": "native_sharp",
+      "name": "Native Sharp (Pixel Perfect)",
+      "description": "Crisp nearest-neighbor / sharp-bilinear scaling ideal for 2D sprite games with minimal GPU power draw.",
+      "fragmentShader": "native_sharp.frag",
+      "batteryImpact": "Lowest",
+      "recommendedFor": "2D RPGs, Strategy, Platformers"
+    },
+    {
+      "id": "hd_3d_clean",
+      "name": "HD 3D Clean",
+      "description": "Sub-pixel edge anti-aliasing and subtle vibrance tuned for 2x-4x upscaled Nintendo DS 3D games.",
+      "fragmentShader": "hd_3d_clean.frag",
+      "batteryImpact": "Low",
+      "recommendedFor": "3D Racing, Action, Pokemon Gen 4/5"
+    },
+    {
+      "id": "lcd_grid",
+      "name": "DS Lite LCD Grid",
+      "description": "Authentic subtle Nintendo DS Lite sub-pixel LCD matrix with warm handheld color correction.",
+      "fragmentShader": "lcd_grid.frag",
+      "batteryImpact": "Low",
+      "recommendedFor": "Classic Handheld Feel, Touch Games"
+    },
+    {
+      "id": "crt_handheld",
+      "name": "Soft Scanline",
+      "description": "Gentle scanline softening with balanced brightness for high-DPI OLED handhelds.",
+      "fragmentShader": "crt_handheld.frag",
+      "batteryImpact": "Low",
+      "recommendedFor": "Arcade, Shooters, Retro Style"
+    }
+  ]
+}

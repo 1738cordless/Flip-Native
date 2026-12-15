@@ -1,0 +1,66 @@
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace melonDS {
+class NDS;
+}
+
+namespace flip {
+
+struct CoreLaunchConfig {
+    std::string romPath;
+    std::string savePath;
+    std::string dataDir;
+    bool jitEnabled = true;
+    int jitMaxBlockSize = 32;
+    bool jitBranchOpt = true;
+    bool jitLiteralOpt = true;
+    bool jitFastMemory = true;
+    bool threaded3D = true;
+    int audioInterpolation = 2; // 0=None, 1=Linear, 2=Cosine, 3=Cubic
+    bool useDsiMode = false;
+};
+
+class FlipCoreEngine {
+public:
+    FlipCoreEngine();
+    ~FlipCoreEngine();
+
+    bool LoadAndStart(const CoreLaunchConfig& config);
+    void Stop();
+    bool IsRunning() const { return running_.load(std::memory_order_relaxed); }
+
+    // Runs one DS frame (60 Hz) and copies top & bottom 256x192 ARGB8888 buffers
+    bool RunFrame(uint32_t* outTop256x192, uint32_t* outBottom256x192,
+                  int16_t* outAudioStereo, int maxAudioFrames, int& outAudioFrames);
+
+    void SetKeyMask(uint32_t mask);
+    void TouchScreen(int x, int y);
+    void ReleaseScreen();
+    void SetLidClosed(bool closed);
+    void SetMicBlow(bool active);
+
+    bool SaveState(const std::string& statePath);
+    bool LoadState(const std::string& statePath);
+
+    // Callbacks from PlatformAndroid
+    void OnCoreStop(int reason);
+    void OnSaveWrite(const uint8_t* data, uint32_t len, uint32_t offset, uint32_t writeLen);
+
+    double GetLastFrameMs() const { return lastFrameMs_.load(std::memory_order_relaxed); }
+
+private:
+    std::mutex mutex_;
+    std::unique_ptr<melonDS::NDS> nds_;
+    std::string savePath_;
+    std::atomic<bool> running_{false};
+    std::atomic<double> lastFrameMs_{0.0};
+};
+
+} // namespace flip

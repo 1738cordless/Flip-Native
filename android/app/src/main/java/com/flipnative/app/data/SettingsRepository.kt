@@ -1,0 +1,54 @@
+package com.flipnative.app.data
+
+import android.content.Context
+import android.view.KeyEvent
+import com.flipnative.app.model.AppSettings
+import com.flipnative.app.model.BatteryPerfMode
+
+class SettingsRepository(context: Context) {
+    private val prefs = context.getSharedPreferences("flip_native_settings", Context.MODE_PRIVATE)
+
+    fun load(): AppSettings = AppSettings(
+        romFolderUri = prefs.getString("rom_folder_uri", null),
+        romFolderDisplayName = prefs.getString("rom_folder_name", null),
+        showTouchControls = prefs.getBoolean("show_touch_controls", true),
+        autoHideTouchOnGamepad = prefs.getBoolean("auto_hide_touch_gamepad", true),
+        touchOpacity = prefs.getFloat("touch_opacity", 0.55f),
+        dualScreenAutoDetect = prefs.getBoolean("dual_screen_auto", true),
+        showPerformanceHud = prefs.getBoolean("show_perf_hud", true),
+        defaultBatteryMode = BatteryPerfMode.fromId(
+            prefs.getString("default_battery_mode", BatteryPerfMode.BATTERY_SMART.id) ?: BatteryPerfMode.BATTERY_SMART.id
+        ),
+        dsiBios9Path = prefs.getString("dsi_bios9_path", null),
+        dsiBios7Path = prefs.getString("dsi_bios7_path", null),
+        dsiFirmwarePath = prefs.getString("dsi_firmware_path", null),
+        dsiNandPath = prefs.getString("dsi_nand_path", null),
+        hotkeySwapScreens = prefs.getInt("hk_swap_screens", KeyEvent.KEYCODE_BUTTON_R2),
+        hotkeyCycleLayout = prefs.getInt("hk_cycle_layout", KeyEvent.KEYCODE_BUTTON_L2),
+        hotkeyFastForward = prefs.getInt("hk_fast_forward", KeyEvent.KEYCODE_BUTTON_THUMBR),
+        hotkeyQuickMenu = prefs.getInt("hk_quick_menu", KeyEvent.KEYCODE_BUTTON_MODE),
+        hotkeyMicBlow = prefs.getInt("hk_mic_blow", KeyEvent.KEYCODE_BUTTON_THUMBL)
+    )
+
+    fun save(s: AppSettings) {
+        prefs.edit()
+            .putString("rom_folder_uri", s.romFolderUri)
+            .putString("rom_folder_name", s.romFolderDisplayName)
+            .putBoolean("show_touch_controls", s.showTouchControls)
+            .putBoolean("auto_hide_touch_gamepad", s.autoHideTouchOnGamepad)
+            .putFloat("touch_opacity", s.touchOpacity)
+            .putBoolean("dual_screen_auto", s.dualScreenAutoDetect)
+            .putBoolean("show_perf_hud", s.showPerformanceHud)
+            .putString("default_battery_mode", s.defaultBatteryMode.id)
+            .putString("dsi_bios9_path", s.dsiBios9Path)
+            .putString("dsi_bios7_path", s.dsiBios7Path)
+            .putString("dsi_firmware_path", s.dsiFirmwarePath)
+            .putString("dsi_nand_path", s.dsiNandPath)
+            .putInt("hk_swap_screens", s.hotkeySwapScreens)
+            .putInt("hk_cycle_layout", s.hotkeyCycleLayout)
+            .putInt("hk_fast_forward", s.hotkeyFastForward)
+            .putInt("hk_quick_menu", s.hotkeyQuickMenu)
+            .putInt("hk_mic_blow", s.hotkeyMicBlow)
+            .apply()
+    }
+}
