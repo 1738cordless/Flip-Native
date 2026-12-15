@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -16,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flipnative.app.BuildConfig
+import com.flipnative.app.data.ReleaseInfo
 import com.flipnative.app.model.AppSettings
 import com.flipnative.app.ui.theme.*
 
@@ -23,6 +25,8 @@ import com.flipnative.app.ui.theme.*
 fun SettingsScreen(
     settings: AppSettings,
     dualScreenDetected: Boolean,
+    availableUpdate: ReleaseInfo?,
+    onOpenUpdater: () -> Unit,
     onUpdateSettings: (AppSettings) -> Unit,
     onPickRomFolder: () -> Unit
 ) {
@@ -34,7 +38,28 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("Settings", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = FlipText)
+        Text("SETTINGS", fontSize = 20.sp, fontWeight = FontWeight.Black, letterSpacing = 1.4.sp, color = FlipText)
+
+        // Seamless In-App Updater Card
+        SettingsCard("Software Update") {
+            Text(
+                if (availableUpdate?.isNewer == true)
+                    "Update available: v${availableUpdate.versionName} (installed: v${BuildConfig.VERSION_NAME})"
+                else
+                    "Installed version: v${BuildConfig.VERSION_NAME} (in-app updates signed & conflict-free)",
+                color = FlipText,
+                fontSize = 13.sp
+            )
+            Spacer(Modifier.height(6.dp))
+            Button(onClick = onOpenUpdater, shape = RoundedCornerShape(10.dp)) {
+                Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (availableUpdate?.isNewer == true) "Download v${availableUpdate.versionName}" else "Check for Updates",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
 
         // Player Identity (replaces default DS firmware nickname)
         SettingsCard("Player Profile") {

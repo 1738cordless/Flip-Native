@@ -52,16 +52,16 @@ fun PlayScreen(
     gamepadMapper: GamepadMapper,
     settings: AppSettings,
     shaderProfiles: List<ShaderProfile>,
-    initialShaderSource: String,
+    resolveShaderSource: (GameProfile) -> String,
     dualScreenActive: Boolean,
     screensSwapped: Boolean,
     layoutMode: ScreenLayoutMode,
     menuOpen: Boolean,
     onSwapScreens: () -> Unit,
     onSelectLayout: (ScreenLayoutMode) -> Unit,
-    onSelectShader: (String) -> String,
+    onUpdateGameProfile: (GameProfile) -> Unit,
+    onShaderUpdated: (String) -> Unit,
     onToggleMenu: (Boolean) -> Unit,
-    onUpdateSettings: (AppSettings) -> Unit,
     onSaveState: (Int) -> Unit,
     onLoadState: (Int) -> Unit,
     onShareLogs: () -> Unit,
@@ -71,15 +71,20 @@ fun PlayScreen(
     var telemetry by remember { mutableStateOf(SessionTelemetry()) }
     var lidClosed by remember { mutableStateOf(false) }
     var micActive by remember { mutableStateOf(false) }
-    var hideAllUi by remember { mutableStateOf(false) }
-    var showPerfHud by remember { mutableStateOf(settings.showPerformanceHud) }
-    var showTouch by remember { mutableStateOf(settings.showTouchControls) }
-    var activeShaderId by remember { mutableStateOf(game.profile.shaderProfile) }
+
+    // All in-game menu preferences are strictly PER-GAME and saved immediately to this game's profile!
+    var currentProfile by remember(game.gameCode) { mutableStateOf(game.profile) }
+
+    fun mutateProfile(transform: (GameProfile) -> GameProfile) {
+        val updated = transform(currentProfile)
+        currentProfile = updated
+        onUpdateGameProfile(updated)
+    }
 
     val renderer = remember(game.id, dualScreenActive) {
         val role = if (dualScreenActive) SingleDisplayRole.TOP_ONLY else SingleDisplayRole.DUAL_PANEL
         DsScreenRenderer(session, role).apply {
-            setFragmentShaderSource(initialShaderSource)
+            setFragmentShaderSource(resolveShaderSource(currentProfile))
         }
     }
     var glViewRef by remember { mutableStateOf<GLSurfaceView?>(null) }
@@ -87,12 +92,8 @@ fun PlayScreen(
     DisposableEffect(session, glViewRef) {
         val view = glViewRef
         val listener: () -> Unit = { view?.requestRender() }
-        if (view != null) {
-            session.addFrameListener(listener)
-        }
-        onDispose {
-            session.removeFrameListener(listener)
-        }
+        if (view != null) session.addFrameListener(listener)
+        onDispose { session.removeFrameListener(listener) }
     }
 
     LaunchedEffect(screensSwapped) {
@@ -112,7 +113,7 @@ fun PlayScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        // Pure Fullscreen OpenGL ES 3.0 Game Viewport (RENDERMODE_WHEN_DIRTY for 50%+ GPU battery savings)
+        // Pure Fullscreen OpenGL ES 3.0 Game Viewport (RENDERMODE_WHEN_DIRTY)
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
@@ -140,52 +141,43 @@ fun PlayScreen(
             }
         )
 
-        // Minimal Performance Stats Pill (hidden when Hide All UI is ON or Perf Stats is OFF)
-        if (!hideAllUi && showPerfHud && !menuOpen) {
+        // Minimal Monochrome Performance Stats Pill
+        if (!currentProfile.hideAllUi && currentProfile.showPerfHud && !menuOpen) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(12.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0x8807090F))
-                    .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xAA000000))
+                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(8.dp))
                     .padding(horizontal = 9.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    "%.0f FPS".format(telemetry.fps),
-                    color = if (telemetry.fps >= 55f) FlipGreen else FlipAmber,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Text("%.0f FPS".format(telemetry.fps), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text("%.1fms".format(telemetry.frameMs), color = FlipTextMuted, fontSize = 10.sp)
-                if (telemetry.fastForward) {
-                    Text("FF", color = FlipPrimary, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
-                }
-                if (dualScreenActive) {
-                    Text("2-DISP", color = FlipSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
+                if (telemetry.fastForward) Text("FF", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                if (dualScreenActive) Text("2-DISP", color = FlipTextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
         }
 
-        // Minimal Touch Controls (completely hidden when Hide All UI is ON or Touch is OFF)
+        // Minimal Touch Controls (strictly controlled per game!)
         TouchControlsOverlay(
-            showControls = !hideAllUi && showTouch && !menuOpen,
+            showControls = !currentProfile.hideAllUi && currentProfile.showTouchControls && !menuOpen,
             opacity = settings.touchOpacity,
             onButtonChange = { btn, down -> gamepadMapper.setTouchButton(btn, down) }
         )
 
-        // Smoothly Animated Floating Quick Menu (ONLY pops up on Back button / Mode hotkey)
+        // Smoothly Animated Monochrome Floating Quick Menu (ONLY opens on Back button / Mode hotkey)
         AnimatedVisibility(
             visible = menuOpen,
             enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(150))
+            exit = fadeOut(tween(140))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xB804060B))
+                    .background(Color(0xC8000000))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -198,19 +190,19 @@ fun PlayScreen(
                 AnimatedVisibility(
                     visible = menuOpen,
                     enter = scaleIn(
-                        initialScale = 0.90f,
+                        initialScale = 0.91f,
                         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
                     ) + fadeIn(tween(180)),
-                    exit = scaleOut(targetScale = 0.93f, animationSpec = tween(130)) + fadeOut(tween(130))
+                    exit = scaleOut(targetScale = 0.94f, animationSpec = tween(120)) + fadeOut(tween(120))
                 ) {
                     Column(
                         modifier = Modifier
                             .padding(horizontal = 20.dp, vertical = 24.dp)
                             .fillMaxWidth()
                             .widthIn(max = 460.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(FlipSurface.copy(alpha = 0.97f))
-                            .border(1.dp, FlipBorder, RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(FlipSurface)
+                            .border(1.dp, FlipBorderStrong, RoundedCornerShape(22.dp))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -220,7 +212,7 @@ fun PlayScreen(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        // Header Row: Icon + Title + Resume
+                        // Header: Icon + Title + Per-Game Badge + Resume
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -246,53 +238,45 @@ fun PlayScreen(
                                 }
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    game.cleanTitle,
-                                    color = FlipText,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    "${if (game.isBuilt) "Native Build" else "Direct Play"} • ${game.profile.batteryMode.label}",
-                                    color = FlipTextMuted,
-                                    fontSize = 11.sp
-                                )
+                                Text(game.cleanTitle, color = FlipText, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Per-Game Config • ${game.gameCode}", color = FlipTextMuted, fontSize = 11.sp)
                             }
                             Button(
                                 onClick = {
                                     session.setPaused(false)
                                     onToggleMenu(false)
                                 },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                             ) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Resume", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("RESUME", fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
                             }
                         }
 
-                        // Quick Action Tiles (Swap, Fast Forward, Mic, Lid)
+                        // Quick Action Tiles
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            QuickActionTile(
+                            MonoActionTile(
                                 icon = Icons.Default.SwapVert,
                                 label = "Swap",
                                 active = screensSwapped,
                                 modifier = Modifier.weight(1f),
-                                onClick = onSwapScreens
+                                onClick = {
+                                    onSwapScreens()
+                                    mutateProfile { it.copy(screensSwapped = !screensSwapped) }
+                                }
                             )
-                            QuickActionTile(
+                            MonoActionTile(
                                 icon = Icons.Default.FastForward,
                                 label = "Speed",
                                 active = telemetry.fastForward,
                                 modifier = Modifier.weight(1f),
                                 onClick = { session.toggleFastForward() }
                             )
-                            QuickActionTile(
+                            MonoActionTile(
                                 icon = Icons.Default.Mic,
-                                label = "Mic Blow",
+                                label = "Mic",
                                 active = micActive,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
@@ -305,9 +289,9 @@ fun PlayScreen(
                                     }
                                 }
                             )
-                            QuickActionTile(
+                            MonoActionTile(
                                 icon = if (lidClosed) Icons.Default.Lock else Icons.Default.LockOpen,
-                                label = if (lidClosed) "Open Lid" else "Close Lid",
+                                label = if (lidClosed) "Open" else "Lid",
                                 active = lidClosed,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
@@ -317,42 +301,68 @@ fun PlayScreen(
                             )
                         }
 
-                        // Section: Display & In-Game UI Visibility
-                        MenuSectionBox("Display & Overlay") {
+                        // Section: Per-Game Shaders (ON/OFF + Preset Picker)
+                        MenuSectionBox("On-Screen Shaders (This Game)") {
+                            CleanToggleRow(
+                                title = "Enable Shaders",
+                                subtitle = "Turn off for raw native DS pixels",
+                                checked = currentProfile.shadersEnabled
+                            ) { enabled ->
+                                mutateProfile { it.copy(shadersEnabled = enabled) }
+                                val glsl = resolveShaderSource(currentProfile)
+                                renderer.setFragmentShaderSource(glsl)
+                                onShaderUpdated(glsl)
+                                glViewRef?.requestRender()
+                            }
+
+                            if (currentProfile.shadersEnabled) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(shaderProfiles) { sp ->
+                                        MenuPillChip(
+                                            label = sp.name,
+                                            selected = currentProfile.shaderProfile == sp.id
+                                        ) {
+                                            mutateProfile { it.copy(shaderProfile = sp.id, shadersEnabled = true) }
+                                            val glsl = resolveShaderSource(currentProfile)
+                                            renderer.setFragmentShaderSource(glsl)
+                                            onShaderUpdated(glsl)
+                                            glViewRef?.requestRender()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Section: Per-Game Display & Visibility
+                        MenuSectionBox("Display & Overlay (This Game)") {
                             CleanToggleRow(
                                 title = "Hide All In-Game UI",
-                                subtitle = "Pure game only — hides HUD and touch buttons",
-                                checked = hideAllUi
-                            ) { hideAllUi = it }
+                                subtitle = "Nothing shows on screen except the game",
+                                checked = currentProfile.hideAllUi
+                            ) { hide -> mutateProfile { it.copy(hideAllUi = hide) } }
 
                             HorizontalDivider(color = FlipBorder.copy(alpha = 0.6f))
 
                             CleanToggleRow(
                                 title = "Performance Stats",
-                                subtitle = "Show live FPS and frame-time counter",
-                                checked = showPerfHud,
-                                enabled = !hideAllUi
-                            ) {
-                                showPerfHud = it
-                                onUpdateSettings(settings.copy(showPerformanceHud = it))
-                            }
+                                subtitle = "Live FPS & frame-time pill",
+                                checked = currentProfile.showPerfHud,
+                                enabled = !currentProfile.hideAllUi
+                            ) { show -> mutateProfile { it.copy(showPerfHud = show) } }
 
                             HorizontalDivider(color = FlipBorder.copy(alpha = 0.6f))
 
                             CleanToggleRow(
                                 title = "Touch Controls",
-                                subtitle = "On-screen D-Pad & buttons",
-                                checked = showTouch,
-                                enabled = !hideAllUi
-                            ) {
-                                showTouch = it
-                                onUpdateSettings(settings.copy(showTouchControls = it))
-                            }
+                                subtitle = "Minimal translucent on-screen buttons",
+                                checked = currentProfile.showTouchControls,
+                                enabled = !currentProfile.hideAllUi
+                            ) { show -> mutateProfile { it.copy(showTouchControls = show) } }
                         }
 
-                        // Section: Screen Layout (Single-screen handhelds)
+                        // Section: Per-Game Screen Layout
                         if (!dualScreenActive) {
-                            MenuSectionBox("Screen Layout") {
+                            MenuSectionBox("Screen Layout (This Game)") {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     items(
                                         listOf(
@@ -363,23 +373,10 @@ fun PlayScreen(
                                             ScreenLayoutMode.SINGLE_FOCUS to "Single"
                                         )
                                     ) { (mode, label) ->
-                                        MenuPillChip(label, layoutMode == mode) { onSelectLayout(mode) }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Section: Visual Shader Profile
-                        MenuSectionBox("Shader Profile") {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(shaderProfiles) { sp ->
-                                    MenuPillChip(
-                                        label = sp.name.substringBefore(" ("),
-                                        selected = activeShaderId == sp.id
-                                    ) {
-                                        activeShaderId = sp.id
-                                        val glsl = onSelectShader(sp.id)
-                                        renderer.setFragmentShaderSource(glsl)
+                                        MenuPillChip(label, layoutMode == mode) {
+                                            onSelectLayout(mode)
+                                            mutateProfile { it.copy(defaultLayout = mode) }
+                                        }
                                     }
                                 }
                             }
@@ -388,36 +385,16 @@ fun PlayScreen(
                         // Section: Quick Save States
                         MenuSectionBox("Save States") {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                OutlinedButton(
-                                    onClick = { onSaveState(1) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(vertical = 8.dp)
-                                ) { Text("Save 1", fontSize = 12.sp) }
-                                OutlinedButton(
-                                    onClick = { onLoadState(1) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(vertical = 8.dp)
-                                ) { Text("Load 1", fontSize = 12.sp) }
-                                OutlinedButton(
-                                    onClick = { onSaveState(2) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(vertical = 8.dp)
-                                ) { Text("Save 2", fontSize = 12.sp) }
-                                OutlinedButton(
-                                    onClick = { onLoadState(2) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(vertical = 8.dp)
-                                ) { Text("Load 2", fontSize = 12.sp) }
+                                OutlinedButton(onClick = { onSaveState(1) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) { Text("Save 1", fontSize = 11.sp) }
+                                OutlinedButton(onClick = { onLoadState(1) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) { Text("Load 1", fontSize = 11.sp) }
+                                OutlinedButton(onClick = { onSaveState(2) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) { Text("Save 2", fontSize = 11.sp) }
+                                OutlinedButton(onClick = { onLoadState(2) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) { Text("Load 2", fontSize = 11.sp) }
                             }
                         }
 
-                        // Footer Actions: Share Logs & Exit
+                        // Footer Actions
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            FilledTonalButton(
+                            OutlinedButton(
                                 onClick = onShareLogs,
                                 modifier = Modifier.weight(1f).height(44.dp),
                                 shape = RoundedCornerShape(12.dp)
@@ -445,7 +422,7 @@ fun PlayScreen(
 }
 
 @Composable
-private fun QuickActionTile(
+private fun MonoActionTile(
     icon: ImageVector,
     label: String,
     active: Boolean,
@@ -454,16 +431,16 @@ private fun QuickActionTile(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (active) FlipPrimary.copy(alpha = 0.2f) else FlipBg)
-            .border(1.dp, if (active) FlipPrimary else FlipBorder, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (active) FlipPrimary else FlipBg)
+            .border(1.dp, if (active) FlipPrimary else FlipBorder, RoundedCornerShape(12.dp))
             .clickable { onClick() }
             .padding(vertical = 10.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Icon(icon, contentDescription = label, tint = if (active) FlipPrimary else FlipText, modifier = Modifier.size(20.dp))
-        Text(label, color = if (active) FlipPrimary else FlipTextMuted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Icon(icon, contentDescription = label, tint = if (active) Color.Black else FlipText, modifier = Modifier.size(19.dp))
+        Text(label, color = if (active) Color.Black else FlipTextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -472,9 +449,9 @@ private fun MenuSectionBox(title: String, content: @Composable ColumnScope.() ->
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(FlipBg)
-            .border(1.dp, FlipBorder.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+            .border(1.dp, FlipBorder, RoundedCornerShape(14.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -508,17 +485,17 @@ private fun CleanToggleRow(
 private fun MenuPillChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(9.dp))
             .background(if (selected) FlipPrimary else FlipSurfaceElevated)
-            .border(1.dp, if (selected) FlipPrimary else FlipBorder, RoundedCornerShape(10.dp))
+            .border(1.dp, if (selected) FlipPrimary else FlipBorder, RoundedCornerShape(9.dp))
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
         Text(
             label,
-            color = if (selected) Color(0xFF031522) else FlipText,
+            color = if (selected) Color.Black else FlipText,
             fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            fontWeight = FontWeight.Bold
         )
     }
 }

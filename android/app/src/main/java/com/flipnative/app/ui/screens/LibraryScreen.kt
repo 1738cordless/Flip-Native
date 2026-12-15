@@ -20,7 +20,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -32,14 +31,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flipnative.app.BuildConfig
+import com.flipnative.app.data.ReleaseInfo
 import com.flipnative.app.model.GameEntry
 import com.flipnative.app.ui.theme.*
 
 enum class LibraryFilter(val label: String) {
+    ALL("All"),
     SUPPORTED("Supported"),
-    ALL("All Games"),
-    BUILT("Native Builds"),
-    DSI("DSi-Enhanced")
+    BUILT("Built"),
+    DSI("DSi")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -50,6 +50,8 @@ fun LibraryScreen(
     bundledProfileCount: Int,
     romFolderLabel: String?,
     dualScreenDetected: Boolean,
+    availableUpdate: ReleaseInfo?,
+    onOpenUpdater: () -> Unit,
     onPickRomFolder: () -> Unit,
     onRefresh: () -> Unit,
     onPlayGame: (GameEntry) -> Unit,
@@ -66,13 +68,15 @@ fun LibraryScreen(
     val filtered = remember(games, search, filter) {
         games.filter { g ->
             val matchesFilter = when (filter) {
-                LibraryFilter.SUPPORTED -> g.isSupported
                 LibraryFilter.ALL -> true
+                LibraryFilter.SUPPORTED -> g.isSupported
                 LibraryFilter.BUILT -> g.isSupported && g.isBuilt
                 LibraryFilter.DSI -> g.isSupported && g.system.contains("DSi", ignoreCase = true)
             }
             val matchesQuery = search.isBlank() ||
                 g.cleanTitle.contains(search, ignoreCase = true) ||
+                g.genre.contains(search, ignoreCase = true) ||
+                g.publisher.contains(search, ignoreCase = true) ||
                 g.gameCode.contains(search, ignoreCase = true)
             matchesFilter && matchesQuery
         }
@@ -82,78 +86,72 @@ fun LibraryScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(FlipBg)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        // Sleek Minimal Header
+        // Socket-Style Crisp Monochrome Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                // Mini Clamshell Logo Emblem
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            Brush.linearGradient(listOf(FlipPrimary.copy(alpha = 0.25f), FlipSecondary.copy(alpha = 0.25f)))
-                        )
-                        .border(1.dp, FlipPrimary.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Default.ViewAgenda, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(20.dp))
-                }
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Flip Native", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = FlipText)
-                        BadgePill("v${BuildConfig.VERSION_NAME}", FlipPrimary.copy(alpha = 0.16f), FlipPrimary)
-                        if (dualScreenDetected) {
-                            BadgePill("Dual Screen", FlipGreen.copy(alpha = 0.18f), FlipGreen)
-                        }
-                    }
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "$supportedCount supported • $bundledProfileCount catalog profiles",
-                        color = FlipTextMuted,
-                        fontSize = 11.sp
+                        "FLIP NATIVE",
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.6.sp,
+                        color = FlipText
                     )
+                    BadgePill("v${BuildConfig.VERSION_NAME}", FlipSurfaceElevated, FlipTextMuted)
+                    if (dualScreenDetected) {
+                        BadgePill("2-SCREEN", FlipPrimary, Color.Black)
+                    }
                 }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "$supportedCount ready • $bundledProfileCount profiles",
+                    color = FlipTextDim,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.3.sp
+                )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                FilledTonalIconButton(
-                    onClick = onPickRomFolder,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = FlipSurfaceElevated)
-                ) {
-                    Icon(Icons.Default.CreateNewFolder, contentDescription = "Select ROM Folder", tint = FlipPrimary, modifier = Modifier.size(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (availableUpdate?.isNewer == true) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(FlipPrimary)
+                            .clickable { onOpenUpdater() }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text("UPDATE", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.8.sp)
+                    }
                 }
-                FilledTonalIconButton(
-                    onClick = onRefresh,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = FlipSurfaceElevated)
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Rescan", tint = FlipText, modifier = Modifier.size(20.dp))
-                }
+                MonoIconButton(Icons.Default.CreateNewFolder, "Select ROM Folder", onPickRomFolder)
+                MonoIconButton(Icons.Default.Refresh, "Rescan", onRefresh)
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
 
-        // Clean Pill Search Bar
+        // Minimal Monochrome Search Input
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
-            placeholder = { Text("Search games...", color = FlipTextMuted, fontSize = 14.sp) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = FlipTextMuted, modifier = Modifier.size(20.dp)) },
+            placeholder = { Text("Search title, genre, publisher...", color = FlipTextDim, fontSize = 13.sp) },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = FlipTextMuted, modifier = Modifier.size(18.dp)) },
             trailingIcon = {
                 if (search.isNotEmpty()) {
                     IconButton(onClick = { search = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear", tint = FlipTextMuted, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Close, contentDescription = "Clear", tint = FlipTextMuted, modifier = Modifier.size(16.dp))
                     }
                 }
             },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().height(50.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = FlipPrimary,
                 unfocusedBorderColor = FlipBorder,
@@ -166,37 +164,37 @@ fun LibraryScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        // Horizontal Pill Filter Bar
+        // Crisp Monochrome Segmented Pills
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(LibraryFilter.entries) { f ->
                 val selected = filter == f
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .background(if (selected) FlipPrimary else FlipSurface)
-                        .border(1.dp, if (selected) FlipPrimary else FlipBorder, RoundedCornerShape(12.dp))
+                        .border(1.dp, if (selected) FlipPrimary else FlipBorder, RoundedCornerShape(10.dp))
                         .clickable { filter = f }
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        f.label,
-                        color = if (selected) Color(0xFF031522) else FlipTextMuted,
-                        fontSize = 12.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        f.label.uppercase(),
+                        color = if (selected) Color.Black else FlipTextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.7.sp
                     )
                 }
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
 
-        // Main Content: Clean Responsive Grid
+        // Responsive Monochrome Grid
         if (isScanning) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = FlipPrimary, strokeWidth = 3.dp)
-                    Spacer(Modifier.height(12.dp))
-                    Text("Scanning library & decoding icons...", color = FlipTextMuted, fontSize = 13.sp)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(color = FlipPrimary, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                    Text("INDEXING LIBRARY", color = FlipTextMuted, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         } else if (games.isEmpty()) {
@@ -204,48 +202,51 @@ fun LibraryScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(FlipSurface)
-                        .border(1.dp, FlipBorder, RoundedCornerShape(24.dp))
+                        .border(1.dp, FlipBorder, RoundedCornerShape(20.dp))
                         .padding(28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(64.dp)
+                            .size(56.dp)
                             .clip(CircleShape)
-                            .background(FlipPrimary.copy(alpha = 0.14f)),
+                            .background(FlipSurfaceElevated)
+                            .border(1.dp, FlipBorderStrong, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.SportsEsports, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(34.dp))
+                        Icon(Icons.Default.SportsEsports, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(28.dp))
                     }
                     Spacer(Modifier.height(14.dp))
-                    Text("No DS Games Found", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = FlipText)
+                    Text("NO GAMES LOADED", fontSize = 15.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp, color = FlipText)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Pick your .nds folder to populate your Flip Native grid. Supported titles load with tuned profiles & shaders automatically.",
+                        "Choose your .nds folder to load your library with clean titles, metadata, and per-game profiles.",
                         color = FlipTextMuted,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(18.dp))
                     Button(
                         onClick = onPickRomFolder,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.height(48.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.height(46.dp)
                     ) {
-                        Icon(Icons.Default.FolderOpen, contentDescription = null)
+                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (romFolderLabel == null) "Select .nds Folder" else "Change Folder ($romFolderLabel)",
-                            fontWeight = FontWeight.Bold
+                            if (romFolderLabel == null) "SELECT .NDS FOLDER" else "CHANGE FOLDER ($romFolderLabel)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            letterSpacing = 0.8.sp
                         )
                     }
                 }
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 152.dp),
+                columns = GridCells.Adaptive(minSize = 150.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(bottom = 84.dp),
@@ -253,22 +254,16 @@ fun LibraryScreen(
             ) {
                 items(filtered, key = { it.id }) { game ->
                     if (game.isSupported) {
-                        SupportedGameGridTile(
-                            game = game,
-                            onClick = { selectedSupportedGame = game }
-                        )
+                        SupportedMonoTile(game = game, onClick = { selectedSupportedGame = game })
                     } else {
-                        UnsupportedGameGridTile(
-                            game = game,
-                            onClick = { selectedUnsupportedGame = game }
-                        )
+                        UnsupportedMonoTile(game = game, onClick = { selectedUnsupportedGame = game })
                     }
                 }
             }
         }
     }
 
-    // Supported Game Action Sheet (keeps the grid ultra-clean!)
+    // Socket-Style Monochrome Game Metadata & Launch Sheet
     selectedSupportedGame?.let { game ->
         ModalBottomSheet(
             onDismissRequest = { selectedSupportedGame = null },
@@ -279,16 +274,17 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(bottom = 30.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                // Header with Icon + Title + Publisher/Year
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Box(
                         modifier = Modifier
-                            .size(64.dp)
+                            .size(66.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(FlipSurfaceElevated)
-                            .border(1.dp, FlipBorder, RoundedCornerShape(16.dp)),
+                            .background(FlipBg)
+                            .border(1.dp, FlipBorderStrong, RoundedCornerShape(16.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         if (game.icon != null) {
@@ -299,50 +295,49 @@ fun LibraryScreen(
                                 modifier = Modifier.fillMaxSize().padding(8.dp)
                             )
                         } else {
-                            Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(32.dp))
+                            Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(30.dp))
                         }
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(game.cleanTitle, color = FlipText, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2)
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            "${game.publisher} • ${game.genre} • ${game.releaseYear}",
+                            color = FlipTextMuted,
+                            fontSize = 12.sp
+                        )
+                        Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             BadgePill(
-                                if (game.isBuilt) "Native Build" else "Direct Play",
-                                if (game.isBuilt) FlipGreen.copy(alpha = 0.18f) else FlipPrimary.copy(alpha = 0.18f),
-                                if (game.isBuilt) FlipGreen else FlipPrimary
+                                if (game.isBuilt) "NATIVE BUILD" else "DIRECT PLAY",
+                                if (game.isBuilt) FlipPrimary else FlipSurfaceElevated,
+                                if (game.isBuilt) Color.Black else FlipText
                             )
                             if (game.system.contains("DSi")) {
-                                BadgePill("DSi-Enhanced", FlipSecondary.copy(alpha = 0.2f), FlipSecondary)
+                                BadgePill("DSi-ENHANCED", FlipSurfaceVariant, FlipText)
                             }
-                            BadgePill(game.gameCode, FlipSurfaceElevated, FlipTextMuted)
+                            BadgePill(game.gameCode, FlipBg, FlipTextMuted)
                         }
                     }
                 }
 
-                // Profile Summary Pill Strip
+                // Clean Metadata Grid
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(FlipBg)
-                        .padding(12.dp),
+                        .border(1.dp, FlipBorder, RoundedCornerShape(14.dp))
+                        .padding(14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column {
-                        Text("Shader", color = FlipTextDim, fontSize = 10.sp)
-                        Text(game.profile.shaderProfile, color = FlipText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Column {
-                        Text("Battery Mode", color = FlipTextDim, fontSize = 10.sp)
-                        Text(game.profile.batteryMode.label, color = FlipText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Column {
-                        Text("Layout", color = FlipTextDim, fontSize = 10.sp)
-                        Text(game.profile.defaultLayout.label.substringBefore(" "), color = FlipText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                    MetaCol("SIZE", "${(game.sizeBytes / (1024 * 1024)).coerceAtLeast(1)} MB")
+                    MetaCol("SHADER", if (game.profile.shadersEnabled) game.profile.shaderProfile.replace('_', ' ') else "OFF")
+                    MetaCol("BATTERY", game.profile.batteryMode.label)
+                    MetaCol("LAYOUT", game.profile.defaultLayout.label.substringBefore(" "))
                 }
 
-                // Primary Play Button
+                // Primary Pure-White Play Action
                 Button(
                     onClick = {
                         selectedSupportedGame = null
@@ -353,12 +348,17 @@ fun LibraryScreen(
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (game.isBuilt) "Play Native Build" else "Direct Play", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(
+                        if (game.isBuilt) "PLAY NATIVE BUILD" else "LAUNCH GAME",
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.0.sp,
+                        fontSize = 14.sp
+                    )
                 }
 
-                // Secondary Actions Row
+                // Secondary Actions
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    FilledTonalButton(
+                    OutlinedButton(
                         onClick = {
                             selectedSupportedGame = null
                             onOpenBuild(game)
@@ -368,7 +368,7 @@ fun LibraryScreen(
                     ) {
                         Icon(if (game.isBuilt) Icons.Default.Inventory2 else Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (game.isBuilt) "Manage Build" else "Make Build", fontSize = 13.sp)
+                        Text(if (game.isBuilt) "Manage Build" else "Make Build", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                     OutlinedButton(
                         onClick = {
@@ -380,7 +380,7 @@ fun LibraryScreen(
                     ) {
                         Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Game Profile", fontSize = 13.sp)
+                        Text("Game Config", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -393,10 +393,10 @@ fun LibraryScreen(
             onDismissRequest = { selectedUnsupportedGame = null },
             containerColor = FlipSurface,
             icon = { Icon(Icons.Default.Lock, contentDescription = null, tint = FlipTextMuted) },
-            title = { Text("Not Supported Yet", color = FlipText, fontWeight = FontWeight.Bold) },
+            title = { Text("NOT SUPPORTED YET", color = FlipText, fontWeight = FontWeight.Black, letterSpacing = 0.8.sp, fontSize = 16.sp) },
             text = {
                 Text(
-                    "${game.cleanTitle} (${game.gameCode}) does not have a verified Flip Native profile yet. Share your logs to request support in an upcoming update!",
+                    "${game.cleanTitle} (${game.gameCode}) does not have a verified Flip Native profile yet. Share your logs to request support.",
                     color = FlipTextMuted,
                     fontSize = 13.sp
                 )
@@ -405,9 +405,7 @@ fun LibraryScreen(
                 TextButton(onClick = {
                     selectedUnsupportedGame = null
                     onShareLogs()
-                }) {
-                    Text("Share Game Info", color = FlipPrimary)
-                }
+                }) { Text("Share Info", color = FlipPrimary, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 TextButton(onClick = { selectedUnsupportedGame = null }) {
@@ -419,52 +417,69 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun SupportedGameGridTile(
+private fun MonoIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(FlipSurface)
+            .border(1.dp, FlipBorder, RoundedCornerShape(11.dp))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = desc, tint = FlipText, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun MetaCol(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.Start) {
+        Text(label, color = FlipTextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+        Spacer(Modifier.height(2.dp))
+        Text(value, color = FlipText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun SupportedMonoTile(
     game: GameEntry,
     onClick: () -> Unit
 ) {
-    val accentColor = if (game.system.contains("DSi")) FlipSecondary else FlipPrimary
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(accentColor.copy(alpha = 0.14f), FlipSurface, FlipSurface)
-                )
-            )
-            .border(1.dp, FlipBorder, RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .background(FlipSurface)
+            .border(1.dp, FlipBorder, RoundedCornerShape(18.dp))
             .clickable { onClick() }
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Top Status Row
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (game.system.contains("DSi")) {
-                BadgePill("DSi", FlipSecondary.copy(alpha = 0.22f), FlipSecondary)
-            } else {
-                BadgePill("DS", FlipSurfaceElevated, FlipTextMuted)
-            }
             BadgePill(
-                if (game.isBuilt) "Built" else "Direct",
-                if (game.isBuilt) FlipGreen.copy(alpha = 0.18f) else FlipPrimary.copy(alpha = 0.16f),
-                if (game.isBuilt) FlipGreen else FlipPrimary
+                if (game.system.contains("DSi")) "DSi" else "DS",
+                FlipBg,
+                FlipTextMuted
+            )
+            BadgePill(
+                if (game.isBuilt) "BUILT" else "DIRECT",
+                if (game.isBuilt) FlipPrimary else FlipSurfaceElevated,
+                if (game.isBuilt) Color.Black else FlipTextMuted
             )
         }
 
         Spacer(Modifier.height(12.dp))
 
-        // Crisp NDS Cartridge Icon Frame
         Box(
             modifier = Modifier
                 .size(72.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(FlipBg.copy(alpha = 0.85f))
-                .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(18.dp)),
+                .clip(RoundedCornerShape(16.dp))
+                .background(FlipBg)
+                .border(1.dp, FlipBorderStrong, RoundedCornerShape(16.dp)),
             contentAlignment = Alignment.Center
         ) {
             if (game.icon != null) {
@@ -475,13 +490,12 @@ private fun SupportedGameGridTile(
                     modifier = Modifier.fillMaxSize().padding(10.dp)
                 )
             } else {
-                Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = accentColor, modifier = Modifier.size(34.dp))
+                Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(32.dp))
             }
         }
 
         Spacer(Modifier.height(12.dp))
 
-        // Clean Title (2-line fixed height for uniform grid alignment)
         Text(
             text = game.cleanTitle,
             color = FlipText,
@@ -494,10 +508,10 @@ private fun SupportedGameGridTile(
             lineHeight = 16.sp
         )
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
 
         Text(
-            text = game.profile.shaderProfile.replace('_', ' '),
+            text = "${game.genre} • ${game.releaseYear}",
             color = FlipTextDim,
             fontSize = 10.sp,
             maxLines = 1,
@@ -507,7 +521,7 @@ private fun SupportedGameGridTile(
 }
 
 @Composable
-private fun UnsupportedGameGridTile(
+private fun UnsupportedMonoTile(
     game: GameEntry,
     onClick: () -> Unit
 ) {
@@ -515,29 +529,25 @@ private fun UnsupportedGameGridTile(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(FlipUnsupportedBg)
-            .border(1.dp, FlipUnsupportedBorder, RoundedCornerShape(20.dp))
+            .border(1.dp, FlipUnsupportedBorder, RoundedCornerShape(18.dp))
             .clickable { onClick() }
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End
-        ) {
-            Icon(Icons.Default.Lock, contentDescription = "Not Supported Yet", tint = FlipTextDim, modifier = Modifier.size(14.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Icon(Icons.Default.Lock, contentDescription = null, tint = FlipTextDim, modifier = Modifier.size(13.dp))
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
 
-        // Blacked-out Icon Frame
         Box(
             modifier = Modifier
                 .size(72.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF020305))
-                .border(1.dp, FlipUnsupportedBorder, RoundedCornerShape(18.dp)),
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color.Black)
+                .border(1.dp, FlipUnsupportedBorder, RoundedCornerShape(16.dp)),
             contentAlignment = Alignment.Center
         ) {
             if (game.icon != null) {
@@ -546,19 +556,19 @@ private fun UnsupportedGameGridTile(
                     contentDescription = null,
                     filterQuality = FilterQuality.None,
                     colorFilter = ColorFilter.colorMatrix(grayMatrix),
-                    modifier = Modifier.fillMaxSize().padding(10.dp).alpha(0.18f)
+                    modifier = Modifier.fillMaxSize().padding(10.dp).alpha(0.14f)
                 )
             }
-            Icon(Icons.Default.Block, contentDescription = null, tint = Color(0xFF2D3648), modifier = Modifier.size(28.dp))
+            Icon(Icons.Default.Block, contentDescription = null, tint = Color(0xFF27272A), modifier = Modifier.size(26.dp))
         }
 
         Spacer(Modifier.height(12.dp))
 
         Text(
             text = game.cleanTitle,
-            color = Color(0xFF475569),
+            color = FlipTextDim,
             fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
@@ -568,16 +578,17 @@ private fun UnsupportedGameGridTile(
 
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF11141C))
-                .border(1.dp, Color(0xFF1F2430), RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color(0xFF0E0E11))
+                .border(1.dp, Color(0xFF1F1F24), RoundedCornerShape(6.dp))
                 .padding(horizontal = 8.dp, vertical = 3.dp)
         ) {
             Text(
-                "Not Supported Yet",
-                color = Color(0xFF64748B),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold
+                "NOT SUPPORTED YET",
+                color = FlipTextDim,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.5.sp
             )
         }
     }
@@ -587,10 +598,10 @@ private fun UnsupportedGameGridTile(
 fun BadgePill(text: String, bg: Color, fg: Color) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(bg)
             .padding(horizontal = 7.dp, vertical = 2.dp)
     ) {
-        Text(text, color = fg, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        Text(text, color = fg, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
     }
 }

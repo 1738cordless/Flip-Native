@@ -18,7 +18,7 @@ enum class ScreenLayoutMode(val id: String, val label: String) {
 enum class BatteryPerfMode(val id: String, val label: String, val summary: String) {
     BATTERY_SMART("battery_smart", "Battery Smart", "Adaptive frame pacing & idle sleep for maximum battery life"),
     BALANCED_PERF("balanced_perf", "Balanced", "High performance with smooth thermal & battery balance"),
-    MAX_PERFORMANCE("max_performance", "Max Performance", "Uncapped JIT block aggressiveness & threaded 3D for heavy titles");
+    MAX_PERFORMANCE("max_performance", "Max Performance", "Full ARM64 JIT throughput & threaded 3D for heavy titles");
 
     companion object {
         fun fromId(id: String): BatteryPerfMode = entries.firstOrNull { it.id == id } ?: BATTERY_SMART
@@ -34,9 +34,16 @@ data class ShaderProfile(
     val recommendedFor: String
 )
 
+data class GameMetadata(
+    val publisher: String = "Nintendo DS",
+    val genre: String = "Action",
+    val releaseYear: Int = 2008
+)
+
 data class GameProfile(
     val gameCode: String,
     val cleanTitle: String,
+    val shadersEnabled: Boolean = true,
     val shaderProfile: String = "native_sharp",
     val resolutionScale: Int = 1,
     val jitEnabled: Boolean = true,
@@ -48,7 +55,11 @@ data class GameProfile(
     val frameLimitFps: Int = 60,
     val batteryMode: BatteryPerfMode = BatteryPerfMode.BATTERY_SMART,
     val defaultLayout: ScreenLayoutMode = ScreenLayoutMode.STACKED,
-    val audioInterpolation: Int = 2, // 0=None, 1=Linear, 2=Cosine, 3=Cubic
+    val screensSwapped: Boolean = false,
+    val hideAllUi: Boolean = false,
+    val showPerfHud: Boolean = false,
+    val showTouchControls: Boolean = true,
+    val audioInterpolation: Int = 1, // 0=None, 1=Linear (cleanest/fastest), 2=Cosine, 3=Cubic
     val dsiEnhanced: Boolean = false,
     val preferDsiMode: Boolean = false,
     val notes: String = ""
@@ -60,6 +71,9 @@ data class GameEntry(
     val buildFolderName: String,
     val gameCode: String,
     val system: String, // NDS, DSi-Enhanced, DSi-Exclusive
+    val publisher: String = "Nintendo DS",
+    val genre: String = "Action",
+    val releaseYear: Int = 2008,
     val sizeBytes: Long,
     val romPath: String?,       // Local readable path for Direct Play
     val sourceUri: String?,     // SAF Uri if imported from external folder
@@ -78,15 +92,14 @@ data class AppSettings(
     val romFolderDisplayName: String? = null,
     val showTouchControls: Boolean = true,
     val autoHideTouchOnGamepad: Boolean = true,
-    val touchOpacity: Float = 0.55f,
+    val touchOpacity: Float = 0.50f,
     val dualScreenAutoDetect: Boolean = true,
-    val showPerformanceHud: Boolean = true,
+    val showPerformanceHud: Boolean = false,
     val defaultBatteryMode: BatteryPerfMode = BatteryPerfMode.BATTERY_SMART,
     val dsiBios9Path: String? = null,
     val dsiBios7Path: String? = null,
     val dsiFirmwarePath: String? = null,
     val dsiNandPath: String? = null,
-    // Hotkey Android KeyEvent keycodes (melonDS / handheld friendly defaults)
     val hotkeySwapScreens: Int = android.view.KeyEvent.KEYCODE_BUTTON_R2,
     val hotkeyCycleLayout: Int = android.view.KeyEvent.KEYCODE_BUTTON_L2,
     val hotkeyFastForward: Int = android.view.KeyEvent.KEYCODE_BUTTON_THUMBR,

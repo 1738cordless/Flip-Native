@@ -1,37 +1,45 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "profiles": [
     {
       "id": "native_sharp",
-      "name": "Native Sharp (Pixel Perfect)",
-      "description": "Crisp nearest-neighbor / sharp-bilinear scaling ideal for 2D sprite games with minimal GPU power draw.",
+      "name": "Native Sharp",
+      "description": "Pixel-perfect sharp-bilinear scaling ideal for 2D sprite games with minimal GPU power draw.",
       "fragmentShader": "native_sharp.frag",
       "batteryImpact": "Lowest",
       "recommendedFor": "2D RPGs, Strategy, Platformers"
     },
     {
+      "id": "oled_crisp",
+      "name": "OLED Crisp",
+      "description": "Deep true blacks and crisp high-contrast sub-pixel clarity tuned for OLED handheld screens.",
+      "fragmentShader": "oled_crisp.frag",
+      "batteryImpact": "Lowest",
+      "recommendedFor": "OLED Handhelds, Modern Crisp Look"
+    },
+    {
       "id": "hd_3d_clean",
       "name": "HD 3D Clean",
-      "description": "Sub-pixel edge anti-aliasing and subtle vibrance tuned for 2x-4x upscaled Nintendo DS 3D games.",
+      "description": "Balanced gamma & vibrance tuned for 3D Nintendo DS games.",
       "fragmentShader": "hd_3d_clean.frag",
       "batteryImpact": "Low",
       "recommendedFor": "3D Racing, Action, Pokemon Gen 4/5"
     },
     {
       "id": "lcd_grid",
-      "name": "DS Lite LCD Grid",
-      "description": "Authentic subtle Nintendo DS Lite sub-pixel LCD matrix with warm handheld color correction.",
+      "name": "DS Lite LCD",
+      "description": "Authentic subtle Nintendo DS Lite sub-pixel LCD matrix.",
       "fragmentShader": "lcd_grid.frag",
       "batteryImpact": "Low",
-      "recommendedFor": "Classic Handheld Feel, Touch Games"
+      "recommendedFor": "Classic Handheld Feel"
     },
     {
       "id": "crt_handheld",
       "name": "Soft Scanline",
-      "description": "Gentle scanline softening with balanced brightness for high-DPI OLED handhelds.",
+      "description": "Gentle scanline softening with balanced brightness.",
       "fragmentShader": "crt_handheld.frag",
       "batteryImpact": "Low",
-      "recommendedFor": "Arcade, Shooters, Retro Style"
+      "recommendedFor": "Arcade & Action"
     }
   ]
 }

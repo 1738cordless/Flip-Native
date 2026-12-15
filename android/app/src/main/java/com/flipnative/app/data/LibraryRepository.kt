@@ -43,6 +43,7 @@ class LibraryRepository(
                     val system = m.optString("system", "NDS")
                     val icon = decodeIcon(payloadFile.absolutePath)
                     val profile = profileRepo.getProfileForGame(gameCode, cleanTitle, system.contains("DSi"))
+                    val meta = profileRepo.getMetadataForGame(gameCode)
                     val supported = profileRepo.isSupported(gameCode)
                     entriesByKey[gameCode] = GameEntry(
                         id = "build:$gameCode",
@@ -50,6 +51,9 @@ class LibraryRepository(
                         buildFolderName = buildDir.name,
                         gameCode = gameCode,
                         system = system,
+                        publisher = meta.publisher,
+                        genre = meta.genre,
+                        releaseYear = meta.releaseYear,
                         sizeBytes = payloadFile.length(),
                         romPath = payloadFile.absolutePath,
                         sourceUri = null,
@@ -88,6 +92,7 @@ class LibraryRepository(
                         val profile = profileRepo.getProfileForGame(
                             header.gameCode, cleanTitle, header.system.contains("DSi")
                         )
+                        val meta = profileRepo.getMetadataForGame(header.gameCode)
                         val supported = profileRepo.isSupported(header.gameCode)
                         entriesByKey[header.gameCode] = GameEntry(
                             id = "direct:${header.gameCode}:${doc.uri}",
@@ -95,6 +100,9 @@ class LibraryRepository(
                             buildFolderName = folderName,
                             gameCode = header.gameCode,
                             system = header.system,
+                            publisher = meta.publisher,
+                            genre = meta.genre,
+                            releaseYear = meta.releaseYear,
                             sizeBytes = doc.length(),
                             romPath = null,
                             sourceUri = doc.uri.toString(),

@@ -5,41 +5,47 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val FlipBg = Color(0xFF07090F)
-val FlipSurface = Color(0xFF101521)
-val FlipSurfaceElevated = Color(0xFF161D2E)
-val FlipSurfaceVariant = Color(0xFF1C2538)
-val FlipBorder = Color(0xFF222D44)
-val FlipUnsupportedBg = Color(0xFF040508)
-val FlipUnsupportedBorder = Color(0xFF151922)
-val FlipPrimary = Color(0xFF38BDF8)
-val FlipSecondary = Color(0xFF818CF8)
-val FlipGreen = Color(0xFF34D399)
-val FlipAmber = Color(0xFFFBBF24)
-val FlipRed = Color(0xFFF87171)
-val FlipText = Color(0xFFF8FAFC)
-val FlipTextMuted = Color(0xFF8B9BB4)
-val FlipTextDim = Color(0xFF475569)
+// Pure Socket-inspired Monochrome Black & White OLED Palette
+val FlipBg = Color(0xFF000000)
+val FlipSurface = Color(0xFF0C0C0E)
+val FlipSurfaceElevated = Color(0xFF16161A)
+val FlipSurfaceVariant = Color(0xFF1F1F24)
+val FlipBorder = Color(0xFF27272E)
+val FlipBorderStrong = Color(0xFF3F3F46)
+val FlipUnsupportedBg = Color(0xFF030304)
+val FlipUnsupportedBorder = Color(0xFF141418)
 
-private val FlipDarkColors = darkColorScheme(
+val FlipPrimary = Color(0xFFFFFFFF)      // Pure Crisp White
+val FlipSecondary = Color(0xFFD4D4D8)    // Soft Silver
+val FlipGreen = Color(0xFFE4E4E7)        // High-contrast Monochrome Bright
+val FlipAmber = Color(0xFFA1A1AA)        // Neutral Silver
+val FlipRed = Color(0xFFEF4444)          // Subtle Destructive Accent (Exit/Delete only)
+
+val FlipText = Color(0xFFFFFFFF)
+val FlipTextMuted = Color(0xFFA1A1AA)
+val FlipTextDim = Color(0xFF52525B)
+
+private val FlipMonoColors = darkColorScheme(
     primary = FlipPrimary,
-    onPrimary = Color(0xFF031522),
+    onPrimary = Color(0xFF000000),
     secondary = FlipSecondary,
-    onSecondary = Color(0xFF0E1030),
+    onSecondary = Color(0xFF000000),
     tertiary = FlipGreen,
+    onTertiary = Color(0xFF000000),
     background = FlipBg,
     onBackground = FlipText,
     surface = FlipSurface,
     onSurface = FlipText,
     surfaceVariant = FlipSurfaceVariant,
     onSurfaceVariant = FlipTextMuted,
+    outline = FlipBorder,
     error = FlipRed
 )
 
 @Composable
 fun FlipNativeTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = FlipDarkColors,
+        colorScheme = FlipMonoColors,
         content = content
     )
 }

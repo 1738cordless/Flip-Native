@@ -1,47 +1,47 @@
-﻿clean_title	game_code	system	shader_profile	resolution	layout	battery_mode	status
-Advance Wars - Days of Ruin	YW2E	NDS	native_sharp	1x	stacked	battery_smart	Profiled
-Advance Wars - Dual Strike	AWRE	NDS	native_sharp	1x	stacked	battery_smart	Profiled
-Adventure Time - Hey Ice King! Why'd You Steal Our Garbage!!	TATE	NDS	native_sharp	1x	stacked	battery_smart	Profiled
-Animal Crossing - Wild World	ADME	NDS	hd_3d_clean	2x	stacked	battery_smart	Profiled
-Chrono Trigger	YQUE	NDS	native_sharp	1x	stacked	battery_smart	Profiled
-Elite Beat Agents	AOSE	NDS	lcd_grid	1x	hybrid_bottom	battery_smart	Profiled
-Final Fantasy III	AFFE	NDS	hd_3d_clean	2x	stacked	battery_smart	Profiled
-Final Fantasy IV	YF4E	NDS	hd_3d_clean	2x	stacked	battery_smart	Profiled
-Final Fantasy Tactics A2 - Grimoire of the Rift	A6FE	NDS	native_sharp	1x	stacked	battery_smart	Profiled
-Mario & Luigi - Bowser's Inside Story	CLJE	NDS	native_sharp	1x	hybrid_top	battery_smart	Profiled
-Mario & Luigi - Partners in Time	ARME	NDS	native_sharp	1x	hybrid_top	battery_smart	Profiled
-Mario & Sonic at the Olympic Winter Games	COLE	NDS	hd_3d_clean	2x	stacked	balanced_perf	Profiled
-Mario Hoops 3 on 3	AB3E	NDS	hd_3d_clean	2x	stacked	battery_smart	Profiled
-Mario Kart DS	AMCE	NDS	hd_3d_clean	2x	hybrid_top	balanced_perf	Profiled
-Mario Party DS	A8TE	NDS	hd_3d_clean	2x	stacked	battery_smart	Profiled
-Mario vs. Donkey Kong - Mini-Land Mayhem!	V2GE	DSi-Enhanced	lcd_grid	1x	hybrid_bottom	battery_smart	Profiled
-Mario vs. Donkey Kong 2 - March of the Minis	AMQE	NDS	lcd_grid	1x	hybrid_bottom	battery_smart	Profiled
-Marvel Super Hero Squad	BMUE	NDS	hd_3d_clean	2x	stacked	battery_smart	Profiled
-Mega Man Zero Collection	B6ZE	NDS	native_sharp	1x	hybrid_top	battery_smart	Profiled
-Metal Slug 7	YM7E	NDS	native_sharp	1x	hybrid_top	battery_smart	Profiled
-Metroid Prime - Hunters	AMHE	NDS	hd_3d_clean	2x	hybrid_top	balanced_perf	Profiled
-New Super Mario Bros.	A2DE	NDS	hd_3d_clean	2x	hybrid_top	battery_smart	Profiled
-Nicktoons - Attack of the Toybots	YAYE	NDS	hd_3d_clean	2x	stacked	battery_smart	Profiled
-Nicktoons Unite!	ANUE	NDS	hd_3d_clean	2x	stacked	battery_smart	Profiled
-Nine Hours, Nine Persons, Nine Doors	BSKE	NDS	native_sharp	1x	stacked	battery_smart	Profiled
-Ninja Gaiden - Dragon Sword	YNGE	NDS	hd_3d_clean	2x	book_vertical	balanced_perf	Profiled
-Plants vs. Zombies	BWBE	NDS	lcd_grid	1x	hybrid_bottom	battery_smart	Profiled
-Pokemon - Black Version 2	IREO	DSi-Enhanced	hd_3d_clean	2x	stacked	balanced_perf	Profiled
-Pokemon - Diamond Version	ADAE	NDS	hd_3d_clean	2x	stacked	battery_smart	Profiled
-Pokemon - HeartGold Version	IPKE	NDS	hd_3d_clean	2x	stacked	battery_smart	Profiled
-Pokemon - Pearl Version	APAE	NDS	hd_3d_clean	2x	stacked	battery_smart	Profiled
-Pokemon - Platinum Version	CPUE	NDS	hd_3d_clean	2x	stacked	battery_smart	Profiled
-Pokemon - SoulSilver Version	IPGE	NDS	hd_3d_clean	2x	stacked	battery_smart	Profiled
-Pokemon - White Version	IRAO	DSi-Enhanced	hd_3d_clean	2x	stacked	battery_smart	Profiled
-Pokemon - White Version 2	IRDO	DSi-Enhanced	hd_3d_clean	2x	stacked	balanced_perf	Profiled
-Pokemon Conquest	VPYT	DSi-Enhanced	native_sharp	1x	stacked	battery_smart	Profiled
-Pokemon Dash	APDE	NDS	lcd_grid	1x	stacked	battery_smart	Profiled
-Pokemon Mystery Dungeon - Blue Rescue Team	APHE	NDS	native_sharp	1x	stacked	battery_smart	Profiled
-Pokemon Mystery Dungeon - Explorers of Darkness	YFYE	NDS	native_sharp	1x	stacked	battery_smart	Profiled
-Pokemon Mystery Dungeon - Explorers of Sky	C2SE	NDS	native_sharp	1x	stacked	battery_smart	Profiled
-Pokemon Mystery Dungeon - Explorers of Time	YFTE	NDS	native_sharp	1x	stacked	battery_smart	Profiled
-Pokemon Ranger - Guardian Signs	B3RE	NDS	lcd_grid	1x	hybrid_bottom	battery_smart	Profiled
-Pokemon Ranger - Shadows of Almia	YP2E	NDS	lcd_grid	1x	hybrid_bottom	battery_smart	Profiled
-Pokemon Ranger	ARGE	NDS	lcd_grid	1x	hybrid_bottom	battery_smart	Profiled
-Pokemon Trozei!	APTE	NDS	lcd_grid	1x	hybrid_bottom	battery_smart	Profiled
-The World Ends with You	AWLE	NDS	lcd_grid	1x	stacked	battery_smart	Profiled
+﻿clean_title	game_code	system	genre	publisher	year	shader_profile	resolution	layout	battery_mode	status
+Advance Wars - Days of Ruin	YW2E	NDS	Tactical RPG	Nintendo	2008	native_sharp	1x	stacked	battery_smart	Profiled
+Advance Wars - Dual Strike	AWRE	NDS	Tactical RPG	Nintendo	2005	native_sharp	1x	stacked	battery_smart	Profiled
+Adventure Time - Hey Ice King! Why'd You Steal Our Garbage!!	TATE	NDS	Action Platformer	D3 Publisher	2012	native_sharp	1x	stacked	battery_smart	Profiled
+Animal Crossing - Wild World	ADME	NDS	Life Simulation	Nintendo	2005	hd_3d_clean	2x	stacked	battery_smart	Profiled
+Chrono Trigger	YQUE	NDS	Action RPG	Square Enix	2008	native_sharp	1x	stacked	battery_smart	Profiled
+Elite Beat Agents	AOSE	NDS	Rhythm	Nintendo	2006	oled_crisp	1x	hybrid_bottom	battery_smart	Profiled
+Final Fantasy III	AFFE	NDS	Action RPG	Square Enix	2006	hd_3d_clean	2x	stacked	battery_smart	Profiled
+Final Fantasy IV	YF4E	NDS	Action RPG	Square Enix	2008	hd_3d_clean	2x	stacked	battery_smart	Profiled
+Final Fantasy Tactics A2 - Grimoire of the Rift	A6FE	NDS	Tactical RPG	Square Enix	2008	native_sharp	1x	stacked	battery_smart	Profiled
+Mario & Luigi - Bowser's Inside Story	CLJE	NDS	Action RPG	Nintendo	2009	native_sharp	1x	hybrid_top	battery_smart	Profiled
+Mario & Luigi - Partners in Time	ARME	NDS	Action RPG	Nintendo	2005	native_sharp	1x	hybrid_top	battery_smart	Profiled
+Mario & Sonic at the Olympic Winter Games	COLE	NDS	Sports	Nintendo	2009	hd_3d_clean	2x	stacked	balanced_perf	Profiled
+Mario Hoops 3 on 3	AB3E	NDS	Sports	Nintendo	2006	hd_3d_clean	2x	stacked	battery_smart	Profiled
+Mario Kart DS	AMCE	NDS	Racing	Nintendo	2005	hd_3d_clean	2x	hybrid_top	balanced_perf	Profiled
+Mario Party DS	A8TE	NDS	Party	Nintendo	2007	hd_3d_clean	2x	stacked	battery_smart	Profiled
+Mario vs. Donkey Kong - Mini-Land Mayhem!	V2GE	DSi-Enhanced	Puzzle Strategy	Nintendo	2010	oled_crisp	1x	hybrid_bottom	battery_smart	Profiled
+Mario vs. Donkey Kong 2 - March of the Minis	AMQE	NDS	Puzzle Strategy	Nintendo	2006	oled_crisp	1x	hybrid_bottom	battery_smart	Profiled
+Marvel Super Hero Squad	BMUE	NDS	Action	THQ	2009	hd_3d_clean	2x	stacked	battery_smart	Profiled
+Mega Man Zero Collection	B6ZE	NDS	Action Platformer	Capcom	2010	native_sharp	1x	hybrid_top	battery_smart	Profiled
+Metal Slug 7	YM7E	NDS	Action Platformer	SNK Playmore	2008	native_sharp	1x	hybrid_top	battery_smart	Profiled
+Metroid Prime - Hunters	AMHE	NDS	First-Person Action	Nintendo	2006	hd_3d_clean	2x	hybrid_top	balanced_perf	Profiled
+New Super Mario Bros.	A2DE	NDS	Action Platformer	Nintendo	2006	hd_3d_clean	2x	hybrid_top	battery_smart	Profiled
+Nicktoons - Attack of the Toybots	YAYE	NDS	Action	THQ	2007	hd_3d_clean	2x	stacked	battery_smart	Profiled
+Nicktoons Unite!	ANUE	NDS	Action	THQ	2005	hd_3d_clean	2x	stacked	battery_smart	Profiled
+Nine Hours, Nine Persons, Nine Doors	BSKE	NDS	Visual Novel	Spike Chunsoft	2009	native_sharp	1x	stacked	battery_smart	Profiled
+Ninja Gaiden - Dragon Sword	YNGE	NDS	Action Adventure	Tecmo	2008	hd_3d_clean	2x	book_vertical	balanced_perf	Profiled
+Plants vs. Zombies	BWBE	NDS	Puzzle Strategy	PopCap Games	2011	oled_crisp	1x	hybrid_bottom	battery_smart	Profiled
+Pokemon - Black Version 2	IREO	DSi-Enhanced	Monster RPG	Nintendo	2012	hd_3d_clean	2x	stacked	balanced_perf	Profiled
+Pokemon - Diamond Version	ADAE	NDS	Monster RPG	Nintendo	2007	hd_3d_clean	2x	stacked	battery_smart	Profiled
+Pokemon - HeartGold Version	IPKE	NDS	Monster RPG	Nintendo	2010	hd_3d_clean	2x	stacked	battery_smart	Profiled
+Pokemon - Pearl Version	APAE	NDS	Monster RPG	Nintendo	2007	hd_3d_clean	2x	stacked	battery_smart	Profiled
+Pokemon - Platinum Version	CPUE	NDS	Monster RPG	Nintendo	2009	hd_3d_clean	2x	stacked	battery_smart	Profiled
+Pokemon - SoulSilver Version	IPGE	NDS	Monster RPG	Nintendo	2010	hd_3d_clean	2x	stacked	battery_smart	Profiled
+Pokemon - White Version	IRAO	DSi-Enhanced	Monster RPG	Nintendo	2011	hd_3d_clean	2x	stacked	battery_smart	Profiled
+Pokemon - White Version 2	IRDO	DSi-Enhanced	Monster RPG	Nintendo	2012	hd_3d_clean	2x	stacked	balanced_perf	Profiled
+Pokemon Conquest	VPYT	DSi-Enhanced	Tactical RPG	Nintendo	2012	native_sharp	1x	stacked	battery_smart	Profiled
+Pokemon Dash	APDE	NDS	Racing	Nintendo	2005	oled_crisp	1x	stacked	battery_smart	Profiled
+Pokemon Mystery Dungeon - Blue Rescue Team	APHE	NDS	Monster RPG	Nintendo	2006	native_sharp	1x	stacked	battery_smart	Profiled
+Pokemon Mystery Dungeon - Explorers of Darkness	YFYE	NDS	Monster RPG	Nintendo	2008	native_sharp	1x	stacked	battery_smart	Profiled
+Pokemon Mystery Dungeon - Explorers of Sky	C2SE	NDS	Monster RPG	Nintendo	2009	native_sharp	1x	stacked	battery_smart	Profiled
+Pokemon Mystery Dungeon - Explorers of Time	YFTE	NDS	Monster RPG	Nintendo	2008	native_sharp	1x	stacked	battery_smart	Profiled
+Pokemon Ranger - Guardian Signs	B3RE	NDS	Monster RPG	Nintendo	2010	oled_crisp	1x	hybrid_bottom	battery_smart	Profiled
+Pokemon Ranger - Shadows of Almia	YP2E	NDS	Monster RPG	Nintendo	2008	oled_crisp	1x	hybrid_bottom	battery_smart	Profiled
+Pokemon Ranger	ARGE	NDS	Monster RPG	Nintendo	2006	oled_crisp	1x	hybrid_bottom	battery_smart	Profiled
+Pokemon Trozei!	APTE	NDS	Puzzle Strategy	Nintendo	2005	oled_crisp	1x	hybrid_bottom	battery_smart	Profiled
+The World Ends with You	AWLE	NDS	Action RPG	Square Enix	2008	oled_crisp	1x	stacked	battery_smart	Profiled

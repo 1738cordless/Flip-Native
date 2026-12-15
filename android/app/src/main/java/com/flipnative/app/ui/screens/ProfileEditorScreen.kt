@@ -60,20 +60,25 @@ fun ProfileEditorScreen(
         }
 
         // Shader Profile
-        ProfileSection("Shader Profile (Pre-Compiled GLSL ES 3.0)") {
-            shaderProfiles.forEach { sp ->
-                val selected = profile.shaderProfile == sp.id
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(
-                        selected = selected,
-                        onClick = { profile = profile.copy(shaderProfile = sp.id) }
-                    )
-                    Column(modifier = Modifier.padding(start = 6.dp)) {
-                        Text("${sp.name} • Battery: ${sp.batteryImpact}", color = FlipText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text(sp.description, color = FlipTextMuted, fontSize = 11.sp)
+        ProfileSection("On-Screen Shaders (Per-Game)") {
+            ToggleRow("Enable On-Screen Shaders", profile.shadersEnabled) {
+                profile = profile.copy(shadersEnabled = it)
+            }
+            if (profile.shadersEnabled) {
+                shaderProfiles.forEach { sp ->
+                    val selected = profile.shaderProfile == sp.id
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = selected,
+                            onClick = { profile = profile.copy(shaderProfile = sp.id) }
+                        )
+                        Column(modifier = Modifier.padding(start = 6.dp)) {
+                            Text("${sp.name} • Battery: ${sp.batteryImpact}", color = FlipText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(sp.description, color = FlipTextMuted, fontSize = 11.sp)
+                        }
                     }
                 }
             }

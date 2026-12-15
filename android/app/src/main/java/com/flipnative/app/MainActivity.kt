@@ -11,25 +11,35 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.VideogameAsset
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
 import com.flipnative.app.data.*
 import com.flipnative.app.engine.*
 import com.flipnative.app.model.*
+import com.flipnative.app.ui.components.UpdateSheet
 import com.flipnative.app.ui.screens.*
-import com.flipnative.app.ui.theme.FlipBg
-import com.flipnative.app.ui.theme.FlipNativeTheme
-import com.flipnative.app.ui.theme.FlipSurface
+import com.flipnative.app.ui.theme.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class MainTab(val label: String) {
@@ -52,9 +62,14 @@ class MainActivity : ComponentActivity() {
     private var scanningState = mutableStateOf(false)
     private var dualScreenDisplayState = mutableStateOf<Display?>(null)
 
+    private var launchingGameState = mutableStateOf<GameEntry?>(null)
+    private var launchingStageState = mutableStateOf("")
     private var activeGameState = mutableStateOf<GameEntry?>(null)
     private var buildTargetState = mutableStateOf<GameEntry?>(null)
     private var profileTargetState = mutableStateOf<GameEntry?>(null)
+
+    private var availableUpdateState = mutableStateOf<ReleaseInfo?>(null)
+    private var showUpdaterSheetState = mutableStateOf(false)
 
     private var screensSwappedState = mutableStateOf(false)
     private var layoutModeState = mutableStateOf(ScreenLayoutMode.STACKED)
@@ -98,14 +113,21 @@ class MainActivity : ComponentActivity() {
         buildManager = BuildManager(this, libraryRepo)
 
         appSettingsState.value = settingsRepo.load()
-        LogManager.i("App", "Flip Native v${BuildConfig.VERSION_NAME} initialized (${profileRepo.getBundledProfileCount()} bundled game profiles)")
+        LogManager.i("App", "Flip Native v${BuildConfig.VERSION_NAME} initialized (${profileRepo.getBundledProfileCount()} profiles)")
 
         val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         dm.registerDisplayListener(displayListener, null)
         refreshSecondaryDisplay()
         rescanLibrary()
 
-        // Ensure Android Back button & Back gesture cleanly toggle the animated Floating Quick Menu
+        // Non-intrusive background update check
+        lifecycleScope.launch {
+            UpdateManager.checkForUpdate().onSuccess { rel ->
+                availableUpdateState.value = rel
+            }
+        }
+
+        // Back button & Back gesture cleanly toggle the animated Floating Quick Menu
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
@@ -132,6 +154,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val launchingGame by launchingGameState
                 val activeGame by activeGameState
                 val buildTarget by buildTargetState
                 val profileTarget by profileTargetState
@@ -139,30 +162,29 @@ class MainActivity : ComponentActivity() {
                 val dualDisplay by dualScreenDisplayState
                 val dualActive = dualDisplay != null && settings.dualScreenAutoDetect
 
-                if (activeGame != null) {
+                if (launchingGame != null) {
+                    // Clean Monochrome Game Loading Screen
+                    GameLaunchOverlay(game = launchingGame!!, stage = launchingStageState.value)
+                } else if (activeGame != null) {
                     PlayScreen(
                         game = activeGame!!,
                         session = sessionController,
                         gamepadMapper = gamepadMapper,
                         settings = settings,
                         shaderProfiles = profileRepo.getShaderProfiles(),
-                        initialShaderSource = profileRepo.loadShaderSource(activeGame!!.profile.shaderProfile),
+                        resolveShaderSource = { prof -> profileRepo.loadActiveShaderSource(prof) },
                         dualScreenActive = dualActive,
                         screensSwapped = screensSwappedState.value,
                         layoutMode = layoutModeState.value,
                         menuOpen = quickMenuOpenState.value,
                         onSwapScreens = { toggleSwapScreens() },
                         onSelectLayout = { layoutModeState.value = it },
-                        onSelectShader = { shaderId ->
-                            val glsl = profileRepo.loadShaderSource(shaderId)
-                            presentation?.updateShader(glsl)
-                            glsl
+                        onUpdateGameProfile = { updatedProf ->
+                            profileRepo.saveUserOverride(updatedProf)
+                            activeGameState.value = activeGameState.value?.copy(profile = updatedProf)
                         },
+                        onShaderUpdated = { glsl -> presentation?.updateShader(glsl) },
                         onToggleMenu = { quickMenuOpenState.value = it },
-                        onUpdateSettings = { updated ->
-                            appSettingsState.value = updated
-                            settingsRepo.save(updated)
-                        },
                         onSaveState = { slot ->
                             val ok = FlipNativeBridge.nativeSaveState(libraryRepo.getStatePathForGame(activeGame!!, slot))
                             snackbarMessageState.value = if (ok) "Saved state to Slot $slot" else "Failed to save state"
@@ -194,7 +216,7 @@ class MainActivity : ComponentActivity() {
                             profileRepo.saveUserOverride(updatedProfile)
                             profileTargetState.value = null
                             rescanLibrary()
-                            snackbarMessageState.value = "Saved profile for ${updatedProfile.cleanTitle}"
+                            snackbarMessageState.value = "Saved per-game config for ${updatedProfile.cleanTitle}"
                         },
                         onReset = {
                             profileRepo.resetUserOverride(profileTarget!!.gameCode)
@@ -210,25 +232,28 @@ class MainActivity : ComponentActivity() {
                         containerColor = FlipBg,
                         snackbarHost = { SnackbarHost(snackbarHostState) },
                         bottomBar = {
-                            NavigationBar(containerColor = FlipSurface) {
-                                NavigationBarItem(
-                                    selected = selectedTab == MainTab.LIBRARY,
-                                    onClick = { selectedTab = MainTab.LIBRARY },
-                                    icon = { Icon(Icons.Default.SportsEsports, contentDescription = null) },
-                                    label = { Text("Library") }
-                                )
-                                NavigationBarItem(
-                                    selected = selectedTab == MainTab.SETTINGS,
-                                    onClick = { selectedTab = MainTab.SETTINGS },
-                                    icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                                    label = { Text("Settings") }
-                                )
-                                NavigationBarItem(
-                                    selected = selectedTab == MainTab.LOGS,
-                                    onClick = { selectedTab = MainTab.LOGS },
-                                    icon = { Icon(Icons.Default.BugReport, contentDescription = null) },
-                                    label = { Text("Logs") }
-                                )
+                            Column {
+                                HorizontalDivider(color = FlipBorder, thickness = 1.dp)
+                                NavigationBar(containerColor = FlipBg) {
+                                    NavigationBarItem(
+                                        selected = selectedTab == MainTab.LIBRARY,
+                                        onClick = { selectedTab = MainTab.LIBRARY },
+                                        icon = { Icon(Icons.Default.SportsEsports, contentDescription = null) },
+                                        label = { Text("Library", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                                    )
+                                    NavigationBarItem(
+                                        selected = selectedTab == MainTab.SETTINGS,
+                                        onClick = { selectedTab = MainTab.SETTINGS },
+                                        icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                        label = { Text("Settings", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                                    )
+                                    NavigationBarItem(
+                                        selected = selectedTab == MainTab.LOGS,
+                                        onClick = { selectedTab = MainTab.LOGS },
+                                        icon = { Icon(Icons.Default.BugReport, contentDescription = null) },
+                                        label = { Text("Logs", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                                    )
+                                }
                             }
                         }
                     ) { innerPadding ->
@@ -240,6 +265,8 @@ class MainActivity : ComponentActivity() {
                                     bundledProfileCount = profileRepo.getBundledProfileCount(),
                                     romFolderLabel = settings.romFolderDisplayName,
                                     dualScreenDetected = dualDisplay != null,
+                                    availableUpdate = availableUpdateState.value,
+                                    onOpenUpdater = { showUpdaterSheetState.value = true },
                                     onPickRomFolder = { folderPicker.launch(null) },
                                     onRefresh = { rescanLibrary() },
                                     onPlayGame = { launchGame(it) },
@@ -250,6 +277,8 @@ class MainActivity : ComponentActivity() {
                                 MainTab.SETTINGS -> SettingsScreen(
                                     settings = settings,
                                     dualScreenDetected = dualDisplay != null,
+                                    availableUpdate = availableUpdateState.value,
+                                    onOpenUpdater = { showUpdaterSheetState.value = true },
                                     onUpdateSettings = { updated ->
                                         appSettingsState.value = updated
                                         settingsRepo.save(updated)
@@ -261,6 +290,13 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
+                    }
+
+                    if (showUpdaterSheetState.value) {
+                        UpdateSheet(
+                            initialRelease = availableUpdateState.value,
+                            onDismiss = { showUpdaterSheetState.value = false }
+                        )
                     }
                 }
             }
@@ -281,37 +317,42 @@ class MainActivity : ComponentActivity() {
             return
         }
         lifecycleScope.launch {
-            // Direct Play pre-warms profile + shader pipeline identically to Native Build (without creating a build folder)
-            val modeLabel = if (entry.isBuilt) "Native Build" else "Direct Play"
-            LogManager.i(
-                "Launch",
-                "$modeLabel pre-warm: ${entry.cleanTitle} [${entry.gameCode}] -> shader=${entry.profile.shaderProfile}, JIT=${entry.profile.jitEnabled} (block=${entry.profile.jitMaxBlockSize}), battery=${entry.profile.batteryMode.id}"
-            )
-            // Pre-load shader source into memory before GL surface init
-            profileRepo.loadShaderSource(entry.profile.shaderProfile)
+            // Refresh latest saved per-game profile before booting
+            val freshProfile = profileRepo.getProfileForGame(entry.gameCode, entry.cleanTitle, entry.system.contains("DSi"))
+            val freshEntry = entry.copy(profile = freshProfile)
 
-            val romPath = libraryRepo.ensureDirectPlayPath(entry)
+            launchingGameState.value = freshEntry
+            launchingStageState.value = "Applying per-game profile & pre-warming shaders..."
+            profileRepo.loadActiveShaderSource(freshProfile)
+
+            val romPath = libraryRepo.ensureDirectPlayPath(freshEntry)
             if (romPath == null) {
-                snackbarMessageState.value = "Could not open ${entry.cleanTitle}"
+                launchingGameState.value = null
+                snackbarMessageState.value = "Could not open ${freshEntry.cleanTitle}"
                 return@launch
             }
-            val savePath = libraryRepo.getSavePathForGame(entry)
+
+            launchingStageState.value = "Booting ARM64 native core..."
+            val savePath = libraryRepo.getSavePathForGame(freshEntry)
             val ok = sessionController.start(
-                entry = entry,
+                entry = freshEntry,
                 romPath = romPath,
                 savePath = savePath,
                 dataDir = filesDir.absolutePath,
                 playerName = appSettingsState.value.playerName
             )
             if (!ok) {
-                snackbarMessageState.value = "Failed to boot ${entry.cleanTitle} (check Logs)"
+                launchingGameState.value = null
+                snackbarMessageState.value = "Failed to boot ${freshEntry.cleanTitle} (check Logs)"
                 return@launch
             }
-            screensSwappedState.value = false
-            layoutModeState.value = entry.profile.defaultLayout
+            delay(180)
+            screensSwappedState.value = freshProfile.screensSwapped
+            layoutModeState.value = freshProfile.defaultLayout
             quickMenuOpenState.value = false
-            activeGameState.value = entry
-            attachSecondaryPresentation(entry)
+            launchingGameState.value = null
+            activeGameState.value = freshEntry
+            attachSecondaryPresentation(freshEntry)
         }
     }
 
@@ -321,6 +362,7 @@ class MainActivity : ComponentActivity() {
         sessionController.stop()
         activeGameState.value = null
         quickMenuOpenState.value = false
+        rescanLibrary()
     }
 
     private fun toggleSwapScreens() {
@@ -345,8 +387,9 @@ class MainActivity : ComponentActivity() {
         detachSecondaryPresentation()
         val display = dualScreenDisplayState.value ?: return
         if (!appSettingsState.value.dualScreenAutoDetect) return
-        val shader = profileRepo.loadShaderSource(entry.profile.shaderProfile)
+        val shader = profileRepo.loadActiveShaderSource(entry.profile)
         presentation = DualScreenPresentation(this, display, sessionController, shader).apply {
+            setSwapped(entry.profile.screensSwapped)
             show()
         }
     }
@@ -407,5 +450,47 @@ class MainActivity : ComponentActivity() {
         dm.unregisterDisplayListener(displayListener)
         stopActiveGame()
         super.onDestroy()
+    }
+}
+
+@Composable
+private fun GameLaunchOverlay(game: GameEntry, stage: String) {
+    Box(
+        modifier = Modifier.fillMaxSize().background(FlipBg),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.padding(32.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(84.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(FlipSurface)
+                    .border(1.dp, FlipBorderStrong, RoundedCornerShape(20.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (game.icon != null) {
+                    Image(
+                        bitmap = game.icon.asImageBitmap(),
+                        contentDescription = null,
+                        filterQuality = FilterQuality.None,
+                        modifier = Modifier.fillMaxSize().padding(12.dp)
+                    )
+                } else {
+                    Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(38.dp))
+                }
+            }
+            Text(game.cleanTitle, color = FlipText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("${game.publisher} • ${game.genre} • ${game.releaseYear}", color = FlipTextMuted, fontSize = 12.sp)
+            LinearProgressIndicator(
+                color = FlipPrimary,
+                trackColor = FlipSurfaceVariant,
+                modifier = Modifier.width(180.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
+            )
+            Text(stage, color = FlipTextDim, fontSize = 11.sp)
+        }
     }
 }

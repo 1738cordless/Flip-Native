@@ -56,12 +56,14 @@ class FlipSessionController {
 
     fun setPaused(p: Boolean) {
         paused.set(p)
+        audioEngine.setPaused(p)
         telemetryRef.set(telemetryRef.get().copy(paused = p))
     }
 
     fun toggleFastForward(): Boolean {
         val next = !fastForward.get()
         fastForward.set(next)
+        if (next) audioEngine.clearBuffer()
         telemetryRef.set(telemetryRef.get().copy(fastForward = next))
         return next
     }

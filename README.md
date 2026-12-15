@@ -7,7 +7,7 @@
 </p>
 
 <p>
-  <img alt="Release" src="https://img.shields.io/badge/release-0.1.3--alpha-38BDF8?style=for-the-badge">
+  <img alt="Release" src="https://img.shields.io/badge/release-0.1.4--alpha-FFFFFF?style=for-the-badge">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android%208.0%2B%20(ARM64)-34D399?style=for-the-badge">
   <img alt="Systems" src="https://img.shields.io/badge/systems-DS%20%7C%20DSi--Enhanced-818CF8?style=for-the-badge">
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=for-the-badge">
@@ -23,7 +23,7 @@
 </div>
 
 > [!NOTE]
-> **Flip Native `0.1.3-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
+> **Flip Native `0.1.4-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
 
 ## Contents
 
@@ -83,7 +83,7 @@ Powered by an ARM64 JIT native C++ core, pre-warmed OpenGL ES 3.0 shader profile
 
 <!-- FLIPNATIVE begin: Supported games table generated from profiles/games.tsv -->
 
-Flip Native **0.1.3-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
+Flip Native **0.1.4-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
 
 | Game | Game Code | System | Shader Profile | Default Layout | Battery Profile | Status |
 |---|---|---|---|---|---|---|
@@ -92,7 +92,7 @@ Flip Native **0.1.3-alpha** ships with **46 tuned per-game & shader profiles** r
 | Adventure Time - Hey Ice King! Why'd You Steal Our Garbage!! | `TATE` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
 | Animal Crossing - Wild World | `ADME` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
 | Chrono Trigger | `YQUE` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
-| Elite Beat Agents | `AOSE` | DS | `lcd_grid` | `hybrid_bottom` | `battery_smart` | Profiled |
+| Elite Beat Agents | `AOSE` | DS | `oled_crisp` | `hybrid_bottom` | `battery_smart` | Profiled |
 | Final Fantasy III | `AFFE` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
 | Final Fantasy IV | `YF4E` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
 | Final Fantasy Tactics A2 - Grimoire of the Rift | `A6FE` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
@@ -102,8 +102,8 @@ Flip Native **0.1.3-alpha** ships with **46 tuned per-game & shader profiles** r
 | Mario Hoops 3 on 3 | `AB3E` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
 | Mario Kart DS | `AMCE` | DS | `hd_3d_clean` | `hybrid_top` | `balanced_perf` | Profiled |
 | Mario Party DS | `A8TE` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
-| Mario vs. Donkey Kong - Mini-Land Mayhem! | `V2GE` | DSi-Enhanced | `lcd_grid` | `hybrid_bottom` | `battery_smart` | Profiled |
-| Mario vs. Donkey Kong 2 - March of the Minis | `AMQE` | DS | `lcd_grid` | `hybrid_bottom` | `battery_smart` | Profiled |
+| Mario vs. Donkey Kong - Mini-Land Mayhem! | `V2GE` | DSi-Enhanced | `oled_crisp` | `hybrid_bottom` | `battery_smart` | Profiled |
+| Mario vs. Donkey Kong 2 - March of the Minis | `AMQE` | DS | `oled_crisp` | `hybrid_bottom` | `battery_smart` | Profiled |
 | Marvel Super Hero Squad | `BMUE` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
 | Mega Man Zero Collection | `B6ZE` | DS | `native_sharp` | `hybrid_top` | `battery_smart` | Profiled |
 | Metal Slug 7 | `YM7E` | DS | `native_sharp` | `hybrid_top` | `battery_smart` | Profiled |
@@ -113,7 +113,7 @@ Flip Native **0.1.3-alpha** ships with **46 tuned per-game & shader profiles** r
 | Nicktoons Unite! | `ANUE` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
 | Nine Hours, Nine Persons, Nine Doors | `BSKE` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
 | Ninja Gaiden - Dragon Sword | `YNGE` | DS | `hd_3d_clean` | `book_vertical` | `balanced_perf` | Profiled |
-| Plants vs. Zombies | `BWBE` | DS | `lcd_grid` | `hybrid_bottom` | `battery_smart` | Profiled |
+| Plants vs. Zombies | `BWBE` | DS | `oled_crisp` | `hybrid_bottom` | `battery_smart` | Profiled |
 | Pokemon - Black Version 2 | `IREO` | DSi-Enhanced | `hd_3d_clean` | `stacked` | `balanced_perf` | Profiled |
 | Pokemon - Diamond Version | `ADAE` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
 | Pokemon - HeartGold Version | `IPKE` | DS | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
@@ -123,16 +123,16 @@ Flip Native **0.1.3-alpha** ships with **46 tuned per-game & shader profiles** r
 | Pokemon - White Version | `IRAO` | DSi-Enhanced | `hd_3d_clean` | `stacked` | `battery_smart` | Profiled |
 | Pokemon - White Version 2 | `IRDO` | DSi-Enhanced | `hd_3d_clean` | `stacked` | `balanced_perf` | Profiled |
 | Pokemon Conquest | `VPYT` | DSi-Enhanced | `native_sharp` | `stacked` | `battery_smart` | Profiled |
-| Pokemon Dash | `APDE` | DS | `lcd_grid` | `stacked` | `battery_smart` | Profiled |
+| Pokemon Dash | `APDE` | DS | `oled_crisp` | `stacked` | `battery_smart` | Profiled |
 | Pokemon Mystery Dungeon - Blue Rescue Team | `APHE` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
 | Pokemon Mystery Dungeon - Explorers of Darkness | `YFYE` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
 | Pokemon Mystery Dungeon - Explorers of Sky | `C2SE` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
 | Pokemon Mystery Dungeon - Explorers of Time | `YFTE` | DS | `native_sharp` | `stacked` | `battery_smart` | Profiled |
-| Pokemon Ranger - Guardian Signs | `B3RE` | DS | `lcd_grid` | `hybrid_bottom` | `battery_smart` | Profiled |
-| Pokemon Ranger - Shadows of Almia | `YP2E` | DS | `lcd_grid` | `hybrid_bottom` | `battery_smart` | Profiled |
-| Pokemon Ranger | `ARGE` | DS | `lcd_grid` | `hybrid_bottom` | `battery_smart` | Profiled |
-| Pokemon Trozei! | `APTE` | DS | `lcd_grid` | `hybrid_bottom` | `battery_smart` | Profiled |
-| The World Ends with You | `AWLE` | DS | `lcd_grid` | `stacked` | `battery_smart` | Profiled |
+| Pokemon Ranger - Guardian Signs | `B3RE` | DS | `oled_crisp` | `hybrid_bottom` | `battery_smart` | Profiled |
+| Pokemon Ranger - Shadows of Almia | `YP2E` | DS | `oled_crisp` | `hybrid_bottom` | `battery_smart` | Profiled |
+| Pokemon Ranger | `ARGE` | DS | `oled_crisp` | `hybrid_bottom` | `battery_smart` | Profiled |
+| Pokemon Trozei! | `APTE` | DS | `oled_crisp` | `hybrid_bottom` | `battery_smart` | Profiled |
+| The World Ends with You | `AWLE` | DS | `oled_crisp` | `stacked` | `battery_smart` | Profiled |
 
 <!-- FLIPNATIVE end -->
 
@@ -165,6 +165,7 @@ Requirements: JDK 17, Android SDK 35, Android NDK 28 (or 26), CMake 3.22.1.
 - Built on the open-source [melonDS](https://github.com/melonDS-emu/melonDS) C++ core (GPL-3.0).
 - Inspired by [Peanuts Native](https://github.com/igawa6/peanuts-native) and [Pocket Native](https://github.com/whovian64/pocket-native).
 - Licensed under **GPL-3.0-or-later**. See [LICENSE](LICENSE).
+
 
 
 

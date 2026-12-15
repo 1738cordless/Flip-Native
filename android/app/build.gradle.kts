@@ -13,8 +13,8 @@ android {
         applicationId = "com.flipnative.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 5
+        versionName = "0.1.4"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -28,24 +28,36 @@ android {
         }
     }
 
-    applicationVariants.all {
-        val vName = versionName
-        outputs.all {
-            val out = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
-            out?.outputFileName = "flip-native.${vName}.apk"
+    // Persistent signing config shared across debug, release, and CI so in-app updates
+    // NEVER fail with "package conflicts with an existing package"
+    signingConfigs {
+        create("flipNative") {
+            storeFile = file("flip-native.keystore")
+            storePassword = System.getenv("FLIP_KS_PASS") ?: "flipnative2026"
+            keyAlias = System.getenv("FLIP_KEY_ALIAS") ?: "flipnative"
+            keyPassword = System.getenv("FLIP_KEY_PASS") ?: "flipnative2026"
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("flipNative")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
         }
         debug {
-            applicationIdSuffix = ".debug"
+            signingConfig = signingConfigs.getByName("flipNative")
+        }
+    }
+
+    applicationVariants.all {
+        val vName = versionName
+        outputs.all {
+            val out = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
+            out?.outputFileName = "flip-native.${vName}.apk"
         }
     }
 

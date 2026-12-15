@@ -2,6 +2,7 @@ package com.flipnative.app.data
 
 import android.content.Context
 import com.flipnative.app.model.BatteryPerfMode
+import com.flipnative.app.model.GameMetadata
 import com.flipnative.app.model.GameProfile
 import com.flipnative.app.model.ScreenLayoutMode
 import com.flipnative.app.model.ShaderProfile
@@ -11,6 +12,7 @@ import java.io.File
 
 class ProfileRepository(private val context: Context) {
     private val bundledProfiles = LinkedHashMap<String, GameProfile>()
+    private val bundledMetadata = LinkedHashMap<String, GameMetadata>()
     private val shaderProfiles = mutableListOf<ShaderProfile>()
     private val overridesFile: File = File(context.filesDir, "user_profile_overrides.json")
     private val userOverrides = LinkedHashMap<String, GameProfile>()
@@ -27,36 +29,55 @@ class ProfileRepository(private val context: Context) {
 
     fun isSupported(gameCode: String): Boolean = bundledProfiles.containsKey(gameCode)
 
+    fun getMetadataForGame(gameCode: String): GameMetadata =
+        bundledMetadata[gameCode] ?: GameMetadata()
+
     fun getProfileForGame(gameCode: String, cleanTitle: String, isDsiEnhanced: Boolean): GameProfile {
         userOverrides[gameCode]?.let { return it }
         bundledProfiles[gameCode]?.let { return it }
         return GameProfile(
             gameCode = gameCode,
             cleanTitle = cleanTitle,
+            shadersEnabled = true,
             shaderProfile = "native_sharp",
             resolutionScale = 1,
             dsiEnhanced = isDsiEnhanced,
-            notes = "Auto-generated Flip Native default profile (ARM64 JIT + Smart Battery)."
+            notes = "Default Flip Native profile."
         )
     }
 
     fun saveUserOverride(profile: GameProfile) {
         userOverrides[profile.gameCode] = profile
         persistOverrides()
-        LogManager.i("Profiles", "Saved custom profile for ${profile.cleanTitle} (${profile.gameCode})")
+        LogManager.i("Profiles", "Saved per-game config for ${profile.cleanTitle} (${profile.gameCode}): shaders=${profile.shadersEnabled}/${profile.shaderProfile}, layout=${profile.defaultLayout.id}")
     }
 
     fun resetUserOverride(gameCode: String) {
         userOverrides.remove(gameCode)
         persistOverrides()
-        LogManager.i("Profiles", "Reset profile override for $gameCode")
+        LogManager.i("Profiles", "Reset per-game config for $gameCode")
     }
 
     fun hasUserOverride(gameCode: String): Boolean = userOverrides.containsKey(gameCode)
 
+    /**
+     * Loads the exact GLSL ES 3.00 fragment shader for a game profile.
+     * When shadersEnabled is false, returns the raw zero-processing passthrough shader.
+     */
+    fun loadActiveShaderSource(profile: GameProfile): String {
+        if (!profile.shadersEnabled) {
+            return loadShaderAsset("passthrough.frag")
+        }
+        return loadShaderSource(profile.shaderProfile)
+    }
+
     fun loadShaderSource(shaderProfileId: String): String {
         val shader = shaderProfiles.firstOrNull { it.id == shaderProfileId } ?: shaderProfiles.firstOrNull()
         val fileName = shader?.fragmentShaderFile ?: "native_sharp.frag"
+        return loadShaderAsset(fileName)
+    }
+
+    private fun loadShaderAsset(fileName: String): String {
         return runCatching {
             context.assets.open("profiles/shaders/$fileName").bufferedReader().use { it.readText() }
         }.getOrElse {
@@ -66,7 +87,7 @@ class ProfileRepository(private val context: Context) {
             in vec2 vTexCoord;
             out vec4 fragColor;
             uniform sampler2D uTexture;
-            void main() { fragColor = texture(uTexture, vTexCoord); }
+            void main() { fragColor = vec4(texture(uTexture, vTexCoord).bgr, 1.0); }
             """.trimIndent()
         }
     }
@@ -89,7 +110,7 @@ class ProfileRepository(private val context: Context) {
                     )
                 )
             }
-            LogManager.i("Profiles", "Loaded ${shaderProfiles.size} pre-warmed shader profiles")
+            LogManager.i("Profiles", "Loaded ${shaderProfiles.size} shader profiles")
         }.onFailure {
             LogManager.e("Profiles", "Failed loading shader_profiles.json", it)
         }
@@ -105,15 +126,21 @@ class ProfileRepository(private val context: Context) {
                 val code = g.getString("gameCode")
                 val cleanTitle = g.getString("cleanTitle")
                 val p = g.getJSONObject("profile")
-                val audioInt = when (p.optString("audioInterp", "cosine")) {
+                val audioInt = when (p.optString("audioInterp", "linear")) {
                     "none" -> 0
-                    "linear" -> 1
+                    "cosine" -> 2
                     "cubic" -> 3
-                    else -> 2
+                    else -> 1
                 }
+                bundledMetadata[code] = GameMetadata(
+                    publisher = g.optString("publisher", "Nintendo DS"),
+                    genre = g.optString("genre", "Action"),
+                    releaseYear = g.optInt("releaseYear", 2008)
+                )
                 bundledProfiles[code] = GameProfile(
                     gameCode = code,
                     cleanTitle = cleanTitle,
+                    shadersEnabled = p.optBoolean("shadersEnabled", true),
                     shaderProfile = p.optString("shaderProfile", "native_sharp"),
                     resolutionScale = p.optInt("resolutionScale", 1),
                     jitEnabled = p.optBoolean("jitEnabled", true),
@@ -131,7 +158,7 @@ class ProfileRepository(private val context: Context) {
                     notes = p.optString("notes", "")
                 )
             }
-            LogManager.i("Profiles", "Loaded ${bundledProfiles.size} bundled per-game profiles")
+            LogManager.i("Profiles", "Loaded ${bundledProfiles.size} bundled game profiles & metadata")
         }.onFailure {
             LogManager.e("Profiles", "Failed loading bundled games.json", it)
         }
@@ -147,6 +174,7 @@ class ProfileRepository(private val context: Context) {
                 userOverrides[code] = GameProfile(
                     gameCode = code,
                     cleanTitle = o.optString("cleanTitle", code),
+                    shadersEnabled = o.optBoolean("shadersEnabled", true),
                     shaderProfile = o.optString("shaderProfile", "native_sharp"),
                     resolutionScale = o.optInt("resolutionScale", 1),
                     jitEnabled = o.optBoolean("jitEnabled", true),
@@ -158,7 +186,11 @@ class ProfileRepository(private val context: Context) {
                     frameLimitFps = o.optInt("frameLimitFps", 60),
                     batteryMode = BatteryPerfMode.fromId(o.optString("batteryMode", "battery_smart")),
                     defaultLayout = ScreenLayoutMode.fromId(o.optString("defaultLayout", "stacked")),
-                    audioInterpolation = o.optInt("audioInterpolation", 2),
+                    screensSwapped = o.optBoolean("screensSwapped", false),
+                    hideAllUi = o.optBoolean("hideAllUi", false),
+                    showPerfHud = o.optBoolean("showPerfHud", false),
+                    showTouchControls = o.optBoolean("showTouchControls", true),
+                    audioInterpolation = o.optInt("audioInterpolation", 1),
                     dsiEnhanced = o.optBoolean("dsiEnhanced", false),
                     preferDsiMode = o.optBoolean("preferDsiMode", false),
                     notes = o.optString("notes", "")
@@ -176,6 +208,7 @@ class ProfileRepository(private val context: Context) {
                 arr.put(JSONObject().apply {
                     put("gameCode", p.gameCode)
                     put("cleanTitle", p.cleanTitle)
+                    put("shadersEnabled", p.shadersEnabled)
                     put("shaderProfile", p.shaderProfile)
                     put("resolutionScale", p.resolutionScale)
                     put("jitEnabled", p.jitEnabled)
@@ -187,6 +220,10 @@ class ProfileRepository(private val context: Context) {
                     put("frameLimitFps", p.frameLimitFps)
                     put("batteryMode", p.batteryMode.id)
                     put("defaultLayout", p.defaultLayout.id)
+                    put("screensSwapped", p.screensSwapped)
+                    put("hideAllUi", p.hideAllUi)
+                    put("showPerfHud", p.showPerfHud)
+                    put("showTouchControls", p.showTouchControls)
                     put("audioInterpolation", p.audioInterpolation)
                     put("dsiEnhanced", p.dsiEnhanced)
                     put("preferDsiMode", p.preferDsiMode)
