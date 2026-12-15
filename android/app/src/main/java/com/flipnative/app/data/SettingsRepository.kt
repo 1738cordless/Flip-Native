@@ -6,15 +6,23 @@ import com.flipnative.app.model.AppSettings
 import com.flipnative.app.model.BatteryPerfMode
 
 class SettingsRepository(context: Context) {
+    companion object {
+        const val CURRENT_SETUP_VERSION = 2
+    }
     private val prefs = context.getSharedPreferences("flip_native_settings", Context.MODE_PRIVATE)
 
     fun load(): AppSettings = AppSettings(
-        setupCompleted = prefs.getBoolean("setup_completed", false),
+        setupVersion = prefs.getInt("setup_version", 0),
         darkTheme = prefs.getBoolean("dark_theme", true),
         alwaysDirectLaunch = prefs.getBoolean("always_direct_launch", false),
         playerName = prefs.getString("player_name", "Player") ?: "Player",
         romFolderUri = prefs.getString("rom_folder_uri", null),
         romFolderDisplayName = prefs.getString("rom_folder_name", null),
+        sameFolderForBuildsAndSaves = prefs.getBoolean("same_folder_builds_saves", true),
+        buildsFolderUri = prefs.getString("builds_folder_uri", null),
+        buildsFolderDisplayName = prefs.getString("builds_folder_name", null),
+        savesFolderUri = prefs.getString("saves_folder_uri", null),
+        savesFolderDisplayName = prefs.getString("saves_folder_name", null),
         showTouchControls = prefs.getBoolean("show_touch_controls", true),
         autoHideTouchOnGamepad = prefs.getBoolean("auto_hide_touch_gamepad", true),
         touchOpacity = prefs.getFloat("touch_opacity", 0.55f),
@@ -36,12 +44,17 @@ class SettingsRepository(context: Context) {
 
     fun save(s: AppSettings) {
         prefs.edit()
-            .putBoolean("setup_completed", s.setupCompleted)
+            .putInt("setup_version", s.setupVersion)
             .putBoolean("dark_theme", s.darkTheme)
             .putBoolean("always_direct_launch", s.alwaysDirectLaunch)
             .putString("player_name", s.playerName.take(10).ifBlank { "Player" })
             .putString("rom_folder_uri", s.romFolderUri)
             .putString("rom_folder_name", s.romFolderDisplayName)
+            .putBoolean("same_folder_builds_saves", s.sameFolderForBuildsAndSaves)
+            .putString("builds_folder_uri", s.buildsFolderUri)
+            .putString("builds_folder_name", s.buildsFolderDisplayName)
+            .putString("saves_folder_uri", s.savesFolderUri)
+            .putString("saves_folder_name", s.savesFolderDisplayName)
             .putBoolean("show_touch_controls", s.showTouchControls)
             .putBoolean("auto_hide_touch_gamepad", s.autoHideTouchOnGamepad)
             .putFloat("touch_opacity", s.touchOpacity)

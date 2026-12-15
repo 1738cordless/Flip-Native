@@ -88,12 +88,17 @@ data class GameEntry(
 )
 
 data class AppSettings(
-    val setupCompleted: Boolean = false,
+    val setupVersion: Int = 0,
     val darkTheme: Boolean = true,
     val alwaysDirectLaunch: Boolean = false,
     val playerName: String = "Player",
     val romFolderUri: String? = null,
     val romFolderDisplayName: String? = null,
+    val sameFolderForBuildsAndSaves: Boolean = true,
+    val buildsFolderUri: String? = null,
+    val buildsFolderDisplayName: String? = null,
+    val savesFolderUri: String? = null,
+    val savesFolderDisplayName: String? = null,
     val showTouchControls: Boolean = true,
     val autoHideTouchOnGamepad: Boolean = true,
     val touchOpacity: Float = 0.50f,

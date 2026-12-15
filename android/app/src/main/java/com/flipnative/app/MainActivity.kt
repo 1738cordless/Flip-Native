@@ -83,6 +83,9 @@ class MainActivity : ComponentActivity() {
 
     private var presentation: DualScreenPresentation? = null
 
+    private enum class FolderPickTarget { ROMS, BUILDS, SAVES, UNIFIED }
+    private var pendingFolderTarget = FolderPickTarget.ROMS
+
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching {
@@ -92,15 +95,38 @@ class MainActivity : ComponentActivity() {
                 )
             }
             val displayName = DocumentFile.fromTreeUri(this, uri)?.name ?: uri.lastPathSegment
-            val updated = appSettingsState.value.copy(
-                romFolderUri = uri.toString(),
-                romFolderDisplayName = displayName
-            )
+            val cur = appSettingsState.value
+            val updated = when (pendingFolderTarget) {
+                FolderPickTarget.ROMS -> cur.copy(
+                    romFolderUri = uri.toString(),
+                    romFolderDisplayName = displayName
+                )
+                FolderPickTarget.BUILDS -> cur.copy(
+                    buildsFolderUri = uri.toString(),
+                    buildsFolderDisplayName = displayName
+                )
+                FolderPickTarget.SAVES -> cur.copy(
+                    savesFolderUri = uri.toString(),
+                    savesFolderDisplayName = displayName
+                )
+                FolderPickTarget.UNIFIED -> cur.copy(
+                    sameFolderForBuildsAndSaves = true,
+                    buildsFolderUri = uri.toString(),
+                    buildsFolderDisplayName = displayName,
+                    savesFolderUri = uri.toString(),
+                    savesFolderDisplayName = displayName
+                )
+            }
             appSettingsState.value = updated
             settingsRepo.save(updated)
-            LogManager.i("App", "Selected ROM folder: $displayName")
-            rescanLibrary()
+            LogManager.i("App", "Selected ${pendingFolderTarget.name} folder: $displayName")
+            if (pendingFolderTarget == FolderPickTarget.ROMS) rescanLibrary()
         }
+    }
+
+    private fun launchFolderPicker(target: FolderPickTarget) {
+        pendingFolderTarget = target
+        folderPicker.launch(null)
     }
 
     private val displayListener = object : DisplayManager.DisplayListener {
@@ -165,16 +191,21 @@ class MainActivity : ComponentActivity() {
                 val dualDisplay by dualScreenDisplayState
                 val dualActive = dualDisplay != null && settings.dualScreenAutoDetect
 
-                if (!settings.setupCompleted) {
+                if (settings.setupVersion < SettingsRepository.CURRENT_SETUP_VERSION) {
                     SetupScreen(
                         settings = settings,
                         onUpdateSettings = { updated ->
                             appSettingsState.value = updated
                             settingsRepo.save(updated)
                         },
-                        onPickRomFolder = { folderPicker.launch(null) },
+                        onPickRomFolder = { launchFolderPicker(FolderPickTarget.ROMS) },
+                        onPickBuildsFolder = { launchFolderPicker(FolderPickTarget.BUILDS) },
+                        onPickSavesFolder = { launchFolderPicker(FolderPickTarget.SAVES) },
+                        onPickUnifiedFolder = { launchFolderPicker(FolderPickTarget.UNIFIED) },
                         onFinishSetup = {
-                            val done = appSettingsState.value.copy(setupCompleted = true)
+                            val done = appSettingsState.value.copy(
+                                setupVersion = SettingsRepository.CURRENT_SETUP_VERSION
+                            )
                             appSettingsState.value = done
                             settingsRepo.save(done)
                         }
@@ -276,7 +307,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     if (activeSection == TopSection.LIBRARY) {
-                                        SmallTopIcon(Icons.Default.CreateNewFolder, "Pick Folder") { folderPicker.launch(null) }
+                                        SmallTopIcon(Icons.Default.CreateNewFolder, "Pick Folder") { launchFolderPicker(FolderPickTarget.ROMS) }
                                         SmallTopIcon(Icons.Default.Refresh, "Rescan") { rescanLibrary() }
                                     }
                                 }
@@ -295,7 +326,7 @@ class MainActivity : ComponentActivity() {
                                         isScanning = scanningState.value,
                                         settings = settings,
                                         buildManager = buildManager,
-                                        onPickRomFolder = { folderPicker.launch(null) },
+                                        onPickRomFolder = { launchFolderPicker(FolderPickTarget.ROMS) },
                                         onBuildChanged = { rescanLibrary() },
                                         onPlayGame = { launchGame(it) },
                                         onOpenProfile = { profileTargetState.value = it },
@@ -312,7 +343,15 @@ class MainActivity : ComponentActivity() {
                                             appSettingsState.value = updated
                                             settingsRepo.save(updated)
                                         },
-                                        onPickRomFolder = { folderPicker.launch(null) }
+                                        onPickRomFolder = { launchFolderPicker(FolderPickTarget.ROMS) },
+                                        onPickBuildsFolder = { launchFolderPicker(FolderPickTarget.BUILDS) },
+                                        onPickSavesFolder = { launchFolderPicker(FolderPickTarget.SAVES) },
+                                        onPickUnifiedFolder = { launchFolderPicker(FolderPickTarget.UNIFIED) },
+                                        onOpenSetupWizard = {
+                                            val reset = appSettingsState.value.copy(setupVersion = 0)
+                                            appSettingsState.value = reset
+                                            settingsRepo.save(reset)
+                                        }
                                     )
                                 }
                             }

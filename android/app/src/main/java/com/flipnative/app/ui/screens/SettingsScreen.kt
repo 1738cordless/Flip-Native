@@ -35,7 +35,11 @@ fun SettingsScreen(
     availableUpdate: ReleaseInfo?,
     onOpenUpdater: () -> Unit,
     onUpdateSettings: (AppSettings) -> Unit,
-    onPickRomFolder: () -> Unit
+    onPickRomFolder: () -> Unit,
+    onPickBuildsFolder: () -> Unit,
+    onPickSavesFolder: () -> Unit,
+    onPickUnifiedFolder: () -> Unit,
+    onOpenSetupWizard: () -> Unit
 ) {
     val c = FlipColors.current
 
@@ -59,8 +63,8 @@ fun SettingsScreen(
             }
         }
 
-        // App-Wide Launch Behavior
-        SettingsGroup("Game Launching") {
+        // App-Wide Launch Behavior & Folders
+        SettingsGroup("Storage & Launching") {
             SettingsToggle(
                 title = "Always Launch Directly from ROM",
                 subtitle = "Play every supported game straight from .nds without requiring a build",
@@ -69,20 +73,54 @@ fun SettingsScreen(
 
             HorizontalDivider(color = c.border)
 
-            Row(
+            SettingsFolderRow("ROM Folder", settings.romFolderDisplayName ?: "Not selected", onPickRomFolder)
+
+            HorizontalDivider(color = c.border)
+
+            SettingsToggle(
+                title = "Use Same Folder for Builds & Saves",
+                subtitle = if (settings.sameFolderForBuildsAndSaves) "Builds & saves stored together" else "Separate folders for Builds and Saves",
+                checked = settings.sameFolderForBuildsAndSaves
+            ) { same ->
+                val updated = if (same && settings.buildsFolderUri != null) {
+                    settings.copy(
+                        sameFolderForBuildsAndSaves = true,
+                        savesFolderUri = settings.buildsFolderUri,
+                        savesFolderDisplayName = settings.buildsFolderDisplayName
+                    )
+                } else {
+                    settings.copy(sameFolderForBuildsAndSaves = same)
+                }
+                onUpdateSettings(updated)
+            }
+
+            if (settings.sameFolderForBuildsAndSaves) {
+                SettingsFolderRow(
+                    "Builds & Saves Folder",
+                    settings.buildsFolderDisplayName ?: "Default (App Storage)",
+                    onPickUnifiedFolder
+                )
+            } else {
+                SettingsFolderRow(
+                    "Builds Folder",
+                    settings.buildsFolderDisplayName ?: "Default (App Storage)",
+                    onPickBuildsFolder
+                )
+                SettingsFolderRow(
+                    "Saves Folder",
+                    settings.savesFolderDisplayName ?: "Default (App Storage)",
+                    onPickSavesFolder
+                )
+            }
+
+            HorizontalDivider(color = c.border)
+
+            OutlinedButton(
+                onClick = onOpenSetupWizard,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                shape = RoundedCornerShape(10.dp)
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text("ROM Folder", color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text(settings.romFolderDisplayName ?: "Not selected", color = c.textMuted, fontSize = 11.sp)
-                }
-                OutlinedButton(onClick = onPickRomFolder, shape = RoundedCornerShape(10.dp)) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Change", fontSize = 12.sp)
-                }
+                Text("Run Setup Page Again", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -219,6 +257,26 @@ private fun ThemeTogglePill(
         Icon(icon, contentDescription = null, tint = if (selected) c.onPrimary else c.text, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
         Text(label, color = if (selected) c.onPrimary else c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun SettingsFolderRow(title: String, value: String, onPick: () -> Unit) {
+    val c = FlipColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(title, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(value, color = c.textMuted, fontSize = 11.sp)
+        }
+        OutlinedButton(onClick = onPick, shape = RoundedCornerShape(10.dp)) {
+            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(5.dp))
+            Text("Change", fontSize = 12.sp)
+        }
     }
 }
 

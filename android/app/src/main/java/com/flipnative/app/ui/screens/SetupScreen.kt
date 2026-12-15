@@ -1,5 +1,6 @@
 package com.flipnative.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -37,6 +38,9 @@ fun SetupScreen(
     settings: AppSettings,
     onUpdateSettings: (AppSettings) -> Unit,
     onPickRomFolder: () -> Unit,
+    onPickBuildsFolder: () -> Unit,
+    onPickSavesFolder: () -> Unit,
+    onPickUnifiedFolder: () -> Unit,
     onFinishSetup: () -> Unit
 ) {
     val c = FlipColors.current
@@ -45,18 +49,20 @@ fun SetupScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(c.bg)
-            .padding(20.dp),
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 16.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 460.dp)
+                .widthIn(max = 480.dp)
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Minimal Geometric Mark (matches the new app icon)
+            // Minimal Geometric Mark
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(
                     modifier = Modifier
@@ -80,30 +86,21 @@ fun SetupScreen(
                 Text(
                     "FLIP NATIVE",
                     color = c.text,
-                    fontSize = 22.sp,
+                    fontSize = 21.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = 2.2.sp
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "v${BuildConfig.VERSION_NAME} • Choose your look and launch style",
+                    "v${BuildConfig.VERSION_NAME} • Setup your theme and storage folders",
                     color = c.textMuted,
                     fontSize = 12.sp,
                     textAlign = TextAlign.Center
                 )
             }
 
-            // Theme Picker (Dark OLED vs Light Monochrome)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(c.surface)
-                    .border(1.dp, c.border, RoundedCornerShape(18.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("APPEARANCE", color = c.textDim, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            // 1. Theme Picker (Dark vs Light)
+            SetupCard("Appearance") {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     ThemeChoiceCard(
                         icon = Icons.Default.DarkMode,
@@ -127,31 +124,13 @@ fun SetupScreen(
                 }
             }
 
-            // Launch Preference + ROM Folder
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(c.surface)
-                    .border(1.dp, c.border, RoundedCornerShape(18.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("LAUNCH BEHAVIOR", color = c.textDim, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text("Always Launch Directly from ROM", color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Skip build prompt and play .nds games immediately", color = c.textMuted, fontSize = 11.sp)
-                    }
-                    Switch(
-                        checked = settings.alwaysDirectLaunch,
-                        onCheckedChange = { onUpdateSettings(settings.copy(alwaysDirectLaunch = it)) }
-                    )
-                }
+            // 2. Storage Locations (ROMs, Builds, Saves, & Same-Folder Toggle)
+            SetupCard("Storage & Folders") {
+                FolderPickerRow(
+                    title = "Games (.nds) Folder",
+                    value = settings.romFolderDisplayName ?: "Not selected yet",
+                    onPick = onPickRomFolder
+                )
 
                 HorizontalDivider(color = c.border)
 
@@ -161,14 +140,73 @@ fun SetupScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text("Game Folder", color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text(settings.romFolderDisplayName ?: "Not selected yet (optional)", color = c.textMuted, fontSize = 11.sp)
+                        Text("Use Same Folder for Builds & Saves", color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (settings.sameFolderForBuildsAndSaves) "Builds and saves stay together in one folder"
+                            else "Choose separate folders for Builds and Saves",
+                            color = c.textMuted,
+                            fontSize = 11.sp
+                        )
                     }
-                    OutlinedButton(onClick = onPickRomFolder, shape = RoundedCornerShape(10.dp)) {
-                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Pick", fontSize = 12.sp)
+                    Switch(
+                        checked = settings.sameFolderForBuildsAndSaves,
+                        onCheckedChange = { same ->
+                            val updated = if (same && settings.buildsFolderUri != null) {
+                                settings.copy(
+                                    sameFolderForBuildsAndSaves = true,
+                                    savesFolderUri = settings.buildsFolderUri,
+                                    savesFolderDisplayName = settings.buildsFolderDisplayName
+                                )
+                            } else {
+                                settings.copy(sameFolderForBuildsAndSaves = same)
+                            }
+                            onUpdateSettings(updated)
+                        }
+                    )
+                }
+
+                HorizontalDivider(color = c.border)
+
+                AnimatedVisibility(visible = settings.sameFolderForBuildsAndSaves) {
+                    FolderPickerRow(
+                        title = "Builds & Saves Folder",
+                        value = settings.buildsFolderDisplayName ?: "Default (FlipNative/Builds & Saves)",
+                        onPick = onPickUnifiedFolder
+                    )
+                }
+
+                AnimatedVisibility(visible = !settings.sameFolderForBuildsAndSaves) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FolderPickerRow(
+                            title = "Builds Folder",
+                            value = settings.buildsFolderDisplayName ?: "Default (FlipNative/Builds)",
+                            onPick = onPickBuildsFolder
+                        )
+                        HorizontalDivider(color = c.border)
+                        FolderPickerRow(
+                            title = "Saves Folder",
+                            value = settings.savesFolderDisplayName ?: "Default (FlipNative/Saves)",
+                            onPick = onPickSavesFolder
+                        )
                     }
+                }
+            }
+
+            // 3. Launch Style
+            SetupCard("Launch Behavior") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text("Always Launch Directly from ROM", color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Play .nds files straight away without creating a build", color = c.textMuted, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = settings.alwaysDirectLaunch,
+                        onCheckedChange = { onUpdateSettings(settings.copy(alwaysDirectLaunch = it)) }
+                    )
                 }
             }
 
@@ -179,6 +217,43 @@ fun SetupScreen(
             ) {
                 Text("GET STARTED", fontWeight = FontWeight.Black, letterSpacing = 1.2.sp, fontSize = 13.sp)
             }
+        }
+    }
+}
+
+@Composable
+private fun SetupCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    val c = FlipColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(c.surface)
+            .border(1.dp, c.border, RoundedCornerShape(18.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(title.uppercase(), color = c.textDim, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        content()
+    }
+}
+
+@Composable
+private fun FolderPickerRow(title: String, value: String, onPick: () -> Unit) {
+    val c = FlipColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(value, color = c.textMuted, fontSize = 11.sp)
+        }
+        OutlinedButton(onClick = onPick, shape = RoundedCornerShape(10.dp)) {
+            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(5.dp))
+            Text("Choose", fontSize = 12.sp)
         }
     }
 }
