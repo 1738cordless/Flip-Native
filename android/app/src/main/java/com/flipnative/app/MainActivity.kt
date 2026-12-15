@@ -95,7 +95,20 @@ class MainActivity : ComponentActivity() {
     private var mappingActionState = mutableStateOf<HotkeyAction?>(null)
     private var gamepadConnectedState = mutableStateOf(false)
     private var gamepadActiveState = mutableStateOf(false)
-    private var lastMenuAxisKey = 0
+    // Creamy controller UI navigation engine (D-pad keys + analog hat/stick with controlled repeat)
+    private val navHandler = Handler(Looper.getMainLooper())
+    private var navKeyCode = 0
+    private var navKeyHeld = false
+    private var navAxisKey = 0
+    private val NAV_INITIAL_DELAY_MS = 320L
+    private val NAV_REPEAT_MS = 96L
+    private val navRepeatTask = object : Runnable {
+        override fun run() {
+            if (navKeyCode == 0 || !isUiNavActive()) { stopNav(); return }
+            sendNavKeyEvent(KeyEvent.ACTION_DOWN, navKeyCode, 1)
+            navHandler.postDelayed(this, NAV_REPEAT_MS)
+        }
+    }
 
     private var screensSwappedState = mutableStateOf(false)
     private var layoutModeState = mutableStateOf(ScreenLayoutMode.STACKED)
@@ -551,6 +564,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchGame(entry: GameEntry) {
+        stopNav()
         if (!entry.isSupported) return
         lifecycleScope.launch {
             val freshProfile = profileRepo.getProfileForGame(entry.gameCode, entry.cleanTitle, entry.system.contains("DSi"))
@@ -564,8 +578,10 @@ class MainActivity : ComponentActivity() {
                 libraryRepo.findExistingBuild(freshEntry.gameCode, freshEntry.cleanTitle)
             }
             if (existingBuildDir != null && File(existingBuildDir, "game.fnrom").isFile) {
+                val bootPath = libraryRepo.ndsBootPathForBuild(existingBuildDir)
+                    ?: File(existingBuildDir, "game.fnrom").absolutePath
                 freshEntry = freshEntry.copy(
-                    romPath = File(existingBuildDir, "game.fnrom").absolutePath,
+                    romPath = bootPath,
                     buildDirPath = existingBuildDir.absolutePath,
                     buildFolderName = existingBuildDir.name,
                     isBuilt = true
@@ -637,6 +653,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopActiveGame() {
+        stopNav()
         detachSecondaryPresentation()
         gamepadMapper.clearAll()
         sessionController.stop()
@@ -703,6 +720,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
             return true
+        }
+
+        // Creamy controller navigation: D-pad arrows in UI and quick menu are driven by our
+        // own timed repeat engine so single taps move once and holding glides steadily.
+        if (isUiNavActive() && isNavDpadKey(event.keyCode)) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    if (event.repeatCount == 0) onNavKeyDown(event.keyCode)
+                    return true
+                }
+                KeyEvent.ACTION_UP -> {
+                    onNavKeyUp(event.keyCode)
+                    return true
+                }
+            }
         }
 
         // In-game gamepad + Back hotkey handling
@@ -779,40 +811,109 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        val hatX = ev.getAxisValue(MotionEvent.AXIS_HAT_X)
+        val hatY = ev.getAxisValue(MotionEvent.AXIS_HAT_Y)
+        val stickX = ev.getAxisValue(MotionEvent.AXIS_X)
+        val stickY = ev.getAxisValue(MotionEvent.AXIS_Y)
+        val x = if (kotlin.math.abs(hatX) > 0.2f) hatX else stickX
+        val y = if (kotlin.math.abs(hatY) > 0.2f) hatY else stickY
+
+        // Gameplay: translate D-pad/stick into melonDS key input
         if (activeGameState.value != null && !quickMenuOpenState.value) {
-            val hatX = ev.getAxisValue(MotionEvent.AXIS_HAT_X)
-            val hatY = ev.getAxisValue(MotionEvent.AXIS_HAT_Y)
-            val stickX = ev.getAxisValue(MotionEvent.AXIS_X)
-            val stickY = ev.getAxisValue(MotionEvent.AXIS_Y)
-            val x = if (kotlin.math.abs(hatX) > 0.2f) hatX else stickX
-            val y = if (kotlin.math.abs(hatY) > 0.2f) hatY else stickY
             gamepadMapper.setGamepadAxisDpad(x, y)
             return true
         }
-        if (activeGameState.value != null && quickMenuOpenState.value) {
-            // Translate left stick / hat into one D-pad step so the Compose menu focuses items
-            val hatX = ev.getAxisValue(MotionEvent.AXIS_HAT_X)
-            val hatY = ev.getAxisValue(MotionEvent.AXIS_HAT_Y)
-            val stickX = ev.getAxisValue(MotionEvent.AXIS_X)
-            val stickY = ev.getAxisValue(MotionEvent.AXIS_Y)
-            val x = if (kotlin.math.abs(hatX) > 0.2f) hatX else stickX
-            val y = if (kotlin.math.abs(hatY) > 0.2f) hatY else stickY
-            val keyCode = when {
-                x < -0.55f -> KeyEvent.KEYCODE_DPAD_LEFT
-                x > 0.55f -> KeyEvent.KEYCODE_DPAD_RIGHT
-                y < -0.55f -> KeyEvent.KEYCODE_DPAD_UP
-                y > 0.55f -> KeyEvent.KEYCODE_DPAD_DOWN
-                else -> 0
+
+        // UI / in-game quick menu: analog hat or left stick glides focus with the same smooth repeat engine
+        if (isUiNavActive()) {
+            val key = navAxisDirection(x, y)
+            if (key != navAxisKey) {
+                navAxisKey = key
+                if (key != 0) {
+                    if (navKeyCode != key || !navKeyHeld) beginNav(key)
+                } else if (!navKeyHeld) {
+                    stopNav()
+                }
             }
-            if (keyCode != 0 && keyCode != lastMenuAxisKey) {
-                lastMenuAxisKey = keyCode
-                dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
-            } else if (keyCode == 0) {
-                lastMenuAxisKey = 0
-            }
-            return true
+            if (key != 0 || navKeyCode != 0) return true
         }
         return super.dispatchGenericMotionEvent(ev)
+    }
+
+    private fun isNavDpadKey(keyCode: Int): Boolean =
+        keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+            keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+            keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+
+    private fun isUiNavActive(): Boolean {
+        if (mappingActionState.value != null) return false
+        return if (activeGameState.value != null) {
+            quickMenuOpenState.value
+        } else {
+            launchingGameState.value == null
+        }
+    }
+
+    private fun navAxisDirection(x: Float, y: Float): Int {
+        val threshold = if (navAxisKey != 0) 0.34f else 0.55f
+        val absX = kotlin.math.abs(x)
+        val absY = kotlin.math.abs(y)
+        return if (absX >= absY) {
+            when {
+                x > threshold -> KeyEvent.KEYCODE_DPAD_RIGHT
+                x < -threshold -> KeyEvent.KEYCODE_DPAD_LEFT
+                else -> 0
+            }
+        } else {
+            when {
+                y > threshold -> KeyEvent.KEYCODE_DPAD_DOWN
+                y < -threshold -> KeyEvent.KEYCODE_DPAD_UP
+                else -> 0
+            }
+        }
+    }
+
+    private fun sendNavKeyEvent(action: Int, keyCode: Int, repeatCount: Int) {
+        val now = android.os.SystemClock.uptimeMillis()
+        super.dispatchKeyEvent(KeyEvent(now, now, action, keyCode, repeatCount))
+    }
+
+    private fun beginNav(keyCode: Int) {
+        val previous = navKeyCode
+        navHandler.removeCallbacks(navRepeatTask)
+        if (previous != 0 && previous != keyCode) {
+            sendNavKeyEvent(KeyEvent.ACTION_UP, previous, 0)
+        }
+        navKeyCode = keyCode
+        sendNavKeyEvent(KeyEvent.ACTION_DOWN, keyCode, 0)
+        navHandler.postDelayed(navRepeatTask, NAV_INITIAL_DELAY_MS)
+    }
+
+    private fun onNavKeyDown(keyCode: Int) {
+        if (navKeyHeld && navKeyCode == keyCode) return
+        if (!navKeyHeld && navKeyCode == keyCode) {
+            // Axis is already driving this direction; just latch the key without a duplicate step
+            navKeyHeld = true
+            return
+        }
+        navKeyHeld = true
+        beginNav(keyCode)
+    }
+
+    private fun onNavKeyUp(keyCode: Int) {
+        if (keyCode != navKeyCode && navAxisKey != keyCode) return
+        navKeyHeld = false
+        if (navAxisKey == 0) stopNav()
+    }
+
+    private fun stopNav() {
+        navHandler.removeCallbacks(navRepeatTask)
+        val previous = navKeyCode
+        navKeyCode = 0
+        navKeyHeld = false
+        navAxisKey = 0
+        if (previous != 0) sendNavKeyEvent(KeyEvent.ACTION_UP, previous, 0)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -827,10 +928,16 @@ class MainActivity : ComponentActivity() {
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
+    override fun onPause() {
+        stopNav()
+        super.onPause()
+    }
+
     override fun onDestroy() {
         val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         dm.unregisterDisplayListener(displayListener)
         runCatching { inputManager.unregisterInputDeviceListener(inputDeviceListener) }
+        stopNav()
         stopActiveGame()
         super.onDestroy()
     }

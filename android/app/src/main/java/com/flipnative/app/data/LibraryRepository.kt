@@ -29,6 +29,23 @@ class LibraryRepository(
         get() = File(context.getExternalFilesDir(null) ?: context.filesDir, "States").apply { mkdirs() }
 
     /**
+     * Returns a .nds-named path to the compiled game.fnrom payload. Uses a zero-cost hard link (or
+     * symlink) when the filesystem allows it, so the core boots a regular .nds file name even for
+     * native builds; falls back to the original payload path.
+     */
+    fun ndsBootPathForBuild(buildDir: File): String? {
+        val payload = File(buildDir, "game.fnrom")
+        if (!payload.isFile) return null
+        val alias = File(buildDir, "game.nds")
+        if (!alias.isFile || alias.length() != payload.length()) {
+            runCatching { alias.delete() }
+            runCatching { java.nio.file.Files.createLink(alias.toPath(), payload.toPath()) }
+                .onFailure { runCatching { java.nio.file.Files.createSymbolicLink(alias.toPath(), payload.toPath()) } }
+        }
+        return if (alias.isFile) alias.absolutePath else payload.absolutePath
+    }
+
+    /**
      * Finds an existing native build folder for a game (by clean folder name, or manifest game code).
      * Used so launching a game after building always boots the native build payload.
      */
@@ -60,8 +77,12 @@ class LibraryRepository(
                     val m = JSONObject(manifestFile.readText())
                     val cleanTitle = TitleCleaner.cleanDisplayTitle(m.optString("cleanTitle", buildDir.name))
                     val rawCode = m.optString("gameCode", "XXXX")
-                    val gameCode = rawCode.trim().uppercase().filter { it.isLetterOrDigit() }.take(4).ifBlank { "XXXX" }
-                    val system = m.optString("system", "NDS")
+                    val manifestCode = rawCode.trim().uppercase().filter { it.isLetterOrDigit() }.take(4).ifBlank { "XXXX" }
+                    // Trust the compiled payload's own header for code/system so a built game
+                    // always resolves the exact same profile and artwork as a direct ROM.
+                    val payloadMeta = readLocalNdsMeta(payloadFile)
+                    val gameCode = payloadMeta?.first ?: manifestCode
+                    val system = payloadMeta?.second ?: m.optString("system", "NDS")
                     val icon = decodeIcon(payloadFile.absolutePath)
                     val profile = profileRepo.getProfileForGame(gameCode, cleanTitle, system.contains("DSi"))
                     val meta = profileRepo.getMetadataForGame(gameCode)
@@ -145,6 +166,34 @@ class LibraryRepository(
         )
         LogManager.i("Library", "Scan complete: ${sorted.size} games (${sorted.count { it.isSupported }} supported, ${sorted.count { it.isBuilt }} native builds)")
         sorted
+    }
+
+    private fun readLocalNdsMeta(file: File): Pair<String, String>? {
+        return runCatching {
+            file.inputStream().use { input ->
+                val hdr = ByteArray(0x160)
+                var read = 0
+                while (read < hdr.size) {
+                    val n = input.read(hdr, read, hdr.size - read)
+                    if (n <= 0) break
+                    read += n
+                }
+                if (read < 0x160) return@use null
+                val code = String(hdr, 0x0C, 4, Charsets.US_ASCII)
+                    .trim('\u0000')
+                    .uppercase()
+                    .filter { it.isLetterOrDigit() }
+                    .take(4)
+                    .ifBlank { "XXXX" }
+                val unitCode = hdr[0x12].toInt() and 0xFF
+                val sys = when (unitCode) {
+                    2 -> "DSi-Enhanced"
+                    3 -> "DSi-Exclusive"
+                    else -> "NDS"
+                }
+                code to sys
+            }
+        }.getOrNull()
     }
 
     /**

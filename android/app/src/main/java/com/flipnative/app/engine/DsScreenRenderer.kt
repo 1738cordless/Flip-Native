@@ -53,7 +53,7 @@ class DsScreenRenderer(
         }
     """.trimIndent()
 
-    private var activeFragmentSrc = """
+    private val DEFAULT_FRAGMENT_SRC = """
         #version 300 es
         precision mediump float;
         in vec2 vTexCoord;
@@ -64,6 +64,8 @@ class DsScreenRenderer(
             fragColor = vec4(texture(uTexture, vTexCoord).bgr, 1.0);
         }
     """.trimIndent()
+
+    private var activeFragmentSrc = DEFAULT_FRAGMENT_SRC
 
     fun setFragmentShaderSource(glslSource: String) {
         pendingShaderSource = glslSource
@@ -269,6 +271,14 @@ class DsScreenRenderer(
         program = linkProgram(vs, fs)
         GLES30.glDeleteShader(vs)
         GLES30.glDeleteShader(fs)
+        if (program == 0) {
+            LogManager.w("ShaderPipeline", "Shader program failed to link; using built-in passthrough shader")
+            val safeVs = compileShader(GLES30.GL_VERTEX_SHADER, vertexShaderSrc)
+            val safeFs = compileShader(GLES30.GL_FRAGMENT_SHADER, DEFAULT_FRAGMENT_SRC)
+            program = linkProgram(safeVs, safeFs)
+            GLES30.glDeleteShader(safeVs)
+            GLES30.glDeleteShader(safeFs)
+        }
     }
 
     private fun compileShader(type: Int, src: String): Int {

@@ -29,8 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,11 +36,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.VideogameAsset
@@ -269,7 +269,7 @@ fun PlayScreen(
                 ) {
                     Column(
                         modifier = Modifier
-                            .padding(horizontal = 20.dp, vertical = 24.dp)
+                            .padding(horizontal = 12.dp, vertical = 24.dp)
                             .fillMaxWidth()
                             .widthIn(max = 460.dp)
                             .clip(RoundedCornerShape(22.dp))
@@ -280,22 +280,22 @@ fun PlayScreen(
                                 indication = null,
                                 onClick = {}
                             )
-                            .padding(18.dp)
+                            .padding(14.dp)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        // Header: Icon + Title + Per-Game Badge + Share Logs
+                        // Header: cartridge icon + title, with Resume, Close Game and X pinned top-right
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(11.dp))
                                     .background(FlipBg)
-                                    .border(1.dp, FlipBorder, RoundedCornerShape(12.dp)),
+                                    .border(1.dp, FlipBorder, RoundedCornerShape(11.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (game.icon != null) {
@@ -303,118 +303,65 @@ fun PlayScreen(
                                         bitmap = game.icon.asImageBitmap(),
                                         contentDescription = null,
                                         filterQuality = FilterQuality.None,
-                                        modifier = Modifier.fillMaxSize().padding(6.dp)
+                                        modifier = Modifier.fillMaxSize().padding(5.dp)
                                     )
                                 } else {
-                                    Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(22.dp))
+                                    Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(20.dp))
                                 }
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(game.cleanTitle, color = FlipText, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("Per-Game Config • ${game.gameCode}", color = FlipTextMuted, fontSize = 11.sp)
+                                Text(game.cleanTitle, color = FlipText, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Per-Game • ${game.gameCode}", color = FlipTextMuted, fontSize = 10.sp, maxLines = 1)
                             }
-                            ShareLogsButton(onClick = onShareLogs)
+                            TopMenuAction(
+                                label = "Resume",
+                                icon = Icons.Default.PlayArrow,
+                                primary = true,
+                                focusRequester = menuFirstFocus,
+                                onClick = { resumeGame() }
+                            )
+                            TopMenuAction(
+                                label = "Close",
+                                icon = Icons.AutoMirrored.Filled.ExitToApp,
+                                danger = true,
+                                onClick = onExitGame
+                            )
+                            TopCloseMenuButton(onClick = { resumeGame() })
                         }
 
-                        // SAVE STATES — first option in the quick menu, 4 clean slots with live status
+                        // SAVE STATES — clean stacked slot rows
                         MenuSectionBox("Save States") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 if (saveFeedback != null) {
-                                    Icon(
-                                        Icons.Default.CheckCircle,
-                                        contentDescription = null,
-                                        tint = FlipPrimary,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        saveFeedback ?: "",
-                                        color = FlipText,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(12.dp))
+                                        Text(saveFeedback ?: "", color = FlipText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 } else {
-                                    Text(
-                                        "4 instant slots • save or restore anytime",
-                                        color = FlipTextDim,
-                                        fontSize = 10.sp
-                                    )
+                                    Text("4 instant slots • save or restore anytime", color = FlipTextDim, fontSize = 9.5.sp, maxLines = 1)
                                 }
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                MenuSlotCard(
-                                    slot = 1,
-                                    saved = slotSaved[1] == true,
-                                    modifier = Modifier.weight(1f),
-                                    saveFocusRequester = menuFirstFocus,
-                                    onSave = {
-                                        val ok = onSaveState(1)
-                                        slotRefresh++
-                                        saveFeedback = if (ok) "Saved to Slot 1" else "Could not save Slot 1"
-                                    },
-                                    onLoad = {
-                                        val ok = onLoadState(1)
-                                        slotRefresh++
-                                        saveFeedback = if (ok) "Loaded Slot 1" else "Slot 1 is empty"
-                                    }
-                                )
-                                MenuSlotCard(
-                                    slot = 2,
-                                    saved = slotSaved[2] == true,
-                                    modifier = Modifier.weight(1f),
-                                    onSave = {
-                                        val ok = onSaveState(2)
-                                        slotRefresh++
-                                        saveFeedback = if (ok) "Saved to Slot 2" else "Could not save Slot 2"
-                                    },
-                                    onLoad = {
-                                        val ok = onLoadState(2)
-                                        slotRefresh++
-                                        saveFeedback = if (ok) "Loaded Slot 2" else "Slot 2 is empty"
-                                    }
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                MenuSlotCard(
-                                    slot = 3,
-                                    saved = slotSaved[3] == true,
-                                    modifier = Modifier.weight(1f),
-                                    onSave = {
-                                        val ok = onSaveState(3)
-                                        slotRefresh++
-                                        saveFeedback = if (ok) "Saved to Slot 3" else "Could not save Slot 3"
-                                    },
-                                    onLoad = {
-                                        val ok = onLoadState(3)
-                                        slotRefresh++
-                                        saveFeedback = if (ok) "Loaded Slot 3" else "Slot 3 is empty"
-                                    }
-                                )
-                                MenuSlotCard(
-                                    slot = 4,
-                                    saved = slotSaved[4] == true,
-                                    modifier = Modifier.weight(1f),
-                                    onSave = {
-                                        val ok = onSaveState(4)
-                                        slotRefresh++
-                                        saveFeedback = if (ok) "Saved to Slot 4" else "Could not save Slot 4"
-                                    },
-                                    onLoad = {
-                                        val ok = onLoadState(4)
-                                        slotRefresh++
-                                        saveFeedback = if (ok) "Loaded Slot 4" else "Slot 4 is empty"
-                                    }
-                                )
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (slot in 1..4) {
+                                    SaveSlotRow(
+                                        slot = slot,
+                                        saved = slotSaved[slot] == true,
+                                        onSave = {
+                                            val ok = onSaveState(slot)
+                                            slotRefresh++
+                                            saveFeedback = if (ok) "Saved to Slot $slot" else "Could not save Slot $slot"
+                                        },
+                                        onLoad = {
+                                            val ok = onLoadState(slot)
+                                            slotRefresh++
+                                            saveFeedback = if (ok) "Loaded Slot $slot" else "Slot $slot is empty"
+                                        }
+                                    )
+                                }
                             }
                         }
 
@@ -485,9 +432,9 @@ fun PlayScreen(
                             }
 
                             if (currentProfile.shadersEnabled) {
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    items(shaderProfiles) { sp ->
-                                        MenuPillChip(
+                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    shaderProfiles.forEach { sp ->
+                                        MenuChoiceRow(
                                             label = sp.name,
                                             selected = currentProfile.shaderProfile == sp.id
                                         ) {
@@ -533,17 +480,15 @@ fun PlayScreen(
                         // Section: Per-Game Screen Layout
                         if (!dualScreenActive) {
                             MenuSectionBox("Screen Layout (This Game)") {
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    items(
-                                        listOf(
-                                            ScreenLayoutMode.STACKED to "Stacked",
-                                            ScreenLayoutMode.SIDE_BY_SIDE to "Side by Side",
-                                            ScreenLayoutMode.HYBRID_TOP to "Hybrid Top",
-                                            ScreenLayoutMode.HYBRID_BOTTOM to "Hybrid Touch",
-                                            ScreenLayoutMode.SINGLE_FOCUS to "Single"
-                                        )
-                                    ) { (mode, label) ->
-                                        MenuPillChip(label, layoutMode == mode) {
+                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    listOf(
+                                        ScreenLayoutMode.STACKED to "Stacked",
+                                        ScreenLayoutMode.SIDE_BY_SIDE to "Side by Side",
+                                        ScreenLayoutMode.HYBRID_TOP to "Hybrid Top",
+                                        ScreenLayoutMode.HYBRID_BOTTOM to "Hybrid Touch",
+                                        ScreenLayoutMode.SINGLE_FOCUS to "Single"
+                                    ).forEach { (mode, label) ->
+                                        MenuChoiceRow(label, layoutMode == mode) {
                                             onSelectLayout(mode)
                                             mutateProfile { it.copy(defaultLayout = mode) }
                                         }
@@ -552,43 +497,12 @@ fun PlayScreen(
                             }
                         }
 
-                        // Footer Actions: Resume on the left, equal-size Exit Game right beside it
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            var resumeFocused by remember { mutableStateOf(false) }
-                            var exitFocused by remember { mutableStateOf(false) }
-                            Button(
-                                onClick = { resumeGame() },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp)
-                                    .flipFocusOutline(focused = resumeFocused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
-                                    .onFocusChanged { resumeFocused = it.isFocused }
-                                    .flipControllerConfirm { resumeGame() },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("RESUME", fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 0.7.sp)
-                            }
-                            Button(
-                                onClick = onExitGame,
-                                colors = ButtonDefaults.buttonColors(containerColor = FlipRed, contentColor = Color.White),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp)
-                                    .flipFocusOutline(focused = exitFocused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
-                                    .onFocusChanged { exitFocused = it.isFocused }
-                                    .flipControllerConfirm { onExitGame() },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("EXIT GAME", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
-                            }
-                        }
+                        // Utility footer
+                        MenuUtilityRow(
+                            icon = Icons.Default.Share,
+                            label = "Share Diagnostics Logs",
+                            onClick = onShareLogs
+                        )
                     }
                 }
             }
@@ -615,88 +529,220 @@ private fun ShareLogsButton(onClick: () -> Unit) {
 }
 
 @Composable
-private fun MenuSlotCard(
+private fun SaveSlotRow(
     slot: Int,
     saved: Boolean,
-    modifier: Modifier = Modifier,
-    saveFocusRequester: FocusRequester? = null,
     onSave: () -> Unit,
     onLoad: () -> Unit
 ) {
-    Column(
-        modifier = modifier
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(FlipBg)
-            .border(1.dp, FlipBorder, RoundedCornerShape(12.dp))
-            .padding(9.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+            .background(FlipSurfaceElevated)
+            .border(1.dp, if (saved) FlipBorderStrong else FlipBorder, RoundedCornerShape(12.dp))
+            .padding(horizontal = 9.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(if (saved) FlipPrimary.copy(alpha = 0.18f) else FlipBg)
+                .border(1.dp, if (saved) FlipPrimary.copy(alpha = 0.7f) else FlipBorder, CircleShape),
+            contentAlignment = Alignment.Center
         ) {
-            Text("SLOT $slot", color = FlipTextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(if (saved) FlipPrimary else FlipBorderStrong)
-                )
-                Text(
-                    text = if (saved) "SAVED" else "EMPTY",
-                    color = if (saved) FlipText else FlipTextDim,
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.5.sp
-                )
-            }
+            Text(
+                text = slot.toString(),
+                color = if (saved) FlipPrimary else FlipTextMuted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Black
+            )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            MenuSlotButton(
-                label = "SAVE",
-                enabled = true,
-                modifier = if (saveFocusRequester != null) Modifier.weight(1f).focusRequester(saveFocusRequester) else Modifier.weight(1f),
-                onClick = onSave
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text("Slot $slot", color = FlipText, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(
+                text = if (saved) "Saved state ready" else "Empty slot",
+                color = if (saved) FlipTextMuted else FlipTextDim,
+                fontSize = 9.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            MenuSlotButton(
-                label = "LOAD",
-                enabled = saved,
-                modifier = Modifier.weight(1f),
-                onClick = onLoad
-            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            SlotActionChip(label = "SAVE", enabled = true, onClick = onSave)
+            SlotActionChip(label = "LOAD", enabled = saved, onClick = onLoad)
         }
     }
 }
 
 @Composable
-private fun MenuSlotButton(
+private fun SlotActionChip(
     label: String,
     enabled: Boolean,
-    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     Box(
-        modifier = modifier
-            .height(32.dp)
+        modifier = Modifier
+            .height(30.dp)
             .flipFocusOutline(focused = focused && enabled, cornerRadius = 8.dp, unfocusedColor = Color.Transparent)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (enabled) FlipSurfaceElevated else FlipBg)
-            .border(1.dp, if (enabled) FlipBorderStrong else FlipBorder, RoundedCornerShape(8.dp))
+            .background(if (enabled) (if (label == "SAVE") FlipPrimary.copy(alpha = 0.16f) else FlipBg) else FlipBg.copy(alpha = 0.5f))
+            .border(1.dp, if (!enabled) FlipBorder.copy(alpha = 0.5f) else if (label == "SAVE") FlipPrimary.copy(alpha = 0.75f) else FlipBorderStrong, RoundedCornerShape(8.dp))
             .onFocusChanged { focused = it.isFocused }
-            .flipControllerClick(enabled = enabled, onClickLabel = label) { onClick() },
+            .flipControllerClick(enabled = enabled, onClickLabel = "$label slot") { onClick() }
+            .padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            color = if (enabled) FlipText else FlipTextDim,
-            fontSize = 9.5.sp,
+            color = when {
+                !enabled -> FlipTextDim.copy(alpha = 0.55f)
+                label == "SAVE" -> FlipPrimary
+                else -> FlipText
+            },
+            fontSize = 9.sp,
             fontWeight = FontWeight.Black,
-            letterSpacing = 0.7.sp,
+            letterSpacing = 0.6.sp,
             maxLines = 1
         )
+    }
+}
+
+@Composable
+private fun TopMenuAction(
+    label: String,
+    icon: ImageVector,
+    primary: Boolean = false,
+    danger: Boolean = false,
+    focusRequester: FocusRequester? = null,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val bgColor = when {
+        primary -> FlipPrimary
+        danger -> FlipRed
+        else -> FlipBg
+    }
+    val contentColor = when {
+        primary -> Color.Black
+        danger -> Color.White
+        else -> FlipText
+    }
+    Row(
+        modifier = Modifier
+            .height(34.dp)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .flipFocusOutline(focused = focused, cornerRadius = 10.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(10.dp))
+            .background(bgColor)
+            .border(1.dp, if (primary) FlipPrimary else if (danger) FlipRed else FlipBorderStrong, RoundedCornerShape(10.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .flipControllerClick(onClickLabel = label) { onClick() }
+            .padding(horizontal = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(13.dp))
+        Text(label, color = contentColor, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.3.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun TopCloseMenuButton(onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .flipFocusOutline(focused = focused, cornerRadius = 10.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(10.dp))
+            .background(FlipBg)
+            .border(1.dp, FlipBorderStrong, RoundedCornerShape(10.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .flipControllerClick(onClickLabel = "Close menu") { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Default.Close, contentDescription = "Close menu", tint = FlipText, modifier = Modifier.size(16.dp))
+    }
+}
+
+@Composable
+private fun MenuChoiceRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .flipFocusOutline(focused = focused, cornerRadius = 10.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) FlipPrimary.copy(alpha = 0.14f) else FlipSurfaceElevated)
+            .border(1.dp, if (selected) FlipPrimary.copy(alpha = 0.75f) else FlipBorder, RoundedCornerShape(10.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .flipControllerClick(onClickLabel = label) { onClick() }
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(14.dp)
+                .clip(CircleShape)
+                .border(1.5.dp, if (selected) FlipPrimary else FlipTextDim, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(FlipPrimary)
+                )
+            }
+        }
+        Text(
+            text = label,
+            color = if (selected) FlipText else FlipTextMuted,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (selected) {
+            Text("SELECTED", color = FlipPrimary, fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
+        }
+    }
+}
+
+@Composable
+private fun MenuUtilityRow(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .flipFocusOutline(focused = focused, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(11.dp))
+            .background(FlipBg)
+            .border(1.dp, FlipBorder, RoundedCornerShape(11.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .flipControllerClick(onClickLabel = label) { onClick() }
+            .padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = FlipTextMuted, modifier = Modifier.size(15.dp))
+        Text(label, color = FlipTextMuted, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 

@@ -162,7 +162,15 @@ bool FlipCoreEngine::LoadAndStart(const CoreLaunchConfig& config) {
 
     nds_->SetNDSCart(std::move(cart));
     nds_->Reset();
-    nds_->SetupDirectBoot(config.romPath);
+    // Pass a clean .nds title to direct boot (build payloads live in game.fnrom files;
+    // homebrew/DLDI boot paths expect an .nds name, retail carts ignore this string).
+    std::string bootName = config.romPath;
+    const auto lastSlash = bootName.find_last_of("/\\");
+    if (lastSlash != std::string::npos) bootName = bootName.substr(lastSlash + 1);
+    if (bootName.size() >= 6 && bootName.compare(bootName.size() - 6, 6, ".fnrom") == 0) {
+        bootName = "game.nds";
+    }
+    nds_->SetupDirectBoot(bootName);
     nds_->Start();
 
     running_.store(true, std::memory_order_release);
