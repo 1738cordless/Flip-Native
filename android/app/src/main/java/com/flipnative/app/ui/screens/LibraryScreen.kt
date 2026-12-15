@@ -8,10 +8,12 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,10 +23,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -32,19 +36,20 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.VideogameAsset
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,6 +65,9 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -72,6 +80,7 @@ import com.flipnative.app.model.AppSettings
 import com.flipnative.app.model.GameEntry
 import com.flipnative.app.ui.components.DsCartridgeCover
 import com.flipnative.app.ui.components.EmptyDsCartridgeGlyph
+import com.flipnative.app.ui.components.FlipKeyboard
 import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.theme.FlipColors
 
@@ -96,6 +105,7 @@ fun LibraryScreen(
     settings: AppSettings,
     buildManager: BuildManager,
     onPickRomFolder: () -> Unit,
+    onRescan: () -> Unit,
     onBuildChanged: () -> Unit,
     onPlayGame: (GameEntry) -> Unit,
     onOpenProfile: (GameEntry) -> Unit,
@@ -104,21 +114,29 @@ fun LibraryScreen(
     val c = FlipColors.current
     var search by remember { mutableStateOf("") }
     var searchActive by remember { mutableStateOf(false) }
-    val searchFocusRequester = remember { FocusRequester() }
     var filter by remember { mutableStateOf(LibraryFilter.ALL) }
     var popupGame by remember { mutableStateOf<GameEntry?>(null) }
     var unsupportedGame by remember { mutableStateOf<GameEntry?>(null) }
-
-    // Controller B / system back closes an active search field instead of leaving the app
-    BackHandler(enabled = searchActive) {
-        search = ""
-        searchActive = false
-    }
+    val searchOverlayFocus = remember { FocusRequester() }
 
     LaunchedEffect(searchActive) {
-        if (searchActive) {
-            runCatching { searchFocusRequester.requestFocus() }
-        }
+        if (searchActive) runCatching { searchOverlayFocus.requestFocus() }
+    }
+
+    // DSi chip only appears when the library actually contains DSi titles
+    val dsiAvailable = remember(games) {
+        games.any { it.isSupported && it.system.contains("DSi", ignoreCase = true) }
+    }
+    val visibleFilters = remember(dsiAvailable) {
+        LibraryFilter.entries.filter { it != LibraryFilter.DSI || dsiAvailable }
+    }
+    LaunchedEffect(dsiAvailable) {
+        if (!dsiAvailable && filter == LibraryFilter.DSI) filter = LibraryFilter.ALL
+    }
+
+    // Controller B / system back closes the search keyboard overlay (keeps the typed query)
+    BackHandler(enabled = searchActive) {
+        searchActive = false
     }
 
     val filtered = remember(games, search, filter) {
@@ -132,102 +150,103 @@ fun LibraryScreen(
         }
     }
 
+    // Live search preview ignores the active filter so every matching game shows up
+    val searchResults = remember(games, search) {
+        if (search.isBlank()) games else games.filter { g ->
+            g.cleanTitle.contains(search, ignoreCase = true) ||
+                g.genre.contains(search, ignoreCase = true) ||
+                g.publisher.contains(search, ignoreCase = true) ||
+                g.gameCode.contains(search, ignoreCase = true)
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize().background(c.bg)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 12.dp)
         ) {
-            // Click/A-to-search row — D-pad focus alone never opens the keyboard
+            // Click / A opens the custom search keyboard overlay (D-pad focus never opens it)
             Box(modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp)) {
-                if (searchActive) {
-                    OutlinedTextField(
-                        value = search,
-                        onValueChange = { search = it },
-                        placeholder = { Text("Search games, genre, publisher…", color = c.textDim, fontSize = 12.sp) },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.Search,
-                                contentDescription = null,
-                                tint = c.textMuted,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        trailingIcon = {
-                            IconButton(
-                                onClick = {
-                                    search = ""
-                                    searchActive = false
-                                },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "Close Search",
-                                    tint = c.textMuted,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .focusRequester(searchFocusRequester),
-                        textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = c.primary,
-                            unfocusedBorderColor = c.border,
-                            focusedContainerColor = c.surface,
-                            unfocusedContainerColor = c.surface,
-                            focusedTextColor = c.text,
-                            unfocusedTextColor = c.text
-                        )
+                var searchFocused by remember { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.surface)
+                        .flipFocusOutline(focused = searchFocused, cornerRadius = 12.dp)
+                        .onFocusChanged { searchFocused = it.isFocused }
+                        .focusable()
+                        .clickable(onClickLabel = "Open search keyboard") { searchActive = true }
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = "Search",
+                        tint = c.textMuted,
+                        modifier = Modifier.size(15.dp)
                     )
-                } else {
-                    var searchFocused by remember { mutableStateOf(false) }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(c.surface)
-                            .flipFocusOutline(focused = searchFocused, cornerRadius = 12.dp)
-                            .onFocusChanged { searchFocused = it.isFocused }
-                            .focusable()
-                            .clickable { searchActive = true }
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.Search,
-                            contentDescription = "Search",
-                            tint = c.textMuted,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = if (search.isBlank()) "Search games" else search,
-                            color = if (search.isBlank()) c.textDim else c.text,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    Text(
+                        text = if (search.isBlank()) "Search games" else search,
+                        color = if (search.isBlank()) c.textDim else c.text,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (search.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(c.surfaceElevated)
+                                .clickable { search = "" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Clear search",
+                                tint = c.textMuted,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
                     }
                 }
             }
 
-            // Filter chips with live counts + result count
+            // Filter row: rescan button on the far left, then filter chips, then result count
             Row(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                var refreshFocused by remember { mutableStateOf(false) }
+                Box(
+                    modifier = Modifier
+                        .size(31.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(c.surface)
+                        .flipFocusOutline(focused = refreshFocused, cornerRadius = 10.dp)
+                        .onFocusChanged { refreshFocused = it.isFocused }
+                        .focusable()
+                        .clickable(onClickLabel = "Rescan library") { onRescan() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = "Rescan library",
+                        tint = if (isScanning) c.textDim else c.text,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
                 LazyRow(
                     modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(LibraryFilter.entries) { f ->
+                    items(visibleFilters) { f ->
                         val selected = filter == f
                         val count = games.count { f.matches(it) }
                         var focused by remember { mutableStateOf(false) }
@@ -281,7 +300,6 @@ fun LibraryScreen(
                 filtered.isEmpty() -> LibraryNoMatchesState(
                     onClear = {
                         search = ""
-                        searchActive = false
                         filter = LibraryFilter.ALL
                     }
                 )
@@ -305,6 +323,115 @@ fun LibraryScreen(
                             }
                         )
                     }
+                }
+            }
+        }
+
+        // Floating custom search keyboard: search box + live results preview above the keys
+        if (searchActive) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xB0000000))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { searchActive = false },
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                        .fillMaxWidth()
+                        .widthIn(max = 560.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(c.surface)
+                        .border(1.dp, c.borderStrong, RoundedCornerShape(24.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
+                        .focusRequester(searchOverlayFocus)
+                        .focusable()
+                ) {
+                    // Search box showing the live query
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Search,
+                            contentDescription = null,
+                            tint = c.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = search.ifBlank { "Search games, genre, publisher…" },
+                            color = if (search.isBlank()) c.textDim else c.text,
+                            fontSize = 15.sp,
+                            fontWeight = if (search.isBlank()) FontWeight.Normal else FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (search.isNotEmpty()) {
+                            IconButton(
+                                onClick = { search = "" },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Clear search",
+                                    tint = c.textMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = c.border.copy(alpha = 0.7f))
+
+                    // Live results preview
+                    Box(modifier = Modifier.fillMaxWidth().heightIn(max = 176.dp)) {
+                        if (searchResults.isEmpty()) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().height(78.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (search.isBlank()) "No games in library yet" else "No games match \"$search\"",
+                                    color = c.textMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        } else {
+                            LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                                items(searchResults, key = { it.id }) { g ->
+                                    SearchPreviewRow(
+                                        game = g,
+                                        onClick = {
+                                            searchActive = false
+                                            if (g.isSupported) popupGame = g else unsupportedGame = g
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = c.border.copy(alpha = 0.7f))
+
+                    FlipKeyboard(
+                        onKey = { search += it },
+                        onBackspace = { search = search.dropLast(1) },
+                        onDone = { searchActive = false },
+                        doneLabel = "DONE",
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                    )
                 }
             }
         }
@@ -371,6 +498,82 @@ fun LibraryScreen(
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun SearchPreviewRow(
+    game: GameEntry,
+    onClick: () -> Unit
+) {
+    val c = FlipColors.current
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (focused) c.surfaceElevated else Color.Transparent)
+            .flipFocusOutline(focused = focused, cornerRadius = 10.dp, unfocusedColor = Color.Transparent)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(c.bg)
+                .border(0.5.dp, c.border, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (game.icon != null) {
+                Image(
+                    bitmap = game.icon.asImageBitmap(),
+                    contentDescription = null,
+                    filterQuality = FilterQuality.None,
+                    modifier = Modifier.size(24.dp)
+                )
+            } else {
+                Icon(
+                    Icons.Default.VideogameAsset,
+                    contentDescription = null,
+                    tint = c.textMuted,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = game.cleanTitle,
+                color = if (game.isSupported) c.text else c.textMuted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = buildString {
+                    append(if (game.system.contains("DSi", ignoreCase = true)) "DSi" else "DS")
+                    append(" · ${game.gameCode}")
+                    if (game.isBuilt) append(" · BUILT")
+                    if (!game.isSupported) append(" · NOT PROFILED")
+                },
+                color = c.textDim,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = c.textDim,
+            modifier = Modifier.size(16.dp)
+        )
     }
 }
 
@@ -463,8 +666,8 @@ private fun LibraryNoMatchesState(onClear: () -> Unit) {
 }
 
 /**
- * A single library cartridge. The DS cartridge silhouette IS the cover: crisp icon on the
- * printed label, clean title underneath, swirl outline hugging the chamfered shape when focused.
+ * A single library cartridge. The DS cartridge silhouette IS the cover: genuine label
+ * layout with the ROM icon, clean title, wordmark, and swirl outline hugging the chamfered shape.
  */
 @Composable
 private fun LibraryCartridge(

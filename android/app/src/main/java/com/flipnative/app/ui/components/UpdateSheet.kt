@@ -39,7 +39,7 @@ fun UpdateSheet(
     val scope = rememberCoroutineScope()
 
     var release by remember { mutableStateOf(initialRelease) }
-    var checking by remember { mutableStateOf(true) }
+    var checking by remember { mutableStateOf(initialRelease == null) }
     var downloading by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<DownloadProgress?>(null) }
     var downloadedApk by remember { mutableStateOf<File?>(null) }
@@ -56,7 +56,9 @@ fun UpdateSheet(
         }
     }
 
-    LaunchedEffect(Unit) { runCheck() }
+    LaunchedEffect(Unit) {
+        if (initialRelease == null) runCheck()
+    }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -88,8 +90,18 @@ fun UpdateSheet(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = c.primary, modifier = Modifier.size(24.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Flip Native Updater", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("Installed: v${BuildConfig.VERSION_NAME}", color = c.textMuted, fontSize = 12.sp)
+                    Text(
+                        if (release?.isNewer == true) "Update Available" else "Flip Native Updater",
+                        color = c.text,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        if (release?.isNewer == true) "A new build is ready — installed v${BuildConfig.VERSION_NAME}"
+                        else "Installed: v${BuildConfig.VERSION_NAME}",
+                        color = c.textMuted,
+                        fontSize = 12.sp
+                    )
                 }
                 if (!checking && !downloading) {
                     IconButton(onClick = { runCheck() }) {

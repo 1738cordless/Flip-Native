@@ -7,7 +7,7 @@
 </p>
 
 <p>
-  <img alt="Release" src="https://img.shields.io/badge/release-0.1.12--alpha-FFFFFF?style=for-the-badge">
+  <img alt="Release" src="https://img.shields.io/badge/release-0.1.13--alpha-FFFFFF?style=for-the-badge">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android%208.0%2B%20(ARM64)-34D399?style=for-the-badge">
   <img alt="Systems" src="https://img.shields.io/badge/systems-DS%20%7C%20DSi--Enhanced-818CF8?style=for-the-badge">
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=for-the-badge">
@@ -23,7 +23,7 @@
 </div>
 
 > [!NOTE]
-> **Flip Native `0.1.12-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
+> **Flip Native `0.1.13-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
 
 ## Contents
 
@@ -44,10 +44,14 @@ Powered by an ARM64 JIT native C++ core, pre-warmed OpenGL ES 3.0 shader profile
 - **Direct Play + Native Build Compiler** — Play `.nds` files immediately with zero setup, or compile a dedicated native build package (`Builds/<Clean Game Name>/` — never numeric ID folders) and optionally remove the original `.nds` after CRC32 verification.
 - **Clean Library Titles** — Automatically strips `(USA)`, `(Rev 1)`, `(En,Fr,Es)`, `(NDSi Enhanced)`, and `[...]` tags in-app and in build folder names.
 - **Dual-Screen & Single-Screen Handheld First** — Automatic Android `Presentation` secondary display support for dual-screen handhelds (AYN Thor, Ayaneo Pocket DS, Surface Duo, LG Dual Screen) plus single-screen multi-layout presets (**Stacked**, **Side-by-Side**, **Hybrid Large Top**, **Hybrid Large Touch**, **Single Focus**, **Book Mode**).
-- **melonDS-Style Controls & QoL** — Instant **Swap Screens** button & gamepad hotkey, **Cycle Layout**, **Fast Forward**, **Mic Blow**, **DS Lid Close/Open**, **Quick Save/Load**, and auto-hiding touch controls.
+- **melonDS-Style Controls & QoL** — Instant **Swap Screens** button & remappable gamepad hotkey, **Cycle Layout**, **Fast Forward**, **Mic Blow**, **DS Lid Close/Open**, **Quick Save/Load**, and auto-hiding touch controls that disappear when a controller is recognized.
 - **Per-Game & Pre-Compiled Shader Profiles** — Ships with **46 tuned game profiles** and 4 lightweight GLSL ES 3.00 shaders (`native_sharp`, `hd_3d_clean`, `lcd_grid`, `crt_handheld`) tuned for OLED/LCD handhelds and smart battery pacing.
-- **DS Cartridge Library** — Every supported game renders as a clean Nintendo DS cartridge: chamfered DS silhouette, printed label sticker with the ROM's crisp 32×32 icon and clean title, plus native-build and DSi marks right on the cartridge rim.
-- **Continuous Focus Swirl** — One app-wide animation clock drives the duo-tone swirl and breathing outline across cartridges, buttons, and menus, so the highlight stays in phase and never resets or jumps when you move focus or navigate between screens.
+- **Authentic DS Cartridge Covers** — Every supported game renders as a 1:1 Nintendo DS Game Card: exact 33×35 mm proportions, chamfered silhouette, near full-bleed printed label with the NINTENDO DS wordmark, crisp 32×32 ROM icon, printed game code, and a molded rim strip carrying DSi and native-build marks.
+- **Continuous Focus Swirl** — One app-wide animation clock drives the duo-tone swirl and breathing outline across cartridges, buttons, toggles, and menus. A persistent base outline keeps it visible in light and dark themes, and the highlight stays in phase — never resetting when you move focus or switch screens.
+- **Custom On-Screen Keyboard** — Search and DS system name editing use a clean floating Compose keyboard with a live search box and matching-game preview above the keys. No system keyboard, fully usable in immersive fullscreen.
+- **Build a Library** — Multi-select supported games and compile native builds in one queue, with a global Keep/Delete choice for original `.nds` files plus per-game overrides, live per-game progress, and a completion summary.
+- **Controller Recognition & Button Mapping** — Flip Native recognizes connected controllers and handhelds and hides the on-screen pad automatically. A dedicated Button Mapping page remaps every in-game hotkey to any controller button, with instant swap on conflicts and one-tap reset to defaults.
+- **Auto Update Prompt** — When a newer release is detected, Flip Native presents the download & install prompt automatically at launch instead of hiding it behind an UPDATE badge or Settings button.
 - **Built-in Diagnostics & Log Sharing** — One-tap **Copy** or **Share Logs** (Android Share Sheet `.txt` report) combining app and native C++ core logs whenever something goes wrong.
 
 ---
@@ -85,7 +89,7 @@ Powered by an ARM64 JIT native C++ core, pre-warmed OpenGL ES 3.0 shader profile
 
 <!-- FLIPNATIVE begin: Supported games table generated from profiles/games.tsv -->
 
-Flip Native **0.1.12-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
+Flip Native **0.1.13-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
 
 | Game | Game Code | System | Shader Profile | Default Layout | Battery Profile | Status |
 |---|---|---|---|---|---|---|

@@ -42,6 +42,7 @@ data class FlipPalette(
     val cartridgeLabelBorder: Color,
     val cartridgeText: Color,
     val cartridgeTextDim: Color,
+    val cartridgeRimText: Color,
     val cartridgeBadge: Color,
     val cartridgeUnsupportedShellTop: Color,
     val cartridgeUnsupportedShellBottom: Color,
@@ -64,17 +65,18 @@ val DarkFlipPalette = FlipPalette(
     textDim = Color(0xFF52525B),
     danger = Color(0xFFEF4444),
     isDark = true,
-    cartridgeShellTop = Color(0xFF2F3038),
-    cartridgeShellBottom = Color(0xFF17181D),
-    cartridgeShellEdge = Color(0xFF454754),
-    cartridgeLabel = Color(0xFF111116),
-    cartridgeLabelBorder = Color(0xFF30313A),
-    cartridgeText = Color(0xFFF7F7F9),
-    cartridgeTextDim = Color(0xFF8B8C97),
+    cartridgeShellTop = Color(0xFF32333B),
+    cartridgeShellBottom = Color(0xFF15161A),
+    cartridgeShellEdge = Color(0xFF4A4C58),
+    cartridgeLabel = Color(0xFFF4F4F6),
+    cartridgeLabelBorder = Color(0xFFD6D6DE),
+    cartridgeText = Color(0xFF111115),
+    cartridgeTextDim = Color(0xFF6E6E79),
+    cartridgeRimText = Color(0xFF9C9DA8),
     cartridgeBadge = Color(0xFFFFFFFF),
-    cartridgeUnsupportedShellTop = Color(0xFF16171B),
+    cartridgeUnsupportedShellTop = Color(0xFF17181C),
     cartridgeUnsupportedShellBottom = Color(0xFF0B0B0E),
-    cartridgeUnsupportedLabel = Color(0xFF08080A)
+    cartridgeUnsupportedLabel = Color(0xFF22232A)
 )
 
 val LightFlipPalette = FlipPalette(
@@ -93,17 +95,18 @@ val LightFlipPalette = FlipPalette(
     textDim = Color(0xFF8E8E98),
     danger = Color(0xFFDC2626),
     isDark = false,
-    cartridgeShellTop = Color(0xFF2F3038),
-    cartridgeShellBottom = Color(0xFF17181D),
-    cartridgeShellEdge = Color(0xFF454754),
-    cartridgeLabel = Color(0xFFFFFFFF),
-    cartridgeLabelBorder = Color(0xFFD9D9E0),
-    cartridgeText = Color(0xFF09090B),
-    cartridgeTextDim = Color(0xFF52525B),
+    cartridgeShellTop = Color(0xFF32333B),
+    cartridgeShellBottom = Color(0xFF15161A),
+    cartridgeShellEdge = Color(0xFF4A4C58),
+    cartridgeLabel = Color(0xFFF4F4F6),
+    cartridgeLabelBorder = Color(0xFFD6D6DE),
+    cartridgeText = Color(0xFF111115),
+    cartridgeTextDim = Color(0xFF6E6E79),
+    cartridgeRimText = Color(0xFF9C9DA8),
     cartridgeBadge = Color(0xFFFFFFFF),
-    cartridgeUnsupportedShellTop = Color(0xFF1B1C21),
-    cartridgeUnsupportedShellBottom = Color(0xFF0D0E11),
-    cartridgeUnsupportedLabel = Color(0xFF111114)
+    cartridgeUnsupportedShellTop = Color(0xFF17181C),
+    cartridgeUnsupportedShellBottom = Color(0xFF0B0B0E),
+    cartridgeUnsupportedLabel = Color(0xFF22232A)
 )
 
 val LocalFlipPalette = staticCompositionLocalOf { DarkFlipPalette }

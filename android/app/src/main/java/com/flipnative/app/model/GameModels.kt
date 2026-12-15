@@ -105,6 +105,8 @@ data class AppSettings(
     val dualScreenAutoDetect: Boolean = true,
     val showPerformanceHud: Boolean = false,
     val defaultBatteryMode: BatteryPerfMode = BatteryPerfMode.BATTERY_SMART,
+    val dsiFolderUri: String? = null,
+    val dsiFolderDisplayName: String? = null,
     val dsiBios9Path: String? = null,
     val dsiBios7Path: String? = null,
     val dsiFirmwarePath: String? = null,

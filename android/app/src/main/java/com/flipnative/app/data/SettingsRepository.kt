@@ -31,6 +31,8 @@ class SettingsRepository(context: Context) {
         defaultBatteryMode = BatteryPerfMode.fromId(
             prefs.getString("default_battery_mode", BatteryPerfMode.BATTERY_SMART.id) ?: BatteryPerfMode.BATTERY_SMART.id
         ),
+        dsiFolderUri = prefs.getString("dsi_folder_uri", null),
+        dsiFolderDisplayName = prefs.getString("dsi_folder_name", null),
         dsiBios9Path = prefs.getString("dsi_bios9_path", null),
         dsiBios7Path = prefs.getString("dsi_bios7_path", null),
         dsiFirmwarePath = prefs.getString("dsi_firmware_path", null),
@@ -61,6 +63,8 @@ class SettingsRepository(context: Context) {
             .putBoolean("dual_screen_auto", s.dualScreenAutoDetect)
             .putBoolean("show_perf_hud", s.showPerformanceHud)
             .putString("default_battery_mode", s.defaultBatteryMode.id)
+            .putString("dsi_folder_uri", s.dsiFolderUri)
+            .putString("dsi_folder_name", s.dsiFolderDisplayName)
             .putString("dsi_bios9_path", s.dsiBios9Path)
             .putString("dsi_bios7_path", s.dsiBios7Path)
             .putString("dsi_firmware_path", s.dsiFirmwarePath)

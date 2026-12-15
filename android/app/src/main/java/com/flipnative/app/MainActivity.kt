@@ -3,8 +3,12 @@ package com.flipnative.app
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
+import android.hardware.input.InputManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Display
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
@@ -80,7 +84,14 @@ class MainActivity : ComponentActivity() {
 
     private var availableUpdateState = mutableStateOf<ReleaseInfo?>(null)
     private var showUpdaterSheetState = mutableStateOf(false)
+    private var promptedUpdateTag: String? = null
     private var errorPromptState = mutableStateOf<ErrorPrompt?>(null)
+
+    private var showBuildLibraryState = mutableStateOf(false)
+    private var showButtonMappingState = mutableStateOf(false)
+    private var mappingActionState = mutableStateOf<HotkeyAction?>(null)
+    private var gamepadConnectedState = mutableStateOf(false)
+    private var gamepadActiveState = mutableStateOf(false)
 
     private var screensSwappedState = mutableStateOf(false)
     private var layoutModeState = mutableStateOf(ScreenLayoutMode.STACKED)
@@ -91,7 +102,7 @@ class MainActivity : ComponentActivity() {
 
     private var presentation: DualScreenPresentation? = null
 
-    private enum class FolderPickTarget { ROMS, BUILDS, SAVES, UNIFIED }
+    private enum class FolderPickTarget { ROMS, BUILDS, SAVES, UNIFIED, DSI }
     private var pendingFolderTarget = FolderPickTarget.ROMS
 
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -124,6 +135,32 @@ class MainActivity : ComponentActivity() {
                     savesFolderUri = uri.toString(),
                     savesFolderDisplayName = displayName
                 )
+                FolderPickTarget.DSI -> {
+                    var bios9 = cur.dsiBios9Path
+                    var bios7 = cur.dsiBios7Path
+                    var firmware = cur.dsiFirmwarePath
+                    var nand = cur.dsiNandPath
+                    runCatching {
+                        DocumentFile.fromTreeUri(this@MainActivity, uri)?.listFiles()?.forEach { f ->
+                            val n = f.name?.lowercase() ?: return@forEach
+                            if (!f.isFile) return@forEach
+                            when {
+                                n.contains("bios9") -> bios9 = f.uri.toString()
+                                n.contains("bios7") -> bios7 = f.uri.toString()
+                                n.contains("firmware") -> firmware = f.uri.toString()
+                                n.contains("nand") -> nand = f.uri.toString()
+                            }
+                        }
+                    }
+                    cur.copy(
+                        dsiFolderUri = uri.toString(),
+                        dsiFolderDisplayName = displayName,
+                        dsiBios9Path = bios9,
+                        dsiBios7Path = bios7,
+                        dsiFirmwarePath = firmware,
+                        dsiNandPath = nand
+                    )
+                }
             }
             appSettingsState.value = updated
             settingsRepo.save(updated)
@@ -143,6 +180,18 @@ class MainActivity : ComponentActivity() {
         override fun onDisplayChanged(displayId: Int) = refreshSecondaryDisplay()
     }
 
+    private val inputManager by lazy { getSystemService(Context.INPUT_SERVICE) as InputManager }
+
+    private val inputDeviceListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) = refreshGamepadState()
+        override fun onInputDeviceRemoved(deviceId: Int) = refreshGamepadState()
+        override fun onInputDeviceChanged(deviceId: Int) = refreshGamepadState()
+    }
+
+    private fun refreshGamepadState() {
+        gamepadConnectedState.value = hasGamepadDevice(inputManager)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableImmersiveFullscreen()
@@ -157,18 +206,33 @@ class MainActivity : ComponentActivity() {
 
         val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         dm.registerDisplayListener(displayListener, null)
+        inputManager.registerInputDeviceListener(inputDeviceListener, Handler(Looper.getMainLooper()))
         refreshSecondaryDisplay()
+        refreshGamepadState()
         rescanLibrary()
 
         lifecycleScope.launch {
             UpdateManager.checkForUpdate().onSuccess { rel ->
                 availableUpdateState.value = rel
+                // Auto-prompt the user once per detected release instead of showing an UPDATE badge
+                if (rel.isNewer && promptedUpdateTag != rel.tagName) {
+                    promptedUpdateTag = rel.tagName
+                    if (activeGameState.value == null && launchingGameState.value == null) {
+                        showUpdaterSheetState.value = true
+                    }
+                }
             }
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    mappingActionState.value != null -> mappingActionState.value = null
+                    showBuildLibraryState.value -> showBuildLibraryState.value = false
+                    showButtonMappingState.value -> {
+                        mappingActionState.value = null
+                        showButtonMappingState.value = false
+                    }
                     activeGameState.value != null -> {
                         val next = !quickMenuOpenState.value
                         quickMenuOpenState.value = next
@@ -240,6 +304,7 @@ class MainActivity : ComponentActivity() {
                         game = activeGame!!,
                         session = sessionController,
                         gamepadMapper = gamepadMapper,
+                        gamepadConnected = gamepadConnectedState.value || gamepadActiveState.value,
                         settings = settings,
                         shaderProfiles = profileRepo.getShaderProfiles(),
                         resolveShaderSource = { prof -> profileRepo.loadActiveShaderSource(prof) },
@@ -285,6 +350,30 @@ class MainActivity : ComponentActivity() {
                         },
                         onBack = { profileTargetState.value = null }
                     )
+                } else if (showBuildLibraryState.value) {
+                    BuildLibraryScreen(
+                        games = gamesState.value,
+                        buildManager = buildManager,
+                        onBack = { showBuildLibraryState.value = false },
+                        onBuildChanged = { rescanLibrary() },
+                        onReportError = { title, msg -> errorPromptState.value = ErrorPrompt(title, msg) }
+                    )
+                } else if (showButtonMappingState.value) {
+                    ControllerMappingScreen(
+                        settings = settings,
+                        captureAction = mappingActionState.value,
+                        gamepadConnected = gamepadConnectedState.value,
+                        onUpdateSettings = { updated ->
+                            appSettingsState.value = updated
+                            settingsRepo.save(updated)
+                        },
+                        onBeginCapture = { mappingActionState.value = it },
+                        onCancelCapture = { mappingActionState.value = null },
+                        onBack = {
+                            mappingActionState.value = null
+                            showButtonMappingState.value = false
+                        }
+                    )
                 } else {
                     val activeSection by activeSectionState
                     Scaffold(
@@ -315,22 +404,8 @@ class MainActivity : ComponentActivity() {
                                     ) { activeSectionState.value = TopSection.SETTINGS }
                                 }
 
-                                // Right: Update Pill (if newer) + Refresh (Library only) + Built-in Time & Battery %
+                                // Right: Built-in Time & Battery %
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (availableUpdateState.value?.isNewer == true) {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(c.primary)
-                                                .clickable { showUpdaterSheetState.value = true }
-                                                .padding(horizontal = 8.dp, vertical = 5.dp)
-                                        ) {
-                                            Text("UPDATE", color = c.onPrimary, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 0.7.sp)
-                                        }
-                                    }
-                                    if (activeSection == TopSection.LIBRARY) {
-                                        SmallTopIcon(Icons.Default.Refresh, "Rescan") { rescanLibrary() }
-                                    }
                                     SystemStatusReadout()
                                 }
                             }
@@ -349,6 +424,7 @@ class MainActivity : ComponentActivity() {
                                         settings = settings,
                                         buildManager = buildManager,
                                         onPickRomFolder = { launchFolderPicker(FolderPickTarget.ROMS) },
+                                        onRescan = { rescanLibrary() },
                                         onBuildChanged = { rescanLibrary() },
                                         onPlayGame = { launchGame(it) },
                                         onOpenProfile = { profileTargetState.value = it },
@@ -359,8 +435,6 @@ class MainActivity : ComponentActivity() {
                                     TopSection.SETTINGS -> SettingsScreen(
                                         settings = settings,
                                         dualScreenDetected = dualDisplay != null,
-                                        availableUpdate = availableUpdateState.value,
-                                        onOpenUpdater = { showUpdaterSheetState.value = true },
                                         onUpdateSettings = { updated ->
                                             appSettingsState.value = updated
                                             settingsRepo.save(updated)
@@ -369,23 +443,28 @@ class MainActivity : ComponentActivity() {
                                         onPickBuildsFolder = { launchFolderPicker(FolderPickTarget.BUILDS) },
                                         onPickSavesFolder = { launchFolderPicker(FolderPickTarget.SAVES) },
                                         onPickUnifiedFolder = { launchFolderPicker(FolderPickTarget.UNIFIED) },
+                                        onPickDsiFolder = { launchFolderPicker(FolderPickTarget.DSI) },
                                         onOpenSetupWizard = {
                                             val reset = appSettingsState.value.copy(setupVersion = 0)
                                             appSettingsState.value = reset
                                             settingsRepo.save(reset)
-                                        }
+                                        },
+                                        onOpenBuildLibrary = { showBuildLibraryState.value = true },
+                                        onOpenButtonMapping = { showButtonMappingState.value = true }
                                     )
                                 }
                             }
                         }
                     }
 
-                    if (showUpdaterSheetState.value) {
-                        UpdateSheet(
-                            initialRelease = availableUpdateState.value,
-                            onDismiss = { showUpdaterSheetState.value = false }
-                        )
-                    }
+                }
+
+                // Auto-prompting updater (appears whenever a newer release is detected)
+                if (showUpdaterSheetState.value) {
+                    UpdateSheet(
+                        initialRelease = availableUpdateState.value,
+                        onDismiss = { showUpdaterSheetState.value = false }
+                    )
                 }
 
                 // Clean Floating Double-B Exit Toast Pill
@@ -471,6 +550,8 @@ class MainActivity : ComponentActivity() {
                 return@launch
             }
             delay(160)
+            gamepadActiveState.value = false
+            refreshGamepadState()
             screensSwappedState.value = freshProfile.screensSwapped
             layoutModeState.value = freshProfile.defaultLayout
             quickMenuOpenState.value = false
@@ -486,6 +567,7 @@ class MainActivity : ComponentActivity() {
         sessionController.stop()
         activeGameState.value = null
         quickMenuOpenState.value = false
+        gamepadActiveState.value = false
         rescanLibrary()
     }
 
@@ -524,8 +606,38 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Button-mapping capture: consume the next controller key press and bind it
+        val captureAction = mappingActionState.value
+        if (captureAction != null) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                    mappingActionState.value = null
+                } else {
+                    val cur = appSettingsState.value
+                    val oldKey = cur.hotkeyFor(captureAction)
+                    var updated = cur
+                    HotkeyAction.entries.forEach { other ->
+                        if (other != captureAction && cur.hotkeyFor(other) == event.keyCode) {
+                            updated = updated.withHotkey(other, oldKey)
+                        }
+                    }
+                    updated = updated.withHotkey(captureAction, event.keyCode)
+                    appSettingsState.value = updated
+                    settingsRepo.save(updated)
+                    mappingActionState.value = null
+                }
+            }
+            return true
+        }
+
         // In-game gamepad + Back hotkey handling
         if (activeGameState.value != null) {
+            val sourceMask = event.device?.sources ?: 0
+            if ((sourceMask and InputDevice.SOURCE_GAMEPAD) != 0 ||
+                (sourceMask and InputDevice.SOURCE_JOYSTICK) != 0
+            ) {
+                gamepadActiveState.value = true
+            }
             if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
                 val next = !quickMenuOpenState.value
                 quickMenuOpenState.value = next
@@ -553,13 +665,16 @@ class MainActivity : ComponentActivity() {
                 if (handled) return true
             }
         } else if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            // Full Controller Navigation in UI: L1/R1 switch Library <-> Settings, B goes Back
+            // Full Controller Navigation in UI: L1/R1 switch Library <-> Settings (main tabs only), B goes Back
+            val onMainTabs = !showBuildLibraryState.value &&
+                !showButtonMappingState.value &&
+                profileTargetState.value == null
             when (event.keyCode) {
-                KeyEvent.KEYCODE_BUTTON_L1 -> {
+                KeyEvent.KEYCODE_BUTTON_L1 -> if (onMainTabs) {
                     activeSectionState.value = TopSection.LIBRARY
                     return true
                 }
-                KeyEvent.KEYCODE_BUTTON_R1 -> {
+                KeyEvent.KEYCODE_BUTTON_R1 -> if (onMainTabs) {
                     activeSectionState.value = TopSection.SETTINGS
                     return true
                 }
@@ -601,6 +716,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         dm.unregisterDisplayListener(displayListener)
+        runCatching { inputManager.unregisterInputDeviceListener(inputDeviceListener) }
         stopActiveGame()
         super.onDestroy()
     }
@@ -633,25 +749,6 @@ private fun TopNavPill(
 }
 
 @Composable
-private fun SmallTopIcon(icon: ImageVector, desc: String, onClick: () -> Unit) {
-    val c = FlipColors.current
-    var focused by remember { mutableStateOf(false) }
-    Box(
-        modifier = Modifier
-            .size(30.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(c.surface)
-            .flipFocusOutline(focused = focused, cornerRadius = 9.dp)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = desc, tint = c.text, modifier = Modifier.size(15.dp))
-    }
-}
-
-@Composable
 private fun GameLaunchOverlay(game: GameEntry, stage: String) {
     val c = FlipColors.current
     Box(
@@ -676,5 +773,15 @@ private fun GameLaunchOverlay(game: GameEntry, stage: String) {
             )
             Text(stage, color = c.textDim, fontSize = 11.sp)
         }
+    }
+}
+
+private fun hasGamepadDevice(inputManager: InputManager): Boolean {
+    return inputManager.inputDeviceIds.any { id ->
+        val device = inputManager.getInputDevice(id) ?: return@any false
+        !device.isVirtual && (
+            (device.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                (device.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+        )
     }
 }

@@ -24,9 +24,13 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Razor-thin (1.5dp), zero-bloom, calm fluid duo-tone monochrome swirl focus outline
- * for rounded rectangles. Reads the app-wide shared swirl clock from the theme root so the
- * highlight and breathing stroke NEVER reset or jump when focus moves between elements.
+ * Razor-thin (1.5dp) calm duo-tone swirl focus outline for rounded rectangles.
+ *
+ * Visibility guarantee: a persistent 1dp base outline (palette.borderStrong) is always drawn
+ * while focused, and the animated comet sweep glides on top with transparent gaps. Even when
+ * part of the sweep crosses a same-colored background (selected pills, black/white themes),
+ * the outline never vanishes. Reads the app-wide shared swirl clock from the theme root so
+ * focus moves and screen navigation never reset the animation phase.
  */
 fun Modifier.flipFocusOutline(
     focused: Boolean,
@@ -49,15 +53,21 @@ fun Modifier.flipFocusOutline(
             )
         }
     } else {
-        val argbColors = rememberDuoToneSwirlColors(c.isDark)
+        val cometColors = rememberCometColors(c.isDark)
         val matrix = remember { Matrix() }
 
         this.drawWithContent {
             drawContent()
             val cr = cornerRadius.toPx()
+            // Persistent base so the outline is always present regardless of background tone
+            drawRoundRect(
+                color = c.borderStrong,
+                cornerRadius = CornerRadius(cr, cr),
+                style = Stroke(width = 1.dp.toPx())
+            )
             val angle = globalAngleState.value
             val sw = breathingStrokePx(strokeWidth.toPx(), angle)
-            val brush = createDuoToneSweepBrush(angle, argbColors, matrix)
+            val brush = createCometBrush(angle, cometColors, matrix)
             drawRoundRect(
                 brush = brush,
                 cornerRadius = CornerRadius(cr, cr),
@@ -68,8 +78,8 @@ fun Modifier.flipFocusOutline(
 }
 
 /**
- * The same continuous, zero-reset duo-tone swirl outline, tailored to hug the exact
- * Nintendo DS cartridge silhouette (including the signature chamfered bottom-right corner).
+ * The same continuous, zero-reset swirl outline hugging the exact Nintendo DS cartridge
+ * silhouette (including the signature chamfered bottom-right corner).
  */
 fun Modifier.dsCartridgeFocusOutline(
     focused: Boolean,
@@ -93,15 +103,20 @@ fun Modifier.dsCartridgeFocusOutline(
             )
         }
     } else {
-        val argbColors = rememberDuoToneSwirlColors(c.isDark)
+        val cometColors = rememberCometColors(c.isDark)
         val matrix = remember { Matrix() }
 
         this.drawWithContent {
             drawContent()
             val path = buildDsCartridgePath(size, cornerRadius.toPx(), notchSize.toPx())
+            drawPath(
+                path = path,
+                color = c.borderStrong,
+                style = Stroke(width = 1.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round)
+            )
             val angle = globalAngleState.value
             val sw = breathingStrokePx(strokeWidth.toPx(), angle)
-            val brush = createDuoToneSweepBrush(angle, argbColors, matrix)
+            val brush = createCometBrush(angle, cometColors, matrix)
             drawPath(
                 path = path,
                 brush = brush,
@@ -111,43 +126,46 @@ fun Modifier.dsCartridgeFocusOutline(
     }
 }
 
-/**
- * Shared breathing modulation of the stroke width (roughly ±8%) driven by the same global
- * angle, so the pulse stays in phase across every focused element on screen.
- */
+/** Shared breathing modulation of the comet stroke width (~±8%) driven by the global clock. */
 private fun breathingStrokePx(basePx: Float, angle: Float): Float {
     val breath = (sin(angle * PI / 180.0).toFloat() + 1f) * 0.5f
     return basePx * (0.92f + 0.16f * breath)
 }
 
+/**
+ * Comet sweep gradient: one bright arc that fades to transparent on the opposite side,
+ * so the persistent base outline shows through and the focus ring never disappears.
+ */
 @Composable
-private fun rememberDuoToneSwirlColors(isDark: Boolean): IntArray {
+private fun rememberCometColors(isDark: Boolean): IntArray {
     return remember(isDark) {
         if (isDark) {
             intArrayOf(
                 Color(0xFFFFFFFF).toArgb(),
-                Color(0xFFB4B4BC).toArgb(),
-                Color(0xFF4A4A54).toArgb(),
-                Color(0xFF18181D).toArgb(),
-                Color(0xFF4A4A54).toArgb(),
-                Color(0xFFB4B4BC).toArgb(),
+                Color(0xFFFFFFFF).toArgb(),
+                Color(0xBFFFFFFF).toArgb(),
+                Color(0x00FFFFFF).toArgb(),
+                Color(0x00FFFFFF).toArgb(),
+                Color(0x00FFFFFF).toArgb(),
+                Color(0xBFFFFFFF).toArgb(),
                 Color(0xFFFFFFFF).toArgb()
             )
         } else {
             intArrayOf(
                 Color(0xFF09090B).toArgb(),
-                Color(0xFF52525B).toArgb(),
-                Color(0xFFA1A1AA).toArgb(),
-                Color(0xFFEAEAEF).toArgb(),
-                Color(0xFFA1A1AA).toArgb(),
-                Color(0xFF52525B).toArgb(),
+                Color(0xFF09090B).toArgb(),
+                Color(0xBF09090B).toArgb(),
+                Color(0x0009090B).toArgb(),
+                Color(0x0009090B).toArgb(),
+                Color(0x0009090B).toArgb(),
+                Color(0xBF09090B).toArgb(),
                 Color(0xFF09090B).toArgb()
             )
         }
     }
 }
 
-private fun createDuoToneSweepBrush(angle: Float, colors: IntArray, matrix: Matrix): ShaderBrush {
+private fun createCometBrush(angle: Float, colors: IntArray, matrix: Matrix): ShaderBrush {
     return object : ShaderBrush() {
         override fun createShader(size: Size): Shader {
             val cx = size.width / 2f

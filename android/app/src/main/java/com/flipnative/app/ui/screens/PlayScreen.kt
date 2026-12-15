@@ -50,6 +50,7 @@ fun PlayScreen(
     game: GameEntry,
     session: FlipSessionController,
     gamepadMapper: GamepadMapper,
+    gamepadConnected: Boolean,
     settings: AppSettings,
     shaderProfiles: List<ShaderProfile>,
     resolveShaderSource: (GameProfile) -> String,
@@ -161,13 +162,15 @@ fun PlayScreen(
             }
         }
 
-        // Minimal Touch Controls (hidden when Hide All UI, global Hide Touch, opacity=0, or per-game Touch OFF)
+        // Minimal Touch Controls — hidden completely whenever a controller/handheld is recognized
+        // and "Auto-Hide Touch on Gamepad Detection" is enabled.
         TouchControlsOverlay(
             showControls = !currentProfile.hideAllUi &&
                 settings.showTouchControls &&
                 currentProfile.showTouchControls &&
                 settings.touchOpacity > 0.01f &&
-                !menuOpen,
+                !menuOpen &&
+                !(settings.autoHideTouchOnGamepad && gamepadConnected),
             opacity = settings.touchOpacity,
             onButtonChange = { btn, down -> gamepadMapper.setTouchButton(btn, down) }
         )
