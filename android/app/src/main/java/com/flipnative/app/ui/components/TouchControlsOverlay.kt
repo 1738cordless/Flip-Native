@@ -14,6 +14,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -30,10 +32,18 @@ import com.flipnative.app.ui.theme.FlipSecondary
 fun TouchControlsOverlay(
     showControls: Boolean,
     opacity: Float,
+    hapticsEnabled: Boolean = true,
     onButtonChange: (DsButton, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (!showControls) return
+    val haptic = LocalHapticFeedback.current
+    val wrappedChange: (DsButton, Boolean) -> Unit = { btn, down ->
+        if (down && hapticsEnabled) {
+            runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+        }
+        onButtonChange(btn, down)
+    }
 
     Box(modifier = modifier.fillMaxSize().alpha(opacity)) {
         // L & R Minimal Shoulder Triggers
@@ -44,8 +54,8 @@ fun TouchControlsOverlay(
                 .padding(horizontal = 18.dp, vertical = 18.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            MinimalShoulder("L", DsButton.L, onButtonChange)
-            MinimalShoulder("R", DsButton.R, onButtonChange)
+            MinimalShoulder("L", DsButton.L, wrappedChange)
+            MinimalShoulder("R", DsButton.R, wrappedChange)
         }
 
         // Bottom Left Minimal D-Pad
@@ -55,10 +65,10 @@ fun TouchControlsOverlay(
                 .padding(start = 22.dp, bottom = 34.dp)
                 .size(138.dp)
         ) {
-            MinimalKey("▲", DsButton.UP, onButtonChange, 44.dp, Modifier.align(Alignment.TopCenter))
-            MinimalKey("▼", DsButton.DOWN, onButtonChange, 44.dp, Modifier.align(Alignment.BottomCenter))
-            MinimalKey("◀", DsButton.LEFT, onButtonChange, 44.dp, Modifier.align(Alignment.CenterStart))
-            MinimalKey("▶", DsButton.RIGHT, onButtonChange, 44.dp, Modifier.align(Alignment.CenterEnd))
+            MinimalKey("▲", DsButton.UP, wrappedChange, 44.dp, Modifier.align(Alignment.TopCenter))
+            MinimalKey("▼", DsButton.DOWN, wrappedChange, 44.dp, Modifier.align(Alignment.BottomCenter))
+            MinimalKey("◀", DsButton.LEFT, wrappedChange, 44.dp, Modifier.align(Alignment.CenterStart))
+            MinimalKey("▶", DsButton.RIGHT, wrappedChange, 44.dp, Modifier.align(Alignment.CenterEnd))
         }
 
         // Bottom Right Minimal ABXY Diamond
@@ -68,10 +78,10 @@ fun TouchControlsOverlay(
                 .padding(end = 22.dp, bottom = 34.dp)
                 .size(138.dp)
         ) {
-            MinimalKey("X", DsButton.X, onButtonChange, 46.dp, Modifier.align(Alignment.TopCenter), FlipPrimary)
-            MinimalKey("B", DsButton.B, onButtonChange, 46.dp, Modifier.align(Alignment.BottomCenter), FlipSecondary)
-            MinimalKey("Y", DsButton.Y, onButtonChange, 46.dp, Modifier.align(Alignment.CenterStart), FlipSecondary)
-            MinimalKey("A", DsButton.A, onButtonChange, 46.dp, Modifier.align(Alignment.CenterEnd), FlipPrimary)
+            MinimalKey("X", DsButton.X, wrappedChange, 46.dp, Modifier.align(Alignment.TopCenter), FlipPrimary)
+            MinimalKey("B", DsButton.B, wrappedChange, 46.dp, Modifier.align(Alignment.BottomCenter), FlipSecondary)
+            MinimalKey("Y", DsButton.Y, wrappedChange, 46.dp, Modifier.align(Alignment.CenterStart), FlipSecondary)
+            MinimalKey("A", DsButton.A, wrappedChange, 46.dp, Modifier.align(Alignment.CenterEnd), FlipPrimary)
         }
 
         // Bottom Center Minimal SELECT & START
@@ -81,8 +91,8 @@ fun TouchControlsOverlay(
                 .padding(bottom = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            MinimalPill("SELECT", DsButton.SELECT, onButtonChange)
-            MinimalPill("START", DsButton.START, onButtonChange)
+            MinimalPill("SELECT", DsButton.SELECT, wrappedChange)
+            MinimalPill("START", DsButton.START, wrappedChange)
         }
     }
 }

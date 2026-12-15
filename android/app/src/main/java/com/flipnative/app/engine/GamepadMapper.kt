@@ -34,6 +34,72 @@ class GamepadMapper {
     // Active-high pressed bitset internally; converted to active-low 12-bit mask for melonDS
     private var touchPressedBits = 0
     private var gamepadPressedBits = 0
+    private var profileOverrides: Map<Int, DsButton> = emptyMap()
+
+    /** Per-game controller remap loaded from GameProfile.buttonOverrides JSON. */
+    fun setProfileOverrides(json: String) {
+        if (json.isBlank()) { profileOverrides = emptyMap(); return }
+        profileOverrides = runCatching {
+            val obj = org.json.JSONObject(json)
+            val map = mutableMapOf<Int, DsButton>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val buttonName = keys.next()
+                val dsButton = runCatching { DsButton.valueOf(buttonName) }.getOrNull() ?: continue
+                map[obj.optInt(buttonName, -1)] = dsButton
+            }
+            map
+        }.getOrDefault(emptyMap())
+    }
+
+    companion object {
+        fun defaultKeyForButton(button: DsButton): Int = when (button) {
+            DsButton.A -> KeyEvent.KEYCODE_BUTTON_B
+            DsButton.B -> KeyEvent.KEYCODE_BUTTON_A
+            DsButton.X -> KeyEvent.KEYCODE_BUTTON_Y
+            DsButton.Y -> KeyEvent.KEYCODE_BUTTON_X
+            DsButton.L -> KeyEvent.KEYCODE_BUTTON_L1
+            DsButton.R -> KeyEvent.KEYCODE_BUTTON_R1
+            DsButton.START -> KeyEvent.KEYCODE_BUTTON_START
+            DsButton.SELECT -> KeyEvent.KEYCODE_BUTTON_SELECT
+            DsButton.UP -> KeyEvent.KEYCODE_DPAD_UP
+            DsButton.DOWN -> KeyEvent.KEYCODE_DPAD_DOWN
+            DsButton.LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
+            DsButton.RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
+        }
+
+        fun keyForButton(button: DsButton, overridesJson: String): Int {
+            if (overridesJson.isNotBlank()) {
+                runCatching {
+                    val obj = org.json.JSONObject(overridesJson)
+                    if (obj.has(button.name)) return obj.optInt(button.name)
+                }
+            }
+            return defaultKeyForButton(button)
+        }
+
+        fun buttonForOverrideKey(keyCode: Int, overridesJson: String): DsButton? {
+            if (overridesJson.isBlank()) return null
+            return runCatching {
+                val obj = org.json.JSONObject(overridesJson)
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val name = keys.next()
+                    if (obj.optInt(name, -1) == keyCode) return DsButton.valueOf(name)
+                }
+                null
+            }.getOrNull()
+        }
+
+        fun withOverride(overridesJson: String, button: DsButton, keyCode: Int): String {
+            val obj = runCatching { org.json.JSONObject(overridesJson.ifBlank { "{}" }) }.getOrElse { org.json.JSONObject() }
+            // Remove any previous button bound to this key
+            val keys = obj.keys().asSequence().toList()
+            for (name in keys) if (obj.optInt(name, -1) == keyCode) obj.remove(name)
+            obj.put(button.name, keyCode)
+            return obj.toString()
+        }
+    }
 
     fun setTouchButton(button: DsButton, pressed: Boolean) {
         touchPressedBits = if (pressed) {
@@ -81,6 +147,13 @@ class GamepadMapper {
                 onHotkey(HotkeyAction.MIC_BLOW, isDown)
                 return true
             }
+        }
+
+        // Per-game overrides take priority over the default mapping
+        profileOverrides[keyCode]?.let { mapped ->
+            setGamepadBit(mapped, isDown)
+            pushMask()
+            return true
         }
 
         // Standard Nintendo/Android handheld button mapping (melonDS style)

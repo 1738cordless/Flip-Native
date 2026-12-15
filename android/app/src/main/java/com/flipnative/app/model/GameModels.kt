@@ -72,7 +72,21 @@ data class GameProfile(
     val audioInterpolation: Int = 1, // 0=None, 1=Linear (cleanest/fastest), 2=Cosine, 3=Cubic
     val dsiEnhanced: Boolean = false,
     val preferDsiMode: Boolean = false,
-    val notes: String = ""
+    val notes: String = "",
+    // Display pipeline
+    val outputScale: Int = 1,             // 1x Native, 2x HD, 3x Ultra presentation quality
+    val integerScaling: Boolean = false,  // Crisp integer pixel multiples
+    val keepAspectRatio: Boolean = true,  // Preserve 4:3 DS aspect
+    // Audio & system
+    val micSource: String = "blow",       // "blow" | "device" | "off"
+    val fastForwardSpeedCap: Int = 0,     // 0 = unlimited, otherwise 2x/3x/4x/6x
+    val vibrationEnabled: Boolean = true,
+    val autoSaveOnExit: Boolean = false,
+    // Cheats
+    val cheatsEnabled: Boolean = false,
+    val cheatText: String = "",
+    // Per-game controller remaps: JSON {"BUTTON_A":20,...}
+    val buttonOverrides: String = ""
 )
 
 data class GameEntry(
@@ -103,6 +117,7 @@ data class AppSettings(
     val darkTheme: Boolean = true,
     val alwaysDirectLaunch: Boolean = false,
     val playerName: String = "Player",
+    val userAvatarPath: String? = null,
     val romFolderUri: String? = null,
     val romFolderDisplayName: String? = null,
     val sameFolderForBuildsAndSaves: Boolean = true,
@@ -117,6 +132,7 @@ data class AppSettings(
     val showPerformanceHud: Boolean = false,
     val defaultBatteryMode: BatteryPerfMode = BatteryPerfMode.BATTERY_SMART,
     val fastForwardMode: FastForwardMode = FastForwardMode.HOLD,
+    val vibrationEnabled: Boolean = true,
     val dsiFolderUri: String? = null,
     val dsiFolderDisplayName: String? = null,
     val dsiBios9Path: String? = null,

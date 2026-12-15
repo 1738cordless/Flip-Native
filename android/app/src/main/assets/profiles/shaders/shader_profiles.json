@@ -44,7 +44,7 @@
     {
       "id": "sharp_lcd",
       "name": "Sharp LCD",
-      "description": "RetroArch-style sharp-bilinear scaling with a subtle DS LCD line mask \u2014 crisp 2D and clean 3D.",
+      "description": "RetroArch-style sharp-bilinear scaling with a subtle DS LCD line mask — crisp 2D and clean 3D.",
       "fragmentShader": "sharp_lcd.frag",
       "batteryImpact": "Lowest",
       "recommendedFor": "All games, pixel-crisp handheld look"
@@ -72,6 +72,22 @@
       "fragmentShader": "crt_arcade.frag",
       "batteryImpact": "Low",
       "recommendedFor": "Action, fighters, shooters"
+    },
+    {
+      "id": "hd_scanlines",
+      "name": "HD Scanlines",
+      "description": "Crisp modern scanline mask with subtle RGB stripe refinement for a clean HD handheld look.",
+      "fragmentShader": "hd_scanlines.frag",
+      "batteryImpact": "Low",
+      "recommendedFor": "All games, crisp HD scanline look"
+    },
+    {
+      "id": "hd_scanlines_soft",
+      "name": "HD Scanlines Soft",
+      "description": "Gentle smoothed scanlines with a slight contrast polish — easy on the eyes for long sessions.",
+      "fragmentShader": "hd_scanlines_soft.frag",
+      "batteryImpact": "Lowest",
+      "recommendedFor": "Long RPG sessions, OLED screens"
     }
   ]
 }

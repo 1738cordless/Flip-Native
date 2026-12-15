@@ -7,6 +7,13 @@
 #include "FlipLogger.h"
 #include "NdsRomAnalyzer.h"
 
+#include <cstdint>
+
+namespace melonDS::Platform {
+void SetFlipMicSource(int mode);
+void PushFlipMicPcm(const int16_t* samples, int count);
+}
+
 namespace {
 std::unique_ptr<flip::FlipCoreEngine> gEngine;
 
@@ -36,7 +43,10 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeStartGame(
     jboolean jitFastMemory,
     jboolean threaded3D,
     jint audioInterp,
-    jboolean useDsiMode
+    jboolean useDsiMode,
+    jboolean cheatsEnabled,
+    jstring jCheatText,
+    jint micSource
 ) {
     if (!gEngine) {
         gEngine = std::make_unique<flip::FlipCoreEngine>();
@@ -54,6 +64,9 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeStartGame(
     cfg.threaded3D = threaded3D == JNI_TRUE;
     cfg.audioInterpolation = audioInterp;
     cfg.useDsiMode = useDsiMode == JNI_TRUE;
+    cfg.cheatsEnabled = cheatsEnabled == JNI_TRUE;
+    cfg.cheatText = JStringToStd(env, jCheatText);
+    cfg.micSource = micSource;
     return gEngine->LoadAndStart(cfg) ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -72,7 +85,10 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeStartGameFd(
     jboolean jitFastMemory,
     jboolean threaded3D,
     jint audioInterp,
-    jboolean useDsiMode
+    jboolean useDsiMode,
+    jboolean cheatsEnabled,
+    jstring jCheatText,
+    jint micSource
 ) {
     if (!gEngine) {
         gEngine = std::make_unique<flip::FlipCoreEngine>();
@@ -92,7 +108,33 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeStartGameFd(
     cfg.threaded3D = threaded3D == JNI_TRUE;
     cfg.audioInterpolation = audioInterp;
     cfg.useDsiMode = useDsiMode == JNI_TRUE;
+    cfg.cheatsEnabled = cheatsEnabled == JNI_TRUE;
+    cfg.cheatText = JStringToStd(env, jCheatText);
+    cfg.micSource = micSource;
     return gEngine->LoadAndStart(cfg) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeSetCheats(
+    JNIEnv* env, jobject, jstring jCheatText, jboolean enabled) {
+    if (gEngine) gEngine->ApplyCheats(JStringToStd(env, jCheatText), enabled == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeSetMicSource(JNIEnv*, jobject, jint mode) {
+    melonDS::Platform::SetFlipMicSource(static_cast<int>(mode));
+}
+
+JNIEXPORT void JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativePushMicPcm(JNIEnv* env, jobject, jshortArray jSamples, jint count) {
+    if (!jSamples || count <= 0) return;
+    jsize len = env->GetArrayLength(jSamples);
+    if (count > len) count = len;
+    jshort* ptr = env->GetShortArrayElements(jSamples, nullptr);
+    if (ptr) {
+        melonDS::Platform::PushFlipMicPcm(reinterpret_cast<const int16_t*>(ptr), static_cast<int>(count));
+        env->ReleaseShortArrayElements(jSamples, ptr, JNI_ABORT);
+    }
 }
 
 JNIEXPORT void JNICALL

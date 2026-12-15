@@ -1,5 +1,6 @@
 package com.flipnative.app.engine
 
+import android.graphics.Bitmap
 import com.flipnative.app.data.LogManager
 import com.flipnative.app.model.BatteryPerfMode
 import com.flipnative.app.model.GameEntry
@@ -28,6 +29,7 @@ class FlipSessionController {
     private val running = AtomicBoolean(false)
     private val paused = AtomicBoolean(false)
     private val fastForward = AtomicBoolean(false)
+    @Volatile private var ffSpeedCap = 0
     private val telemetryRef = AtomicReference(SessionTelemetry())
 
     private val frameLock = Any()
@@ -51,6 +53,7 @@ class FlipSessionController {
     }
 
     fun getTelemetry(): SessionTelemetry = telemetryRef.get()
+    fun isRunning(): Boolean = running.get()
     fun isPaused(): Boolean = paused.get()
     fun isFastForward(): Boolean = fastForward.get()
 
@@ -64,6 +67,14 @@ class FlipSessionController {
         val next = !fastForward.get()
         setFastForward(next)
         return next
+    }
+
+    fun setFastForwardCap(cap: Int) {
+        ffSpeedCap = cap.coerceAtLeast(0)
+    }
+
+    fun setCheats(text: String, enabled: Boolean) {
+        FlipNativeBridge.nativeSetCheats(text, enabled)
     }
 
     fun setFastForward(enabled: Boolean) {
@@ -97,7 +108,10 @@ class FlipSessionController {
                 jitFastMemory = p.jitFastMemory,
                 threaded3D = p.threaded3D,
                 audioInterp = p.audioInterpolation,
-                useDsiMode = p.preferDsiMode
+                useDsiMode = p.preferDsiMode,
+                cheatsEnabled = p.cheatsEnabled,
+                cheatText = p.cheatText,
+                micSource = when (p.micSource) { "off" -> 0; "device" -> 2; else -> 1 }
             )
         } else {
             FlipNativeBridge.nativeStartGame(
@@ -112,7 +126,10 @@ class FlipSessionController {
                 jitFastMemory = p.jitFastMemory,
                 threaded3D = p.threaded3D,
                 audioInterp = p.audioInterpolation,
-                useDsiMode = p.preferDsiMode
+                useDsiMode = p.preferDsiMode,
+                cheatsEnabled = p.cheatsEnabled,
+                cheatText = p.cheatText,
+                micSource = when (p.micSource) { "off" -> 0; "device" -> 2; else -> 1 }
             )
         }
         if (!ok) {
@@ -124,6 +141,8 @@ class FlipSessionController {
         running.set(true)
         paused.set(false)
         fastForward.set(false)
+        ffSpeedCap = p.fastForwardSpeedCap.coerceAtLeast(0)
+        FlipNativeBridge.nativeSetMicSource(when (p.micSource) { "off" -> 0; "device" -> 2; else -> 1 })
 
         // Exact Nintendo DS native refresh period (59.8261 Hz = 16,715,112 ns)
         val targetFrameNs = if (p.frameLimitFps == 60) 16_715_112L else (1_000_000_000L / p.frameLimitFps.coerceIn(30, 120))
@@ -206,7 +225,18 @@ class FlipSessionController {
                         nextDeadline = System.nanoTime()
                     }
                 } else {
-                    nextDeadline = System.nanoTime()
+                    val cap = ffSpeedCap
+                    if (cap > 1) {
+                        nextDeadline += (targetFrameNs / cap).coerceAtLeast(2_000_000L)
+                        val remainingNs = nextDeadline - System.nanoTime()
+                        if (remainingNs > 0) {
+                            if (remainingNs > 500_000L) LockSupport.parkNanos(remainingNs)
+                        } else if (remainingNs < -targetFrameNs * 3) {
+                            nextDeadline = System.nanoTime()
+                        }
+                    } else {
+                        nextDeadline = System.nanoTime()
+                    }
                 }
             }
         }, "FlipNativeCoreThread").apply {
@@ -216,6 +246,40 @@ class FlipSessionController {
 
         LogManager.i("Session", "Started native session for ${entry.cleanTitle} (player=$playerName, mode=${p.batteryMode.label})")
         return true
+    }
+
+    /** Snapshot of both screens stacked vertically (256x384) for screenshots. */
+    fun captureScreenshotBitmap(scale: Int = 2): Bitmap? {
+        val top = IntArray(256 * 192)
+        val bottom = IntArray(256 * 192)
+        synchronized(frameLock) {
+            topFront.position(0)
+            botFront.position(0)
+            for (i in top.indices) top[i] = topFront.getInt(i * 4)
+            for (i in bottom.indices) bottom[i] = botFront.getInt(i * 4)
+        }
+        val combined = Bitmap.createBitmap(256, 384, Bitmap.Config.ARGB_8888)
+        combined.setPixels(top, 0, 256, 0, 0, 256, 192)
+        combined.setPixels(bottom, 0, 256, 0, 192, 256, 192)
+        val s = scale.coerceIn(1, 4)
+        return if (s == 1) combined else Bitmap.createScaledBitmap(combined, 256 * s, 384 * s, false)
+    }
+
+    /** Compact 4:3 thumbnail used in the save-slot grid. Picks whichever screen has content. */
+    fun captureSaveThumbnailBitmap(): Bitmap? {
+        val top = IntArray(256 * 192)
+        val bottom = IntArray(256 * 192)
+        synchronized(frameLock) {
+            topFront.position(0)
+            botFront.position(0)
+            for (i in top.indices) top[i] = topFront.getInt(i * 4)
+            for (i in bottom.indices) bottom[i] = botFront.getInt(i * 4)
+        }
+        val useTop = top.any { (it and 0x00FFFFFF) != 0 }
+        val pixels = if (useTop) top else bottom
+        val bmp = Bitmap.createBitmap(256, 192, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(pixels, 0, 256, 0, 0, 256, 192)
+        return Bitmap.createScaledBitmap(bmp, 128, 96, true)
     }
 
     /**

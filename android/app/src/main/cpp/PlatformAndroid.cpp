@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <dlfcn.h>
 #include <mutex>
 #include <string>
@@ -43,6 +44,9 @@ struct DynamicLibrary {
 
 static std::string gLocalDataDir;
 static std::atomic<bool> gMicBlowActive{false};
+static std::atomic<int> gMicSourceMode{1}; // 0=off, 1=blow, 2=device mic
+static std::mutex gMicQueueMutex;
+static std::deque<s16> gMicQueue;
 static uint32_t gMicNoiseSeed = 0x1337C0DE;
 
 void SetFlipLocalDataDir(const std::string& dir) {
@@ -51,6 +55,23 @@ void SetFlipLocalDataDir(const std::string& dir) {
 
 void SetFlipMicBlow(bool active) {
     gMicBlowActive.store(active, std::memory_order_relaxed);
+}
+
+void SetFlipMicSource(int mode) {
+    gMicSourceMode.store(mode, std::memory_order_relaxed);
+    if (mode != 1) gMicBlowActive.store(false, std::memory_order_relaxed);
+    if (mode != 2) {
+        std::lock_guard<std::mutex> lock(gMicQueueMutex);
+        gMicQueue.clear();
+    }
+}
+
+void PushFlipMicPcm(const s16* samples, int count) {
+    if (!samples || count <= 0) return;
+    std::lock_guard<std::mutex> lock(gMicQueueMutex);
+    for (int i = 0; i < count; ++i) gMicQueue.push_back(samples[i]);
+    constexpr size_t kMaxQueued = 96000; // ~6 seconds at 16 kHz
+    while (gMicQueue.size() > kMaxQueued) gMicQueue.pop_front();
 }
 
 void SignalStop(StopReason reason, void* userdata) {
@@ -358,7 +379,22 @@ void Mic_Stop(void*) {}
 
 int Mic_ReadInput(s16* data, int maxlength, void*) {
     if (!data || maxlength <= 0) return 0;
-    if (gMicBlowActive.load(std::memory_order_relaxed)) {
+    const int mode = gMicSourceMode.load(std::memory_order_relaxed);
+    if (mode == 2) {
+        int produced = 0;
+        {
+            std::lock_guard<std::mutex> lock(gMicQueueMutex);
+            while (produced < maxlength && !gMicQueue.empty()) {
+                data[produced++] = gMicQueue.front();
+                gMicQueue.pop_front();
+            }
+        }
+        if (produced < maxlength) {
+            memset(data + produced, 0, static_cast<size_t>(maxlength - produced) * sizeof(s16));
+        }
+        return maxlength;
+    }
+    if (mode == 1 && gMicBlowActive.load(std::memory_order_relaxed)) {
         // Generate synthetic blow white noise (triggers Zelda, Mario Party, Bowser's Inside Story mic!)
         for (int i = 0; i < maxlength; ++i) {
             gMicNoiseSeed = gMicNoiseSeed * 1664525u + 1013904223u;

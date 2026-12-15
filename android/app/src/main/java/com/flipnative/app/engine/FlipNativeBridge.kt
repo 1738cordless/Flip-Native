@@ -19,7 +19,10 @@ object FlipNativeBridge {
         jitFastMemory: Boolean,
         threaded3D: Boolean,
         audioInterp: Int,
-        useDsiMode: Boolean
+        useDsiMode: Boolean,
+        cheatsEnabled: Boolean,
+        cheatText: String,
+        micSource: Int
     ): Boolean
 
     external fun nativeStartGameFd(
@@ -35,8 +38,15 @@ object FlipNativeBridge {
         jitFastMemory: Boolean,
         threaded3D: Boolean,
         audioInterp: Int,
-        useDsiMode: Boolean
+        useDsiMode: Boolean,
+        cheatsEnabled: Boolean,
+        cheatText: String,
+        micSource: Int
     ): Boolean
+
+    external fun nativeSetCheats(cheatText: String, enabled: Boolean)
+    external fun nativeSetMicSource(mode: Int)
+    external fun nativePushMicPcm(samples: ShortArray, count: Int)
 
     external fun nativeStopGame()
 

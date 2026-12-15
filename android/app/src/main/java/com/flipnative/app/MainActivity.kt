@@ -1,10 +1,14 @@
 package com.flipnative.app
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
 import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
-import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -46,6 +50,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
@@ -64,6 +69,7 @@ import com.flipnative.app.ui.theme.*
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class TopSection { LIBRARY, SETTINGS }
 
@@ -93,6 +99,12 @@ class MainActivity : ComponentActivity() {
     private var errorPromptState = mutableStateOf<ErrorPrompt?>(null)
 
     private var showBuildLibraryState = mutableStateOf(false)
+    private var showUserProfileState = mutableStateOf(false)
+    private var menuPageState = mutableStateOf("HOME")
+    private var capturingGameButtonState = mutableStateOf<DsButton?>(null)
+    private val micInputEngine = MicInputEngine()
+    private var pendingStateExport = false
+    private var pendingStateImport = false
     private var showButtonMappingState = mutableStateOf(false)
     private var mappingActionState = mutableStateOf<HotkeyAction?>(null)
     private var gamepadConnectedState = mutableStateOf(false)
@@ -189,6 +201,138 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val avatarPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val saved = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        val dest = java.io.File(filesDir, BackupManager.AVATAR_FILE)
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            dest.outputStream().use { out -> input.copyTo(out) }
+                        }
+                        dest.absolutePath
+                    }.getOrNull()
+                }
+                if (saved != null) {
+                    val updated = appSettingsState.value.copy(userAvatarPath = saved)
+                    appSettingsState.value = updated
+                    settingsRepo.save(updated)
+                    snackbarMessageState.value = "Profile picture updated"
+                }
+            }
+        }
+    }
+
+    private val backupExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val ok = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        contentResolver.openOutputStream(uri)?.use { out ->
+                            BackupManager.exportUser(this@MainActivity, appSettingsState.value, profileRepo, libraryRepo, out)
+                        } ?: error("Could not open output file")
+                        true
+                    }.getOrElse { e ->
+                        LogManager.e("Backup", "Export failed", e)
+                        false
+                    }
+                }
+                snackbarMessageState.value = if (ok) "User, saves, states & configs exported" else "Export failed"
+            }
+        }
+    }
+
+    private val backupImportLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val result = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            BackupManager.importUser(this@MainActivity, input, profileRepo, libraryRepo)
+                        } ?: error("Could not open backup")
+                    }.getOrNull()
+                }
+                if (result != null) {
+                    val cur = appSettingsState.value
+                    val avatar = java.io.File(filesDir, BackupManager.AVATAR_FILE)
+                    val updated = cur.copy(
+                        playerName = result.playerName ?: cur.playerName,
+                        userAvatarPath = if (result.hasAvatar) avatar.absolutePath else cur.userAvatarPath
+                    )
+                    appSettingsState.value = updated
+                    settingsRepo.save(updated)
+                    rescanLibrary()
+                    snackbarMessageState.value = "Imported ${result.playerName ?: "user"} • ${result.savesRestored} saves, ${result.statesRestored} states, ${result.profilesRestored} game configs"
+                } else {
+                    snackbarMessageState.value = "Could not import that user backup"
+                }
+            }
+        }
+    }
+
+    private val stateExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val game = activeGameState.value
+        if (uri != null && game != null) {
+            lifecycleScope.launch {
+                val count = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        contentResolver.openOutputStream(uri)?.use { out ->
+                            BackupManager.exportGameStates(libraryRepo, game.buildFolderName, out)
+                        } ?: 0
+                    }.getOrDefault(0)
+                }
+                snackbarMessageState.value = "Exported $count state file(s) for ${game.cleanTitle}"
+            }
+        }
+    }
+
+    private val stateImportLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val game = activeGameState.value
+        if (uri != null && game != null) {
+            lifecycleScope.launch {
+                val count = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            BackupManager.importGameStates(libraryRepo, game.buildFolderName, input)
+                        } ?: 0
+                    }.getOrDefault(0)
+                }
+                snackbarMessageState.value = "Imported $count state file(s) for ${game.cleanTitle}"
+                menuPageState.value = "SAVES"
+            }
+        }
+    }
+
+    private val cheatFilePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val game = activeGameState.value
+        if (uri != null && game != null) {
+            lifecycleScope.launch {
+                val text = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    }.getOrNull()
+                }
+                if (!text.isNullOrBlank()) {
+                    val updated = game.profile.copy(cheatText = text, cheatsEnabled = true)
+                    profileRepo.saveUserOverride(updated)
+                    activeGameState.value = activeGameState.value?.copy(profile = updated)
+                    sessionController.setCheats(text, true)
+                    snackbarMessageState.value = "Imported cheat file for ${game.cleanTitle}"
+                } else {
+                    snackbarMessageState.value = "Could not read cheat file"
+                }
+            }
+        }
+    }
+
+    private val micPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            micInputEngine.start()
+        } else {
+            snackbarMessageState.value = "Microphone permission denied — using silent mic input"
+        }
+    }
+
     private fun launchFolderPicker(target: FolderPickTarget) {
         pendingFolderTarget = target
         folderPicker.launch(null)
@@ -249,14 +393,22 @@ class MainActivity : ComponentActivity() {
                 when {
                     mappingActionState.value != null -> mappingActionState.value = null
                     showBuildLibraryState.value -> showBuildLibraryState.value = false
+                    showUserProfileState.value -> showUserProfileState.value = false
                     showButtonMappingState.value -> {
                         mappingActionState.value = null
                         showButtonMappingState.value = false
                     }
                     activeGameState.value != null -> {
-                        val next = !quickMenuOpenState.value
-                        quickMenuOpenState.value = next
-                        sessionController.setPaused(next)
+                        if (capturingGameButtonState.value != null) {
+                            capturingGameButtonState.value = null
+                        } else if (quickMenuOpenState.value && menuPageState.value != "HOME") {
+                            menuPageState.value = "HOME"
+                        } else {
+                            val next = !quickMenuOpenState.value
+                            quickMenuOpenState.value = next
+                            menuPageState.value = "HOME"
+                            sessionController.setPaused(next)
+                        }
                     }
                     profileTargetState.value != null -> profileTargetState.value = null
                     activeSectionState.value == TopSection.SETTINGS -> activeSectionState.value = TopSection.LIBRARY
@@ -364,23 +516,53 @@ class MainActivity : ComponentActivity() {
                         screensSwapped = screensSwappedState.value,
                         layoutMode = layoutModeState.value,
                         menuOpen = quickMenuOpenState.value,
+                        menuPageId = menuPageState.value,
+                        onMenuPageChange = { menuPageState.value = it },
                         onSwapScreens = { toggleSwapScreens() },
                         onSelectLayout = { layoutModeState.value = it },
                         onUpdateGameProfile = { updatedProf ->
                             profileRepo.saveUserOverride(updatedProf)
                             activeGameState.value = activeGameState.value?.copy(profile = updatedProf)
+                            gamepadMapper.setProfileOverrides(updatedProf.buttonOverrides)
+                            sessionController.setCheats(updatedProf.cheatText, updatedProf.cheatsEnabled)
+                            applyMicRuntime(updatedProf.micSource)
                         },
                         onShaderUpdated = { glsl -> presentation?.updateShader(glsl) },
-                        onToggleMenu = { quickMenuOpenState.value = it },
+                        onToggleMenu = { quickMenuOpenState.value = it; if (!it) { menuPageState.value = "HOME"; capturingGameButtonState.value = null } },
                         onSaveState = { slot ->
-                            FlipNativeBridge.nativeSaveState(libraryRepo.getStatePathForGame(activeGame!!, slot))
+                            val game = activeGameState.value ?: activeGame!!
+                            val path = libraryRepo.getStatePathForGame(game, slot)
+                            val ok = FlipNativeBridge.nativeSaveState(path)
+                            if (ok) saveSlotThumbnail(game, slot)
+                            ok
                         },
                         onLoadState = { slot ->
                             FlipNativeBridge.nativeLoadState(libraryRepo.getStatePathForGame(activeGame!!, slot))
                         },
                         hasSaveState = { slot -> libraryRepo.hasStateForGame(activeGame!!, slot) },
+                        stateThumbPath = { slot -> libraryRepo.getStateThumbPathForGame(activeGame!!, slot) },
+                        stateSavedAt = { slot -> libraryRepo.stateSavedAt(activeGame!!, slot) },
+                        onScreenshot = { saveScreenshot() },
+                        onExportStates = { stateExportLauncher.launch("${activeGame!!.buildFolderName}-States.zip") },
+                        onImportStates = { stateImportLauncher.launch(arrayOf("application/zip", "*/*")) },
+                        onImportCheatFile = { cheatFilePicker.launch(arrayOf("text/*", "*/*")) },
+                        capturingButton = capturingGameButtonState.value,
+                        onBeginButtonCapture = { btn -> capturingGameButtonState.value = btn },
+                        onCancelButtonCapture = { capturingGameButtonState.value = null },
                         onShareLogs = { LogManager.shareLogs(this@MainActivity) },
                         onExitGame = { stopActiveGame() }
+                    )
+                } else if (showUserProfileState.value) {
+                    UserProfileScreen(
+                        settings = settings,
+                        onUpdateSettings = { updated ->
+                            appSettingsState.value = updated
+                            settingsRepo.save(updated)
+                        },
+                        onPickAvatar = { avatarPicker.launch("image/*") },
+                        onExportUser = { backupExportLauncher.launch("FlipNative-UserBackup.zip") },
+                        onImportUser = { backupImportLauncher.launch(arrayOf("application/zip", "*/*")) },
+                        onBack = { showUserProfileState.value = false }
                     )
                 } else if (profileTarget != null) {
                     ProfileEditorScreen(
@@ -455,6 +637,12 @@ class MainActivity : ComponentActivity() {
                                         selected = activeSection == TopSection.SETTINGS,
                                         modifier = Modifier.focusRequester(settingsTabFocus)
                                     ) { activeSectionState.value = TopSection.SETTINGS }
+
+                                    TopNavPill(
+                                        icon = Icons.Default.Person,
+                                        label = "Profile",
+                                        selected = false
+                                    ) { showUserProfileState.value = true }
                                 }
 
                                 // Right: Built-in Time & Battery %
@@ -503,7 +691,8 @@ class MainActivity : ComponentActivity() {
                                             settingsRepo.save(reset)
                                         },
                                         onOpenBuildLibrary = { showBuildLibraryState.value = true },
-                                        onOpenButtonMapping = { showButtonMappingState.value = true }
+                                        onOpenButtonMapping = { showButtonMappingState.value = true },
+                                        onOpenUserProfile = { showUserProfileState.value = true }
                                     )
                                 }
                             }
@@ -656,12 +845,17 @@ class MainActivity : ComponentActivity() {
                 )
                 return@launch
             }
+            gamepadMapper.setProfileOverrides(freshEntry.profile.buttonOverrides)
+            sessionController.setCheats(freshEntry.profile.cheatText, freshEntry.profile.cheatsEnabled)
+            applyMicRuntime(freshEntry.profile.micSource)
             delay(160)
             gamepadActiveState.value = false
             refreshGamepadState()
             screensSwappedState.value = freshProfile.screensSwapped
             layoutModeState.value = freshProfile.defaultLayout
             quickMenuOpenState.value = false
+            menuPageState.value = "HOME"
+            capturingGameButtonState.value = null
             launchingGameState.value = null
             activeGameState.value = freshEntry
             attachSecondaryPresentation(freshEntry)
@@ -689,13 +883,74 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun applyMicRuntime(source: String) {
+        if (source == "device") {
+            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                this, android.Manifest.permission.RECORD_AUDIO
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (granted) micInputEngine.start() else micPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+        } else {
+            micInputEngine.stop()
+        }
+    }
+
+    private fun saveSlotThumbnail(game: GameEntry, slot: Int) {
+        runCatching {
+            val bmp = sessionController.captureSaveThumbnailBitmap() ?: return
+            val path = libraryRepo.getStateThumbPathForGame(game, slot)
+            java.io.File(path).outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 90, out) }
+        }
+    }
+
+    private fun saveScreenshot(): Boolean {
+        val bmp = sessionController.captureScreenshotBitmap(2)
+        if (bmp == null) {
+            snackbarMessageState.value = "No game frame available yet"
+            return false
+        }
+        val fileName = "FlipNative_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".png"
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Flip Native")
+                }
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: error("Could not create image")
+                contentResolver.openOutputStream(uri)?.use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
+                snackbarMessageState.value = "Screenshot saved to Pictures/Flip Native"
+            } else {
+                val dir = java.io.File(getExternalFilesDir(Environment.DIRECTORY_PICTURES), "Flip Native").apply { mkdirs() }
+                java.io.File(dir, fileName).outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
+                snackbarMessageState.value = "Screenshot saved to ${dir.absolutePath}"
+            }
+            return true
+        }.onFailure { e ->
+            LogManager.e("Screenshot", "Failed saving screenshot", e)
+            snackbarMessageState.value = "Screenshot failed"
+        }
+        return false
+    }
+
     private fun stopActiveGame() {
         stopNav()
+        val current = activeGameState.value
+        if (current != null && current.profile.autoSaveOnExit && sessionController.isRunning()) {
+            runCatching {
+                val slot = 8
+                val path = libraryRepo.getStatePathForGame(current, slot)
+                if (FlipNativeBridge.nativeSaveState(path)) saveSlotThumbnail(current, slot)
+            }
+        }
+        micInputEngine.stop()
         detachSecondaryPresentation()
         gamepadMapper.clearAll()
         sessionController.stop()
         activeGameState.value = null
         quickMenuOpenState.value = false
+        menuPageState.value = "HOME"
+        capturingGameButtonState.value = null
         gamepadActiveState.value = false
         rescanLibrary()
     }
@@ -774,6 +1029,24 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Per-game button mapping capture intercepts the next key press
+        val captureBtn = capturingGameButtonState.value
+        if (captureBtn != null && activeGameState.value != null) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+                event.keyCode != KeyEvent.KEYCODE_BACK
+            ) {
+                val game = activeGameState.value ?: return true
+                val updatedJson = GamepadMapper.withOverride(game.profile.buttonOverrides, captureBtn, event.keyCode)
+                val updatedProfile = game.profile.copy(buttonOverrides = updatedJson)
+                profileRepo.saveUserOverride(updatedProfile)
+                activeGameState.value = game.copy(profile = updatedProfile)
+                gamepadMapper.setProfileOverrides(updatedJson)
+                capturingGameButtonState.value = null
+                snackbarMessageState.value = "${captureBtn.label} mapped to ${KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")}"
+            }
+            return true
+        }
+
         // In-game gamepad + Back hotkey handling
         if (activeGameState.value != null) {
             val sourceMask = event.device?.sources ?: 0
@@ -788,13 +1061,19 @@ class MainActivity : ComponentActivity() {
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
                     (event.keyCode == KeyEvent.KEYCODE_BUTTON_B || event.keyCode == KeyEvent.KEYCODE_BACK)
                 ) {
-                    quickMenuOpenState.value = false
-                    sessionController.setPaused(false)
+                    if (menuPageState.value != "HOME") {
+                        menuPageState.value = "HOME"
+                    } else {
+                        quickMenuOpenState.value = false
+                        capturingGameButtonState.value = null
+                        sessionController.setPaused(false)
+                    }
                     return true
                 }
             } else {
                 if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
                     sessionController.setFastForward(false)
+                    menuPageState.value = "HOME"
                     quickMenuOpenState.value = true
                     sessionController.setPaused(true)
                     return true
@@ -816,12 +1095,20 @@ class MainActivity : ComponentActivity() {
                             HotkeyAction.MIC_BLOW -> FlipNativeBridge.nativeSetMicBlow(pressed)
                             HotkeyAction.QUICK_MENU -> if (pressed) {
                                 sessionController.setFastForward(false)
+                                menuPageState.value = "HOME"
                                 quickMenuOpenState.value = true
                                 sessionController.setPaused(true)
                             }
                         }
                     }
-                    if (handled) return true
+                    if (handled) {
+                        if (isDown && (activeGameState.value?.profile?.vibrationEnabled ?: true)) {
+                            runCatching {
+                                window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                            }
+                        }
+                        return true
+                    }
                 }
             }
         } else if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -967,6 +1254,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         stopNav()
+        micInputEngine.stop()
         super.onPause()
     }
 

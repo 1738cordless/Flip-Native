@@ -30,6 +30,9 @@ class DsScreenRenderer(
 
     @Volatile var layoutMode: ScreenLayoutMode = ScreenLayoutMode.STACKED
     @Volatile var screensSwapped: Boolean = false
+    @Volatile var keepAspectRatio: Boolean = true
+    @Volatile var integerScaling: Boolean = false
+    @Volatile var outputScale: Int = 1
     @Volatile private var pendingShaderSource: String? = null
 
     @Volatile var bottomScreenRectPx: RectF = RectF()
@@ -38,6 +41,8 @@ class DsScreenRenderer(
     private var surfaceW = 1
     private var surfaceH = 1
     private var program = 0
+    private var drawLogCounter = 0
+    private var nonBlackLogged = false
     private val texIds = IntArray(2)
 
     private val quadBuf: FloatBuffer = ByteBuffer.allocateDirect(4 * 4 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -74,6 +79,11 @@ class DsScreenRenderer(
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         // Pure OLED black behind every single-screen layout (stacked, side-by-side, hybrid, single focus)
         GLES30.glClearColor(0f, 0f, 0f, 1f)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glDisable(GLES30.GL_DITHER)
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
         GLES30.glGenTextures(2, texIds, 0)
         for (i in 0..1) {
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texIds[i])
@@ -82,18 +92,23 @@ class DsScreenRenderer(
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
             GLES30.glTexImage2D(
-                GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA, 256, 192, 0,
+                GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, 256, 192, 0,
                 GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
             )
         }
         rebuildProgram(pendingShaderSource ?: activeFragmentSrc)
         pendingShaderSource = null
+        LogManager.i(
+            "GLRenderer",
+            "Surface created • ${GLES30.glGetString(GLES30.GL_RENDERER)} • ${GLES30.glGetString(GLES30.GL_VERSION)} • program=$program"
+        )
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         surfaceW = width.coerceAtLeast(1)
         surfaceH = height.coerceAtLeast(1)
         GLES30.glViewport(0, 0, surfaceW, surfaceH)
+        LogManager.i("GLRenderer", "Surface resized: ${surfaceW}x${surfaceH}")
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -103,18 +118,37 @@ class DsScreenRenderer(
         }
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-        if (program == 0) return
+        if (program == 0) {
+            if (drawLogCounter == 0) LogManager.e("GLRenderer", "Draw skipped: shader program is 0")
+            drawLogCounter++
+            return
+        }
 
         // Zero-copy upload straight from FlipSessionController's Direct ByteBuffers
         session.withLatestFrameBuffers { topBuf, botBuf ->
+            topBuf.position(0)
+            botBuf.position(0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texIds[0])
             GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, 256, 192, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, topBuf)
 
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texIds[1])
             GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, 256, 192, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, botBuf)
+
+            if (!nonBlackLogged) {
+                var nonZero = 0
+                for (i in 0 until 256 * 192 step 97) {
+                    if (topBuf.getInt(i * 4) != 0) { nonZero++; break }
+                }
+                if (nonZero > 0) {
+                    nonBlackLogged = true
+                    LogManager.i("GLRenderer", "First non-black game frame received from core")
+                }
+            }
         }
 
         GLES30.glUseProgram(program)
+        val uTex = GLES30.glGetUniformLocation(program, "uTexture")
+        if (uTex >= 0) GLES30.glUniform1i(uTex, 0)
         val uTexSize = GLES30.glGetUniformLocation(program, "uTexSize")
         if (uTexSize >= 0) GLES30.glUniform2f(uTexSize, 256f, 192f)
 
@@ -142,6 +176,11 @@ class DsScreenRenderer(
                     else -> r1 ?: RectF()
                 }
             }
+        }
+        drawLogCounter++
+        if (drawLogCounter == 1 || drawLogCounter % 180 == 0) {
+            val err = GLES30.glGetError()
+            LogManager.i("GLRenderer", "Draw #$drawLogCounter program=$program glError=$err frame=${surfaceW}x${surfaceH}")
         }
     }
 
@@ -209,6 +248,19 @@ class DsScreenRenderer(
 
     private fun fitAspect(x: Float, y: Float, boxW: Float, boxH: Float, aspect: Float): RectF {
         if (boxW <= 0f || boxH <= 0f) return RectF()
+        if (!keepAspectRatio) return RectF(x, y, x + boxW, y + boxH)
+        if (integerScaling) {
+            val nativeW = 256f
+            val nativeH = 192f
+            val scale = minOf(boxW / nativeW, boxH / nativeH).toInt()
+            if (scale >= 1) {
+                val drawW = nativeW * scale
+                val drawH = nativeH * scale
+                val left = x + (boxW - drawW) / 2f
+                val top = y + (boxH - drawH) / 2f
+                return RectF(left, top, left + drawW, top + drawH)
+            }
+        }
         val boxAspect = boxW / boxH
         return if (boxAspect > aspect) {
             val drawH = boxH

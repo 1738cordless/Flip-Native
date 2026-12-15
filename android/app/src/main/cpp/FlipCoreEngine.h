@@ -28,6 +28,9 @@ struct CoreLaunchConfig {
     bool threaded3D = true;
     int audioInterpolation = 2; // 0=None, 1=Linear, 2=Cosine, 3=Cubic
     bool useDsiMode = false;
+    bool cheatsEnabled = false;
+    std::string cheatText;
+    int micSource = 1; // 0=off, 1=blow, 2=device microphone
 };
 
 class FlipCoreEngine {
@@ -49,6 +52,7 @@ public:
     void ReleaseScreen();
     void SetLidClosed(bool closed);
     void SetMicBlow(bool active);
+    void ApplyCheats(const std::string& cheatText, bool enabled);
 
     bool SaveState(const std::string& statePath);
     bool LoadState(const std::string& statePath);
