@@ -4,9 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.view.Display
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -558,7 +560,9 @@ class MainActivity : ComponentActivity() {
     private fun rescanLibrary() {
         lifecycleScope.launch {
             scanningState.value = true
-            gamesState.value = libraryRepo.scanLibrary(appSettingsState.value.romFolderUri)
+            val s = appSettingsState.value
+            val buildsUri = s.buildsFolderUri ?: if (s.sameFolderForBuildsAndSaves) s.savesFolderUri else null
+            gamesState.value = libraryRepo.scanLibrary(s.romFolderUri, buildsUri)
             scanningState.value = false
         }
     }
@@ -592,25 +596,58 @@ class MainActivity : ComponentActivity() {
             launchingStageState.value = "Applying profile & pre-warming shaders..."
             profileRepo.loadActiveShaderSource(freshProfile)
 
-            val romPath = libraryRepo.ensureDirectPlayPath(freshEntry)
-            if (romPath == null) {
-                launchingGameState.value = null
-                errorPromptState.value = ErrorPrompt(
-                    "Launch Failed",
-                    "Could not read ${freshEntry.cleanTitle}. Share logs if this persists."
-                )
-                return@launch
-            }
-
             launchingStageState.value = "Booting ARM64 native core..."
             val savePath = libraryRepo.getSavePathForGame(freshEntry)
-            val ok = sessionController.start(
-                entry = freshEntry,
-                romPath = romPath,
-                savePath = savePath,
-                dataDir = filesDir.absolutePath,
-                playerName = appSettingsState.value.playerName
-            )
+            var ok = false
+            val safPayloadUri = freshEntry.buildPayloadUri
+            if (!safPayloadUri.isNullOrBlank()) {
+                // Native build lives in the user's chosen Builds folder: open game.fnrom there
+                // and stream it straight to the core (no app-storage copy is created).
+                var pfd: ParcelFileDescriptor? = null
+                try {
+                    pfd = contentResolver.openFileDescriptor(Uri.parse(safPayloadUri), "r")
+                    if (pfd == null) {
+                        launchingGameState.value = null
+                        errorPromptState.value = ErrorPrompt(
+                            "Launch Failed",
+                            "Could not open ${freshEntry.cleanTitle} in your Builds folder. Check folder access in Settings."
+                        )
+                        return@launch
+                    }
+                    val size = pfd.statSize.takeIf { it > 0L } ?: freshEntry.sizeBytes
+                    launchingStageState.value = "Booting build from ${freshEntry.buildFolderName}/..."
+                    ok = sessionController.start(
+                        entry = freshEntry,
+                        romPath = null,
+                        romFd = pfd.fd,
+                        romSize = size,
+                        savePath = savePath,
+                        dataDir = filesDir.absolutePath,
+                        playerName = appSettingsState.value.playerName
+                    )
+                } catch (t: Throwable) {
+                    LogManager.e("App", "Failed launching SAF build for ${freshEntry.cleanTitle}", t)
+                } finally {
+                    runCatching { pfd?.close() }
+                }
+            } else {
+                val romPath = libraryRepo.ensureDirectPlayPath(freshEntry)
+                if (romPath == null) {
+                    launchingGameState.value = null
+                    errorPromptState.value = ErrorPrompt(
+                        "Launch Failed",
+                        "Could not read ${freshEntry.cleanTitle}. Share logs if this persists."
+                    )
+                    return@launch
+                }
+                ok = sessionController.start(
+                    entry = freshEntry,
+                    romPath = romPath,
+                    savePath = savePath,
+                    dataDir = filesDir.absolutePath,
+                    playerName = appSettingsState.value.playerName
+                )
+            }
             if (!ok) {
                 launchingGameState.value = null
                 errorPromptState.value = ErrorPrompt(
@@ -629,8 +666,8 @@ class MainActivity : ComponentActivity() {
             activeGameState.value = freshEntry
             attachSecondaryPresentation(freshEntry)
 
-            // Direct Play still builds a native package automatically (into Builds/<Game Name>/
-            // and the user's chosen Builds folder) so every launch has native artifacts ready.
+            // Direct Play still builds a native package automatically (into the user's chosen
+            // Builds folder when one is selected) so later launches boot from the compiled build.
             if (freshEntry.isSupported && !freshEntry.isBuilt) {
                 val key = freshEntry.id
                 if (autoBuildJobs[key]?.isActive != true) {

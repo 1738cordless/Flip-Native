@@ -87,7 +87,9 @@ data class GameEntry(
     val sizeBytes: Long,
     val romPath: String?,       // Local readable path for Direct Play
     val sourceUri: String?,     // SAF Uri if imported from external folder
-    val buildDirPath: String?,  // Non-null when a Native Build exists in FlipNative/Builds/<Clean Name>/
+    val buildDirPath: String? = null, // Non-null only for legacy app-storage builds in FlipNative/Builds/<Clean Name>/
+    val buildDirUri: String? = null,  // SAF folder Uri when the build lives in the user's chosen Builds folder
+    val buildPayloadUri: String? = null, // SAF Uri of game.fnrom in the user's chosen Builds folder
     val arm9AotBlocks: Int = 0,
     val arm7AotBlocks: Int = 0,
     val isBuilt: Boolean = false,

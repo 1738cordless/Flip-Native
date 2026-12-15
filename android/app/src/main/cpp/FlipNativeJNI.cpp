@@ -57,6 +57,44 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeStartGame(
     return gEngine->LoadAndStart(cfg) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeStartGameFd(
+    JNIEnv* env, jobject,
+    jint romFd,
+    jlong romSize,
+    jstring jSavePath,
+    jstring jDataDir,
+    jstring jPlayerName,
+    jboolean jitEnabled,
+    jint jitMaxBlockSize,
+    jboolean jitBranchOpt,
+    jboolean jitLiteralOpt,
+    jboolean jitFastMemory,
+    jboolean threaded3D,
+    jint audioInterp,
+    jboolean useDsiMode
+) {
+    if (!gEngine) {
+        gEngine = std::make_unique<flip::FlipCoreEngine>();
+    }
+    flip::CoreLaunchConfig cfg;
+    cfg.romPath = "game.nds";
+    cfg.romFd = romFd;
+    cfg.romSizeHint = romSize;
+    cfg.savePath = JStringToStd(env, jSavePath);
+    cfg.dataDir = JStringToStd(env, jDataDir);
+    cfg.playerName = JStringToStd(env, jPlayerName);
+    cfg.jitEnabled = jitEnabled == JNI_TRUE;
+    cfg.jitMaxBlockSize = jitMaxBlockSize;
+    cfg.jitBranchOpt = jitBranchOpt == JNI_TRUE;
+    cfg.jitLiteralOpt = jitLiteralOpt == JNI_TRUE;
+    cfg.jitFastMemory = jitFastMemory == JNI_TRUE;
+    cfg.threaded3D = threaded3D == JNI_TRUE;
+    cfg.audioInterpolation = audioInterp;
+    cfg.useDsiMode = useDsiMode == JNI_TRUE;
+    return gEngine->LoadAndStart(cfg) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL
 Java_com_flipnative_app_engine_FlipNativeBridge_nativeStopGame(JNIEnv*, jobject) {
     if (gEngine) {

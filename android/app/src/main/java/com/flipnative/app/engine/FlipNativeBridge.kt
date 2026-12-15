@@ -22,6 +22,22 @@ object FlipNativeBridge {
         useDsiMode: Boolean
     ): Boolean
 
+    external fun nativeStartGameFd(
+        romFd: Int,
+        romSize: Long,
+        savePath: String,
+        dataDir: String,
+        playerName: String,
+        jitEnabled: Boolean,
+        jitMaxBlockSize: Int,
+        jitBranchOpt: Boolean,
+        jitLiteralOpt: Boolean,
+        jitFastMemory: Boolean,
+        threaded3D: Boolean,
+        audioInterp: Int,
+        useDsiMode: Boolean
+    ): Boolean
+
     external fun nativeStopGame()
 
     external fun nativeRunFrameDirect(

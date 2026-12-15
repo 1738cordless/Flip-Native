@@ -15,6 +15,8 @@ namespace flip {
 
 struct CoreLaunchConfig {
     std::string romPath;
+    int romFd = -1;               // >=0: read ROM directly from a SAF file descriptor (no local copy)
+    long long romSizeHint = 0;    // payload size from the SAF document
     std::string savePath;
     std::string dataDir;
     std::string playerName = "Player";

@@ -74,27 +74,47 @@ class FlipSessionController {
 
     fun start(
         entry: GameEntry,
-        romPath: String,
+        romPath: String? = null,
+        romFd: Int = -1,
+        romSize: Long = 0L,
         savePath: String,
         dataDir: String,
         playerName: String
     ): Boolean {
         stop()
         val p = entry.profile
-        val ok = FlipNativeBridge.nativeStartGame(
-            romPath = romPath,
-            savePath = savePath,
-            dataDir = dataDir,
-            playerName = playerName.ifBlank { "Player" },
-            jitEnabled = p.jitEnabled,
-            jitMaxBlockSize = p.jitMaxBlockSize,
-            jitBranchOpt = p.jitBranchOpt,
-            jitLiteralOpt = p.jitLiteralOpt,
-            jitFastMemory = p.jitFastMemory,
-            threaded3D = p.threaded3D,
-            audioInterp = p.audioInterpolation,
-            useDsiMode = p.preferDsiMode
-        )
+        val ok = if (romFd >= 0) {
+            FlipNativeBridge.nativeStartGameFd(
+                romFd = romFd,
+                romSize = romSize,
+                savePath = savePath,
+                dataDir = dataDir,
+                playerName = playerName.ifBlank { "Player" },
+                jitEnabled = p.jitEnabled,
+                jitMaxBlockSize = p.jitMaxBlockSize,
+                jitBranchOpt = p.jitBranchOpt,
+                jitLiteralOpt = p.jitLiteralOpt,
+                jitFastMemory = p.jitFastMemory,
+                threaded3D = p.threaded3D,
+                audioInterp = p.audioInterpolation,
+                useDsiMode = p.preferDsiMode
+            )
+        } else {
+            FlipNativeBridge.nativeStartGame(
+                romPath = romPath ?: "",
+                savePath = savePath,
+                dataDir = dataDir,
+                playerName = playerName.ifBlank { "Player" },
+                jitEnabled = p.jitEnabled,
+                jitMaxBlockSize = p.jitMaxBlockSize,
+                jitBranchOpt = p.jitBranchOpt,
+                jitLiteralOpt = p.jitLiteralOpt,
+                jitFastMemory = p.jitFastMemory,
+                threaded3D = p.threaded3D,
+                audioInterp = p.audioInterpolation,
+                useDsiMode = p.preferDsiMode
+            )
+        }
         if (!ok) {
             LogManager.e("Session", "Failed starting native core for ${entry.cleanTitle}")
             return false

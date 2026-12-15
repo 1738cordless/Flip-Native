@@ -285,8 +285,9 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
     int safManifestFd
 ) {
     BuildCompileResult res;
+    const bool safMode = safRomFd >= 0 && safAotFd >= 0 && safManifestFd >= 0;
     FlipLogger::Log(LogSeverity::Info, "FlipBuilder", "Starting native build for '%s' -> %s",
-                    cleanTitle.c_str(), buildDir.c_str());
+                    cleanTitle.c_str(), safMode ? "<selected Builds folder>" : buildDir.c_str());
 
     NdsHeaderInfo hdr = ParseHeader(romPath);
     if (!hdr.valid) {
@@ -296,10 +297,12 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
     }
     res.gameCode = hdr.gameCode;
 
-    struct stat dirStat {};
-    if (stat(buildDir.c_str(), &dirStat) != 0 || !S_ISDIR(dirStat.st_mode)) {
-        res.errorMessage = "Build directory does not exist.";
-        return res;
+    if (!safMode) {
+        struct stat dirStat {};
+        if (stat(buildDir.c_str(), &dirStat) != 0 || !S_ISDIR(dirStat.st_mode)) {
+            res.errorMessage = "Build directory does not exist.";
+            return res;
+        }
     }
 
     std::ifstream in(romPath, std::ios::binary);
@@ -339,12 +342,15 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
     res.arm9BlockCount = static_cast<uint32_t>(arm9Blocks.size());
     res.arm7BlockCount = static_cast<uint32_t>(arm7Blocks.size());
 
-    // 3. Copy ROM payload into buildDir/game.fnrom while computing source CRC32
-    std::string packedRomPath = buildDir + "/game.fnrom";
-    std::ofstream romOut(packedRomPath, std::ios::binary | std::ios::trunc);
-    if (!romOut.is_open()) {
-        res.errorMessage = "Failed to create packed ROM file in build directory.";
-        return res;
+    // 3. Stream ROM payload into the destination (SAF folder or local build dir) while computing CRC32
+    std::string packedRomPath = safMode ? std::string() : (buildDir + "/game.fnrom");
+    std::ofstream romOut;
+    if (!safMode) {
+        romOut.open(packedRomPath, std::ios::binary | std::ios::trunc);
+        if (!romOut.is_open()) {
+            res.errorMessage = "Failed to create packed ROM file in build directory.";
+            return res;
+        }
     }
 
     in.clear();
@@ -357,38 +363,50 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
         std::streamsize got = in.gcount();
         if (got > 0) {
             runningCrc = Crc32Update(runningCrc, copyBuf.data(), static_cast<size_t>(got));
-            romOut.write(reinterpret_cast<const char*>(copyBuf.data()), got);
-            if (!WriteAllFd(safRomFd, copyBuf.data(), static_cast<size_t>(got))) {
-                romOut.close();
-                res.errorMessage = "Failed writing game.fnrom to the selected Builds folder.";
-                return res;
+            if (safMode) {
+                if (!WriteAllFd(safRomFd, copyBuf.data(), static_cast<size_t>(got))) {
+                    res.errorMessage = "Failed writing game.fnrom to the selected Builds folder.";
+                    return res;
+                }
+            } else {
+                romOut.write(reinterpret_cast<const char*>(copyBuf.data()), got);
+                if (!romOut.good()) {
+                    romOut.close();
+                    res.errorMessage = "Failed writing game.fnrom to the build directory.";
+                    return res;
+                }
             }
             copiedBytes += static_cast<uint64_t>(got);
         }
     }
     uint32_t sourceCrc = runningCrc ^ 0xFFFFFFFFu;
-    romOut.flush();
-    bool romWriteOk = romOut.good();
-    romOut.close();
-    if (safRomFd >= 0) {
+    if (safMode) {
         fsync(safRomFd);
-    }
-    if (!romWriteOk || copiedBytes != hdr.fileSize) {
-        res.errorMessage = "I/O error while writing native build package.";
-        return res;
-    }
-
-    // 4. Verify written payload CRC32 matches source exactly
-    std::ifstream verifyIn(packedRomPath, std::ios::binary);
-    res.romCrc32 = ComputeCrc32Stream(verifyIn);
-    verifyIn.close();
-    if (res.romCrc32 != sourceCrc) {
-        res.errorMessage = "Payload CRC32 verification failed.";
-        return res;
+        if (copiedBytes != hdr.fileSize) {
+            res.errorMessage = "I/O error while writing game.fnrom to the selected Builds folder.";
+            return res;
+        }
+        res.romCrc32 = sourceCrc;
+    } else {
+        romOut.flush();
+        bool romWriteOk = romOut.good();
+        romOut.close();
+        if (!romWriteOk || copiedBytes != hdr.fileSize) {
+            res.errorMessage = "I/O error while writing native build package.";
+            return res;
+        }
+        // 4. Verify written payload CRC32 matches source exactly
+        std::ifstream verifyIn(packedRomPath, std::ios::binary);
+        res.romCrc32 = ComputeCrc32Stream(verifyIn);
+        verifyIn.close();
+        if (res.romCrc32 != sourceCrc) {
+            res.errorMessage = "Payload CRC32 verification failed.";
+            return res;
+        }
     }
 
     // 5. Write AOT block index binary (FLIPAOT2: addr + size + ARM/Thumb flag descriptors)
-    std::string aotPath = buildDir + "/aot_index.bin";
+    std::string aotPath = safMode ? std::string() : (buildDir + "/aot_index.bin");
     std::string aotBlob;
     {
         const char magic[8] = {'F', 'L', 'I', 'P', 'A', 'O', 'T', '2'};
@@ -404,27 +422,30 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
                            arm7Blocks.size() * sizeof(AotBlockEntry));
         }
     }
-    std::ofstream aotOut(aotPath, std::ios::binary | std::ios::trunc);
-    if (!aotOut.is_open()) {
-        res.errorMessage = "Failed to create AOT block index.";
-        return res;
+    if (safMode) {
+        if (!WriteAllFd(safAotFd, aotBlob.data(), aotBlob.size())) {
+            res.errorMessage = "Failed writing aot_index.bin to the selected Builds folder.";
+            return res;
+        }
+        fsync(safAotFd);
+    } else {
+        std::ofstream aotOut(aotPath, std::ios::binary | std::ios::trunc);
+        if (!aotOut.is_open()) {
+            res.errorMessage = "Failed to create AOT block index.";
+            return res;
+        }
+        aotOut.write(aotBlob.data(), static_cast<std::streamsize>(aotBlob.size()));
+        aotOut.flush();
+        bool aotOk = aotOut.good();
+        aotOut.close();
+        if (!aotOk) {
+            res.errorMessage = "Failed to write AOT block index.";
+            return res;
+        }
     }
-    aotOut.write(aotBlob.data(), static_cast<std::streamsize>(aotBlob.size()));
-    aotOut.flush();
-    bool aotOk = aotOut.good();
-    aotOut.close();
-    if (!aotOk) {
-        res.errorMessage = "Failed to write AOT block index.";
-        return res;
-    }
-    if (!WriteAllFd(safAotFd, aotBlob.data(), aotBlob.size())) {
-        res.errorMessage = "Failed writing aot_index.bin to the selected Builds folder.";
-        return res;
-    }
-    if (safAotFd >= 0) fsync(safAotFd);
 
     // 6. Write build manifest JSON (build_manifest.json)
-    std::string manifestPath = buildDir + "/build_manifest.json";
+    std::string manifestPath = safMode ? std::string() : (buildDir + "/build_manifest.json");
     std::ostringstream manBuf;
     const char* sysStr = (hdr.unitCode == 2) ? "DSi-Enhanced" :
                          (hdr.unitCode == 3) ? "DSi-Exclusive" : "NDS";
@@ -447,38 +468,40 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
            << "  \"builtAt\": " << builtAt << "\n"
            << "}\n";
     std::string manifestBlob = manBuf.str();
-    std::ofstream manOut(manifestPath, std::ios::trunc);
-    if (!manOut.is_open()) {
-        res.errorMessage = "Failed to create build manifest.";
-        return res;
-    }
-    manOut.write(manifestBlob.data(), static_cast<std::streamsize>(manifestBlob.size()));
-    manOut.flush();
-    bool manOk = manOut.good();
-    manOut.close();
-    if (!manOk) {
-        res.errorMessage = "Failed to write build manifest.";
-        return res;
-    }
-    if (!WriteAllFd(safManifestFd, manifestBlob.data(), manifestBlob.size())) {
-        res.errorMessage = "Failed writing build_manifest.json to the selected Builds folder.";
-        return res;
-    }
-    if (safManifestFd >= 0) fsync(safManifestFd);
-
-    // 7. Final on-disk artifact verification
-    struct stat st {};
-    if (stat(packedRomPath.c_str(), &st) != 0 || static_cast<uint64_t>(st.st_size) != hdr.fileSize) {
-        res.errorMessage = "Final payload verification failed.";
-        return res;
-    }
-    if (stat(aotPath.c_str(), &st) != 0 || st.st_size < 20) {
-        res.errorMessage = "Final AOT index verification failed.";
-        return res;
-    }
-    if (stat(manifestPath.c_str(), &st) != 0 || st.st_size < 64) {
-        res.errorMessage = "Final build manifest verification failed.";
-        return res;
+    if (safMode) {
+        if (!WriteAllFd(safManifestFd, manifestBlob.data(), manifestBlob.size())) {
+            res.errorMessage = "Failed writing build_manifest.json to the selected Builds folder.";
+            return res;
+        }
+        fsync(safManifestFd);
+    } else {
+        std::ofstream manOut(manifestPath, std::ios::trunc);
+        if (!manOut.is_open()) {
+            res.errorMessage = "Failed to create build manifest.";
+            return res;
+        }
+        manOut.write(manifestBlob.data(), static_cast<std::streamsize>(manifestBlob.size()));
+        manOut.flush();
+        bool manOk = manOut.good();
+        manOut.close();
+        if (!manOk) {
+            res.errorMessage = "Failed to write build manifest.";
+            return res;
+        }
+        // 7. Final on-disk artifact verification
+        struct stat st {};
+        if (stat(packedRomPath.c_str(), &st) != 0 || static_cast<uint64_t>(st.st_size) != hdr.fileSize) {
+            res.errorMessage = "Final payload verification failed.";
+            return res;
+        }
+        if (stat(aotPath.c_str(), &st) != 0 || st.st_size < 20) {
+            res.errorMessage = "Final AOT index verification failed.";
+            return res;
+        }
+        if (stat(manifestPath.c_str(), &st) != 0 || st.st_size < 64) {
+            res.errorMessage = "Final build manifest verification failed.";
+            return res;
+        }
     }
 
     res.success = true;

@@ -9,9 +9,12 @@
 #include "SPU.h"
 #include "Savestate.h"
 
+#include <cerrno>
 #include <chrono>
 #include <cstring>
+#include <fcntl.h>
 #include <fstream>
+#include <unistd.h>
 
 namespace melonDS::Platform {
 void SetFlipLocalDataDir(const std::string& dir);
@@ -37,62 +40,109 @@ bool FlipCoreEngine::LoadAndStart(const CoreLaunchConfig& config) {
     melonDS::Platform::SetFlipLocalDataDir(config.dataDir);
     savePath_ = config.savePath;
 
-    FlipLogger::Log(LogSeverity::Info, "FlipCore", "Loading ROM: %s (JIT=%d, block=%d, threaded3D=%d)",
-                    config.romPath.c_str(), config.jitEnabled ? 1 : 0, config.jitMaxBlockSize,
-                    config.threaded3D ? 1 : 0);
+    const bool fromFd = config.romFd >= 0;
+    FlipLogger::Log(LogSeverity::Info, "FlipCore", "Loading ROM: %s (JIT=%d, block=%d, threaded3D=%d, safFd=%d)",
+                    fromFd ? "selected-builds-folder/game.fnrom" : config.romPath.c_str(),
+                    config.jitEnabled ? 1 : 0, config.jitMaxBlockSize,
+                    config.threaded3D ? 1 : 0, config.romFd);
 
-    std::ifstream romFile(config.romPath, std::ios::binary | std::ios::ate);
-    if (!romFile.is_open()) {
-        FlipLogger::Log(LogSeverity::Error, "FlipCore", "Failed to open ROM file: %s", config.romPath.c_str());
-        return false;
-    }
+    std::streamsize romSize = 0;
+    std::unique_ptr<melonDS::u8[]> romBuffer;
 
-    // Validate precompiled native build metadata when booting a build package
-    {
-        std::string buildDir;
-        const auto slashPos = config.romPath.find_last_of("/\\");
-        if (slashPos != std::string::npos) buildDir = config.romPath.substr(0, slashPos);
-        if (!buildDir.empty()) {
-            std::ifstream aotIn(buildDir + "/aot_index.bin", std::ios::binary);
-            if (aotIn.is_open()) {
-                char magic[8] = {0};
-                aotIn.read(magic, 8);
-                if (aotIn.gcount() == 8 && std::memcmp(magic, "FLIPAOT", 7) == 0) {
-                    uint32_t version = 0, a9 = 0, a7 = 0;
-                    if (magic[7] == '2') {
-                        aotIn.read(reinterpret_cast<char*>(&version), 4);
-                        aotIn.read(reinterpret_cast<char*>(&a9), 4);
-                        aotIn.read(reinterpret_cast<char*>(&a7), 4);
-                    } else {
-                        aotIn.read(reinterpret_cast<char*>(&a9), 4);
-                        aotIn.read(reinterpret_cast<char*>(&a7), 4);
-                        version = 1;
-                    }
-                    FlipLogger::Log(LogSeverity::Info, "FlipCore",
-                                    "Native build package detected: AOT index v%u (ARM9=%u blocks, ARM7=%u blocks)",
-                                    version, a9, a7);
+    if (fromFd) {
+        long long sizeHint = config.romSizeHint;
+        if (sizeHint <= 512) {
+            const off_t endPos = lseek(config.romFd, 0, SEEK_END);
+            if (endPos > 0) sizeHint = static_cast<long long>(endPos);
+        }
+        if (sizeHint <= 512) {
+            FlipLogger::Log(LogSeverity::Error, "FlipCore", "SAF ROM descriptor too small (%lld bytes)", sizeHint);
+            return false;
+        }
+        romSize = static_cast<std::streamsize>(sizeHint);
+        romBuffer = std::make_unique<melonDS::u8[]>(static_cast<size_t>(romSize));
+        size_t total = 0;
+        bool sequential = false;
+        const size_t wanted = static_cast<size_t>(romSize);
+        while (total < wanted) {
+            ssize_t got = 0;
+            if (!sequential) {
+                got = pread(config.romFd, romBuffer.get() + total, wanted - total, static_cast<off_t>(total));
+                if (got < 0 && errno == ESPIPE) {
+                    sequential = true;
+                    continue;
                 }
-            } else if (config.romPath.size() >= 6 &&
-                       config.romPath.compare(config.romPath.size() - 6, 6, ".fnrom") == 0) {
-                FlipLogger::Log(LogSeverity::Warn, "FlipCore",
-                                "Build payload has no aot_index.bin; booting with runtime JIT only");
+            } else {
+                got = read(config.romFd, romBuffer.get() + total, wanted - total);
+            }
+            if (got < 0) {
+                if (errno == EINTR) continue;
+                FlipLogger::Log(LogSeverity::Error, "FlipCore", "Failed to read ROM from SAF descriptor (%s)", strerror(errno));
+                return false;
+            }
+            if (got == 0) break;
+            total += static_cast<size_t>(got);
+        }
+        if (total != wanted) {
+            FlipLogger::Log(LogSeverity::Error, "FlipCore", "Short read from SAF ROM descriptor (%zu of %zu bytes)", total, wanted);
+            return false;
+        }
+        FlipLogger::Log(LogSeverity::Info, "FlipCore",
+                        "Native build payload streamed directly from the selected Builds folder (%lld bytes)",
+                        static_cast<long long>(wanted));
+    } else {
+        std::ifstream romFile(config.romPath, std::ios::binary | std::ios::ate);
+        if (!romFile.is_open()) {
+            FlipLogger::Log(LogSeverity::Error, "FlipCore", "Failed to open ROM file: %s", config.romPath.c_str());
+            return false;
+        }
+        // Validate precompiled native build metadata when booting a local build package
+        {
+            std::string buildDir;
+            const auto slashPos = config.romPath.find_last_of("/\\");
+            if (slashPos != std::string::npos) buildDir = config.romPath.substr(0, slashPos);
+            if (!buildDir.empty()) {
+                std::ifstream aotIn(buildDir + "/aot_index.bin", std::ios::binary);
+                if (aotIn.is_open()) {
+                    char magic[8] = {0};
+                    aotIn.read(magic, 8);
+                    if (aotIn.gcount() == 8 && std::memcmp(magic, "FLIPAOT", 7) == 0) {
+                        uint32_t version = 0, a9 = 0, a7 = 0;
+                        if (magic[7] == '2') {
+                            aotIn.read(reinterpret_cast<char*>(&version), 4);
+                            aotIn.read(reinterpret_cast<char*>(&a9), 4);
+                            aotIn.read(reinterpret_cast<char*>(&a7), 4);
+                        } else {
+                            aotIn.read(reinterpret_cast<char*>(&a9), 4);
+                            aotIn.read(reinterpret_cast<char*>(&a7), 4);
+                            version = 1;
+                        }
+                        FlipLogger::Log(LogSeverity::Info, "FlipCore",
+                                        "Native build package detected: AOT index v%u (ARM9=%u blocks, ARM7=%u blocks)",
+                                        version, a9, a7);
+                    }
+                } else if (config.romPath.size() >= 6 &&
+                           config.romPath.compare(config.romPath.size() - 6, 6, ".fnrom") == 0) {
+                    FlipLogger::Log(LogSeverity::Warn, "FlipCore",
+                                    "Build payload has no aot_index.bin; booting with runtime JIT only");
+                }
             }
         }
-    }
 
-    std::streamsize romSize = romFile.tellg();
-    if (romSize <= 512) {
-        FlipLogger::Log(LogSeverity::Error, "FlipCore", "ROM file too small (%lld bytes)", static_cast<long long>(romSize));
-        return false;
-    }
-    romFile.seekg(0, std::ios::beg);
+        romSize = romFile.tellg();
+        if (romSize <= 512) {
+            FlipLogger::Log(LogSeverity::Error, "FlipCore", "ROM file too small (%lld bytes)", static_cast<long long>(romSize));
+            return false;
+        }
+        romFile.seekg(0, std::ios::beg);
 
-    auto romBuffer = std::make_unique<melonDS::u8[]>(static_cast<size_t>(romSize));
-    if (!romFile.read(reinterpret_cast<char*>(romBuffer.get()), romSize)) {
-        FlipLogger::Log(LogSeverity::Error, "FlipCore", "Failed to read ROM bytes");
-        return false;
+        romBuffer = std::make_unique<melonDS::u8[]>(static_cast<size_t>(romSize));
+        if (!romFile.read(reinterpret_cast<char*>(romBuffer.get()), romSize)) {
+            FlipLogger::Log(LogSeverity::Error, "FlipCore", "Failed to read ROM bytes");
+            return false;
+        }
+        romFile.close();
     }
-    romFile.close();
 
     // Load existing SRAM save file if present
     melonDS::NDSCart::NDSCartArgs cartArgs;
@@ -112,7 +162,8 @@ bool FlipCoreEngine::LoadAndStart(const CoreLaunchConfig& config) {
 
     auto cart = melonDS::NDSCart::ParseROM(std::move(romBuffer), static_cast<melonDS::u32>(romSize), this, std::move(cartArgs));
     if (!cart) {
-        FlipLogger::Log(LogSeverity::Error, "FlipCore", "NDSCart::ParseROM failed for %s", config.romPath.c_str());
+        FlipLogger::Log(LogSeverity::Error, "FlipCore", "NDSCart::ParseROM failed for %s",
+                        fromFd ? "selected-builds-folder/game.fnrom" : config.romPath.c_str());
         return false;
     }
 
@@ -167,7 +218,7 @@ bool FlipCoreEngine::LoadAndStart(const CoreLaunchConfig& config) {
     std::string bootName = config.romPath;
     const auto lastSlash = bootName.find_last_of("/\\");
     if (lastSlash != std::string::npos) bootName = bootName.substr(lastSlash + 1);
-    if (bootName.size() >= 6 && bootName.compare(bootName.size() - 6, 6, ".fnrom") == 0) {
+    if (fromFd || (bootName.size() >= 6 && bootName.compare(bootName.size() - 6, 6, ".fnrom") == 0)) {
         bootName = "game.nds";
     }
     nds_->SetupDirectBoot(bootName);
