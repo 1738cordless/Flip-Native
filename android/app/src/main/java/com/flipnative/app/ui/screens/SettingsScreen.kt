@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -19,6 +20,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -26,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import com.flipnative.app.BuildConfig
 import com.flipnative.app.data.ReleaseInfo
 import com.flipnative.app.model.AppSettings
+import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.theme.FlipColors
 
 @Composable
@@ -149,18 +153,74 @@ fun SettingsScreen(
             }
         }
 
-        // Player Profile (DS Firmware Nickname)
+        // Player Profile (Click / Press A to edit — never auto-opens keyboard on D-pad scroll!)
+        var editingName by remember { mutableStateOf(false) }
+        var nameRowFocused by remember { mutableStateOf(false) }
         SettingsGroup("Player Profile") {
-            OutlinedTextField(
-                value = settings.playerName,
-                onValueChange = { input ->
-                    val clean = input.filter { it.code in 32..126 }.take(10)
-                    onUpdateSettings(settings.copy(playerName = clean))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(c.bg)
+                    .flipFocusOutline(focused = nameRowFocused, cornerRadius = 12.dp)
+                    .onFocusChanged { nameRowFocused = it.isFocused }
+                    .focusable()
+                    .clickable { editingName = true }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("DS System Name", color = c.textDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        settings.playerName.ifBlank { "Player" },
+                        color = c.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Icon(Icons.Default.Edit, contentDescription = "Edit Name", tint = c.textMuted, modifier = Modifier.size(16.dp))
+            }
+        }
+
+        if (editingName) {
+            var draftName by remember { mutableStateOf(settings.playerName) }
+            val inputFocus = remember { FocusRequester() }
+            LaunchedEffect(Unit) {
+                runCatching { inputFocus.requestFocus() }
+            }
+            AlertDialog(
+                onDismissRequest = { editingName = false },
+                containerColor = c.surface,
+                shape = RoundedCornerShape(18.dp),
+                title = { Text("Edit DS System Name", color = c.text, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+                text = {
+                    OutlinedTextField(
+                        value = draftName,
+                        onValueChange = { input ->
+                            draftName = input.filter { it.code in 32..126 }.take(10)
+                        },
+                        label = { Text("Max 10 characters") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().focusRequester(inputFocus)
+                    )
                 },
-                label = { Text("DS System Name (max 10 chars)") },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            onUpdateSettings(settings.copy(playerName = draftName.ifBlank { "Player" }))
+                            editingName = false
+                        },
+                        shape = RoundedCornerShape(10.dp)
+                    ) { Text("Save", fontWeight = FontWeight.Bold) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { editingName = false }) {
+                        Text("Cancel", color = c.textMuted)
+                    }
+                }
             )
         }
 
