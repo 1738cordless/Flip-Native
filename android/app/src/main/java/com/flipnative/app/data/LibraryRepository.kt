@@ -43,6 +43,7 @@ class LibraryRepository(
                     val system = m.optString("system", "NDS")
                     val icon = decodeIcon(payloadFile.absolutePath)
                     val profile = profileRepo.getProfileForGame(gameCode, cleanTitle, system.contains("DSi"))
+                    val supported = profileRepo.isSupported(gameCode)
                     entriesByKey[gameCode] = GameEntry(
                         id = "build:$gameCode",
                         cleanTitle = cleanTitle,
@@ -56,6 +57,7 @@ class LibraryRepository(
                         arm9AotBlocks = m.optInt("arm9AotBlocks", 0),
                         arm7AotBlocks = m.optInt("arm7AotBlocks", 0),
                         isBuilt = true,
+                        isSupported = supported,
                         icon = icon,
                         profile = profile
                     )
@@ -86,6 +88,7 @@ class LibraryRepository(
                         val profile = profileRepo.getProfileForGame(
                             header.gameCode, cleanTitle, header.system.contains("DSi")
                         )
+                        val supported = profileRepo.isSupported(header.gameCode)
                         entriesByKey[header.gameCode] = GameEntry(
                             id = "direct:${header.gameCode}:${doc.uri}",
                             cleanTitle = cleanTitle,
@@ -97,6 +100,7 @@ class LibraryRepository(
                             sourceUri = doc.uri.toString(),
                             buildDirPath = null,
                             isBuilt = false,
+                            isSupported = supported,
                             icon = header.icon,
                             profile = profile
                         )
@@ -107,8 +111,10 @@ class LibraryRepository(
             }
         }
 
-        val sorted = entriesByKey.values.sortedBy { it.cleanTitle.lowercase() }
-        LogManager.i("Library", "Scan complete: ${sorted.size} games (${sorted.count { it.isBuilt }} native builds)")
+        val sorted = entriesByKey.values.sortedWith(
+            compareByDescending<GameEntry> { it.isSupported }.thenBy { it.cleanTitle.lowercase() }
+        )
+        LogManager.i("Library", "Scan complete: ${sorted.size} games (${sorted.count { it.isSupported }} supported, ${sorted.count { it.isBuilt }} native builds)")
         sorted
     }
 
@@ -165,14 +171,39 @@ class LibraryRepository(
     private fun readNdsHeaderFromUri(uri: Uri): QuickNdsHeader? {
         return runCatching {
             val hdr = ByteArray(512)
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                var read = 0
-                while (read < 512) {
-                    val n = stream.read(hdr, read, 512 - read)
-                    if (n <= 0) break
-                    read += n
+            var iconBitmap: Bitmap? = null
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                java.io.FileInputStream(pfd.fileDescriptor).use { fis ->
+                    val ch = fis.channel
+                    val hdrBuf = java.nio.ByteBuffer.wrap(hdr)
+                    var read = 0
+                    while (read < 512) {
+                        val n = ch.read(hdrBuf)
+                        if (n <= 0) break
+                        read += n
+                    }
+                    if (read < 0x160) return null
+
+                    val bannerOff = (hdr[0x68].toInt() and 0xFF) or
+                        ((hdr[0x69].toInt() and 0xFF) shl 8) or
+                        ((hdr[0x6A].toInt() and 0xFF) shl 16) or
+                        ((hdr[0x6B].toInt() and 0xFF) shl 24)
+
+                    if (bannerOff > 0 && bannerOff.toLong() + 0x240L <= ch.size()) {
+                        val iconData = ByteArray(512 + 32)
+                        ch.position(bannerOff.toLong() + 0x20L)
+                        val iconBuf = java.nio.ByteBuffer.wrap(iconData)
+                        var iconRead = 0
+                        while (iconRead < iconData.size) {
+                            val n = ch.read(iconBuf)
+                            if (n <= 0) break
+                            iconRead += n
+                        }
+                        if (iconRead == iconData.size) {
+                            iconBitmap = decodeNdsIconBytes(iconData)
+                        }
+                    }
                 }
-                if (read < 0x160) return null
             } ?: return null
 
             val gameCode = String(hdr, 0x0C, 4, Charsets.US_ASCII).trim('\u0000')
@@ -182,7 +213,37 @@ class LibraryRepository(
                 3 -> "DSi-Exclusive"
                 else -> "NDS"
             }
-            QuickNdsHeader(gameCode = gameCode.ifBlank { "XXXX" }, system = sys, icon = null)
+            QuickNdsHeader(gameCode = gameCode.ifBlank { "XXXX" }, system = sys, icon = iconBitmap)
         }.getOrNull()
+    }
+
+    private fun decodeNdsIconBytes(data: ByteArray): Bitmap {
+        val palette = IntArray(16)
+        palette[0] = 0x00000000
+        for (i in 1 until 16) {
+            val lo = data[512 + i * 2].toInt() and 0xFF
+            val hi = data[512 + i * 2 + 1].toInt() and 0xFF
+            val c = lo or (hi shl 8)
+            val r = ((c and 0x1F) * 255) / 31
+            val g = (((c shr 5) and 0x1F) * 255) / 31
+            val b = (((c shr 10) and 0x1F) * 255) / 31
+            palette[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        val pixels = IntArray(32 * 32)
+        for (ty in 0 until 4) {
+            for (tx in 0 until 4) {
+                val tileBase = (ty * 4 + tx) * 32
+                for (py in 0 until 8) {
+                    for (px in 0 until 8 step 2) {
+                        val b = data[tileBase + py * 4 + (px / 2)].toInt() and 0xFF
+                        val gx = tx * 8 + px
+                        val gy = ty * 8 + py
+                        pixels[gy * 32 + gx] = palette[b and 0x0F]
+                        pixels[gy * 32 + gx + 1] = palette[(b shr 4) and 0x0F]
+                    }
+                }
+            }
+        }
+        return Bitmap.createBitmap(pixels, 32, 32, Bitmap.Config.ARGB_8888)
     }
 }

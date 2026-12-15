@@ -224,7 +224,8 @@ class MainActivity : ComponentActivity() {
                                     onRefresh = { rescanLibrary() },
                                     onPlayGame = { launchGame(it) },
                                     onOpenBuild = { buildTargetState.value = it },
-                                    onOpenProfile = { profileTargetState.value = it }
+                                    onOpenProfile = { profileTargetState.value = it },
+                                    onShareLogs = { LogManager.shareLogs(this@MainActivity) }
                                 )
                                 MainTab.SETTINGS -> SettingsScreen(
                                     settings = settings,

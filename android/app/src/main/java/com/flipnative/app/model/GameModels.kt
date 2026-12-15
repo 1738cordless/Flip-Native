@@ -67,6 +67,7 @@ data class GameEntry(
     val arm9AotBlocks: Int = 0,
     val arm7AotBlocks: Int = 0,
     val isBuilt: Boolean = false,
+    val isSupported: Boolean = true,
     val icon: Bitmap? = null,
     val profile: GameProfile
 )

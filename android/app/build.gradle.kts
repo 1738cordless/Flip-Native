@@ -13,8 +13,8 @@ android {
         applicationId = "com.flipnative.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-alpha"
+        versionCode = 2
+        versionName = "0.1.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -25,6 +25,14 @@ android {
                 cppFlags += listOf("-O3", "-fexceptions", "-frtti")
                 arguments += listOf("-DANDROID_STL=c++_shared")
             }
+        }
+    }
+
+    applicationVariants.all {
+        val vName = versionName
+        outputs.all {
+            val out = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
+            out?.outputFileName = "flip-native.${vName}.apk"
         }
     }
 

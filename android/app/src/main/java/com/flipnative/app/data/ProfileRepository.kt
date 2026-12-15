@@ -25,6 +25,8 @@ class ProfileRepository(private val context: Context) {
 
     fun getBundledProfileCount(): Int = bundledProfiles.size
 
+    fun isSupported(gameCode: String): Boolean = bundledProfiles.containsKey(gameCode)
+
     fun getProfileForGame(gameCode: String, cleanTitle: String, isDsiEnhanced: Boolean): GameProfile {
         userOverrides[gameCode]?.let { return it }
         bundledProfiles[gameCode]?.let { return it }
