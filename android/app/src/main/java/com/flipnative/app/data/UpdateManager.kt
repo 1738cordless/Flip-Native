@@ -9,7 +9,7 @@ import androidx.core.content.FileProvider
 import com.flipnative.app.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
+import org.json.JSONArray
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -21,7 +21,8 @@ data class ReleaseInfo(
     val apkDownloadUrl: String,
     val apkName: String,
     val apkSizeBytes: Long,
-    val isNewer: Boolean
+    val isNewer: Boolean,
+    val pendingBuild: Boolean = false
 )
 
 data class DownloadProgress(
@@ -31,70 +32,113 @@ data class DownloadProgress(
 )
 
 object UpdateManager {
-    private const val LATEST_RELEASE_API = "https://api.github.com/repos/1738cordless/Flip-Native/releases/latest"
+    private const val RELEASES_API = "https://api.github.com/repos/1738cordless/Flip-Native/releases?per_page=15"
+    private const val TAGS_API = "https://api.github.com/repos/1738cordless/Flip-Native/tags?per_page=15"
 
     suspend fun checkForUpdate(): Result<ReleaseInfo> = withContext(Dispatchers.IO) {
         runCatching {
-            val conn = (URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 10_000
-                readTimeout = 10_000
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "FlipNative/${BuildConfig.VERSION_NAME}")
-            }
-            val code = conn.responseCode
-            if (code == 404) {
-                // No GitHub Release published yet — report up to date cleanly
-                return@runCatching ReleaseInfo(
-                    tagName = "v${BuildConfig.VERSION_NAME}-alpha",
-                    versionName = BuildConfig.VERSION_NAME,
-                    releaseNotes = "You are running the latest Flip Native build.",
-                    apkDownloadUrl = "",
-                    apkName = "flip-native.${BuildConfig.VERSION_NAME}.apk",
-                    apkSizeBytes = 0L,
-                    isNewer = false
-                )
-            }
-            if (code !in 200..299) {
-                error("GitHub API returned HTTP $code")
-            }
+            // 1. Check ALL GitHub Releases (including -alpha / -beta / prereleases!)
+            var bestRelease: ReleaseInfo? = null
+            val relBody = httpGet(RELEASES_API)
+            if (relBody != null) {
+                val arr = JSONArray(relBody)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    if (obj.optBoolean("draft", false)) continue
+                    val tag = obj.optString("tag_name", "")
+                    val ver = normalizeVersion(tag)
+                    if (ver.isBlank()) continue
 
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            conn.disconnect()
+                    val assets = obj.optJSONArray("assets")
+                    var apkUrl = ""
+                    var apkName = "flip-native.$ver.apk"
+                    var apkSize = 0L
+                    if (assets != null) {
+                        for (j in 0 until assets.length()) {
+                            val a = assets.getJSONObject(j)
+                            val name = a.optString("name", "")
+                            if (name.endsWith(".apk", ignoreCase = true)) {
+                                apkUrl = a.optString("browser_download_url", "")
+                                apkName = name
+                                apkSize = a.optLong("size", 0L)
+                                break
+                            }
+                        }
+                    }
 
-            val json = JSONObject(body)
-            val tagName = json.optString("tag_name", "v${BuildConfig.VERSION_NAME}")
-            val cleanVer = normalizeVersion(tagName)
-            val notes = json.optString("body", "").ifBlank { "Performance, stability, and UI improvements." }
-            val assets = json.optJSONArray("assets")
+                    val candidate = ReleaseInfo(
+                        tagName = tag,
+                        versionName = ver,
+                        releaseNotes = obj.optString("body", "").ifBlank { "Flip Native $tag update." },
+                        apkDownloadUrl = apkUrl,
+                        apkName = apkName,
+                        apkSizeBytes = apkSize,
+                        isNewer = isRemoteVersionNewer(BuildConfig.VERSION_NAME, ver),
+                        pendingBuild = apkUrl.isBlank()
+                    )
 
-            var apkUrl = ""
-            var apkName = "flip-native.$cleanVer.apk"
-            var apkSize = 0L
-            if (assets != null) {
-                for (i in 0 until assets.length()) {
-                    val a = assets.getJSONObject(i)
-                    val name = a.optString("name", "")
-                    if (name.endsWith(".apk", ignoreCase = true)) {
-                        apkUrl = a.optString("browser_download_url", "")
-                        apkName = name
-                        apkSize = a.optLong("size", 0L)
-                        break
+                    if (bestRelease == null || isRemoteVersionNewer(bestRelease!!.versionName, candidate.versionName)) {
+                        bestRelease = candidate
                     }
                 }
             }
 
-            val newer = isRemoteVersionNewer(BuildConfig.VERSION_NAME, cleanVer) && apkUrl.isNotBlank()
-            LogManager.i("Updater", "Checked updates: current=${BuildConfig.VERSION_NAME}, latest=$cleanVer (newer=$newer)")
-            ReleaseInfo(
-                tagName = tagName,
-                versionName = cleanVer,
-                releaseNotes = notes,
-                apkDownloadUrl = apkUrl,
-                apkName = apkName,
-                apkSizeBytes = apkSize,
-                isNewer = newer
+            // 2. Also check GitHub Tags so alpha tags without a published release yet are still detected!
+            val tagsBody = httpGet(TAGS_API)
+            if (tagsBody != null) {
+                val arr = JSONArray(tagsBody)
+                for (i in 0 until arr.length()) {
+                    val tag = arr.getJSONObject(i).optString("name", "")
+                    val ver = normalizeVersion(tag)
+                    if (ver.isBlank()) continue
+                    if (bestRelease == null || isRemoteVersionNewer(bestRelease!!.versionName, ver)) {
+                        // Tag is newer than any published release — APK may still be building on GitHub Actions
+                        bestRelease = ReleaseInfo(
+                            tagName = tag,
+                            versionName = ver,
+                            releaseNotes = "Tag $tag is published on GitHub. Its APK is currently building — check again in a moment!",
+                            apkDownloadUrl = "",
+                            apkName = "flip-native.$ver.apk",
+                            apkSizeBytes = 0L,
+                            isNewer = isRemoteVersionNewer(BuildConfig.VERSION_NAME, ver),
+                            pendingBuild = true
+                        )
+                    }
+                }
+            }
+
+            val result = bestRelease ?: ReleaseInfo(
+                tagName = "v${BuildConfig.VERSION_NAME}-alpha",
+                versionName = BuildConfig.VERSION_NAME,
+                releaseNotes = "You are on the latest version.",
+                apkDownloadUrl = "",
+                apkName = "flip-native.${BuildConfig.VERSION_NAME}.apk",
+                apkSizeBytes = 0L,
+                isNewer = false
             )
+            LogManager.i("Updater", "Update check: local=${BuildConfig.VERSION_NAME}, remote=${result.versionName} (${result.tagName}), newer=${result.isNewer}, pending=${result.pendingBuild}")
+            result
+        }
+    }
+
+    private fun httpGet(urlStr: String): String? {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "FlipNative/${BuildConfig.VERSION_NAME}")
+        }
+        return try {
+            val code = conn.responseCode
+            if (code in 200..299) {
+                conn.inputStream.bufferedReader().use { it.readText() }
+            } else {
+                LogManager.w("Updater", "HTTP $code from $urlStr")
+                null
+            }
+        } finally {
+            conn.disconnect()
         }
     }
 
@@ -104,8 +148,8 @@ object UpdateManager {
         onProgress: (DownloadProgress) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            require(release.apkDownloadUrl.isNotBlank()) { "APK is not attached to ${release.tagName} yet." }
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            // Clean old cached APKs
             updatesDir.listFiles()?.forEach { it.delete() }
             val outFile = File(updatesDir, release.apkName)
 

@@ -7,13 +7,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -22,7 +22,7 @@ import com.flipnative.app.BuildConfig
 import com.flipnative.app.data.DownloadProgress
 import com.flipnative.app.data.ReleaseInfo
 import com.flipnative.app.data.UpdateManager
-import com.flipnative.app.ui.theme.*
+import com.flipnative.app.ui.theme.FlipColors
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -32,19 +32,21 @@ fun UpdateSheet(
     initialRelease: ReleaseInfo?,
     onDismiss: () -> Unit
 ) {
+    val c = FlipColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var release by remember { mutableStateOf(initialRelease) }
-    var checking by remember { mutableStateOf(initialRelease == null) }
+    var checking by remember { mutableStateOf(true) }
     var downloading by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<DownloadProgress?>(null) }
     var downloadedApk by remember { mutableStateOf<File?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
-        if (release == null) {
-            checking = true
+    fun runCheck() {
+        errorMsg = null
+        checking = true
+        scope.launch {
             UpdateManager.checkForUpdate()
                 .onSuccess { release = it }
                 .onFailure { errorMsg = it.message ?: "Could not reach GitHub" }
@@ -52,9 +54,11 @@ fun UpdateSheet(
         }
     }
 
+    LaunchedEffect(Unit) { runCheck() }
+
     ModalBottomSheet(
         onDismissRequest = { if (!downloading) onDismiss() },
-        containerColor = FlipSurface,
+        containerColor = c.surface,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
@@ -65,10 +69,15 @@ fun UpdateSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(24.dp))
-                Column {
-                    Text("Flip Native Updater", color = FlipText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("Installed: v${BuildConfig.VERSION_NAME}", color = FlipTextMuted, fontSize = 12.sp)
+                Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = c.primary, modifier = Modifier.size(24.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Flip Native Updater", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Installed: v${BuildConfig.VERSION_NAME}", color = c.textMuted, fontSize = 12.sp)
+                }
+                if (!checking && !downloading) {
+                    IconButton(onClick = { runCheck() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Recheck", tint = c.textMuted)
+                    }
                 }
             }
 
@@ -78,22 +87,13 @@ fun UpdateSheet(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.padding(vertical = 12.dp)
                 ) {
-                    CircularProgressIndicator(color = FlipPrimary, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                    Text("Checking GitHub releases...", color = FlipTextMuted, fontSize = 13.sp)
+                    CircularProgressIndicator(color = c.primary, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    Text("Checking GitHub releases & tags...", color = c.textMuted, fontSize = 13.sp)
                 }
             } else if (errorMsg != null) {
-                Text(errorMsg!!, color = FlipRed, fontSize = 13.sp)
+                Text(errorMsg!!, color = c.danger, fontSize = 13.sp)
                 OutlinedButton(
-                    onClick = {
-                        errorMsg = null
-                        checking = true
-                        scope.launch {
-                            UpdateManager.checkForUpdate()
-                                .onSuccess { release = it }
-                                .onFailure { errorMsg = it.message ?: "Update check failed" }
-                            checking = false
-                        }
-                    },
+                    onClick = { runCheck() },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 ) { Text("Retry") }
@@ -104,35 +104,45 @@ fun UpdateSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(FlipBg)
-                            .border(1.dp, FlipBorder, RoundedCornerShape(16.dp))
+                            .background(c.bg)
+                            .border(1.dp, c.border, RoundedCornerShape(16.dp))
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            "v${BuildConfig.VERSION_NAME}  →  v${rel.versionName}",
-                            color = FlipPrimary,
+                            "v${BuildConfig.VERSION_NAME}  →  ${rel.tagName}",
+                            color = c.text,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
                         )
-                        Text(rel.releaseNotes, color = FlipTextMuted, fontSize = 12.sp, maxLines = 6)
+                        Text(rel.releaseNotes, color = c.textMuted, fontSize = 12.sp, maxLines = 6)
                     }
 
-                    if (downloading) {
+                    if (rel.pendingBuild) {
+                        OutlinedButton(
+                            onClick = { runCheck() },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("APK Building — Check Again", fontWeight = FontWeight.Bold)
+                        }
+                    } else if (downloading) {
                         val p = progress
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             LinearProgressIndicator(
                                 progress = { p?.fraction ?: 0f },
                                 modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                                color = FlipPrimary,
-                                trackColor = FlipSurfaceVariant
+                                color = c.primary,
+                                trackColor = c.surfaceVariant
                             )
                             val mbDone = (p?.downloadedBytes ?: 0L) / (1024f * 1024f)
                             val mbTot = (p?.totalBytes ?: 0L) / (1024f * 1024f)
                             Text(
                                 if (mbTot > 0f) "Downloading %.1f / %.1f MB (%d%%)".format(mbDone, mbTot, ((p?.fraction ?: 0f) * 100).toInt())
                                 else "Downloading %.1f MB...".format(mbDone),
-                                color = FlipTextMuted,
+                                color = c.textMuted,
                                 fontSize = 12.sp
                             )
                         }
@@ -187,16 +197,16 @@ fun UpdateSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(FlipBg)
-                            .border(1.dp, FlipBorder, RoundedCornerShape(16.dp))
+                            .background(c.bg)
+                            .border(1.dp, c.border, RoundedCornerShape(16.dp))
                             .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = FlipPrimary)
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = c.primary)
                         Column {
-                            Text("Up to Date", color = FlipText, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            Text("Flip Native v${BuildConfig.VERSION_NAME} is the latest version.", color = FlipTextMuted, fontSize = 12.sp)
+                            Text("Up to Date", color = c.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Flip Native v${BuildConfig.VERSION_NAME} is the latest build.", color = c.textMuted, fontSize = 12.sp)
                         }
                     }
                 }
