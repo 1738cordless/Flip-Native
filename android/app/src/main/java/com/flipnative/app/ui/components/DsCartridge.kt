@@ -121,11 +121,10 @@ fun buildDsCartridgePath(size: Size, r: Float, rBottomLeft: Float): Path {
  * 1:1 Nintendo DS cartridge cover used across the library grid, the floating game popup,
  * and the launch screen.
  *
- * The shell, bevels, notches and printed NINTENDO DS header band come from the authentic
- * DS cartridge front texture, with crisp supplied DS logo artwork. The label's transparent
- * art window is backed by a separate layer: the game's cover art is shown when present,
- * otherwise a plain black label with the crisp ROM icon and a "COVER ART MISSING" note.
- * The placeholder image from the 3D model is never bundled or shown.
+ * Profiled games use bundled authentic DS cartridge front scans (full plastic shell + printed
+ * label with header, game art, ESRB/PEGI badge, Nintendo logo, Official Seal and NTR/TWL code)
+ * at exact 517×564 card proportions. Unknown/unprofiled games fall back to the DS shell texture
+ * with a clean missing-cover label. The placeholder image from the 3D model is never bundled.
  */
 @Composable
 fun DsCartridgeCover(
@@ -136,8 +135,8 @@ fun DsCartridgeCover(
 ) {
     val context = LocalContext.current
     val grayMatrix = remember { ColorMatrix().apply { setToSaturation(0f) } }
-    val coverArt = remember(game.id, game.gameCode) {
-        loadOptionalCover(context, game.gameCode)
+    val cartScan = remember(game.id, game.gameCode) {
+        loadCartScan(context, game.gameCode)
     }
 
     BoxWithConstraints(
@@ -148,10 +147,27 @@ fun DsCartridgeCover(
         val k = (w / 112.dp).coerceIn(0.56f, 1.32f)
         val corner = 5.dp * k
         val blCorner = 9.5.dp * k
-        val shape = remember(corner, blCorner) {
-            DsCartridgeShape(cornerRadius = corner, bottomLeftRadius = blCorner)
-        }
-
+        if (cartScan != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .dsCartridgeFocusOutline(
+                        focused = focused,
+                        cornerRadius = corner,
+                        bottomLeftRadius = blCorner,
+                        unfocusedColor = Color.Transparent
+                    )
+            ) {
+                Image(
+                    bitmap = cartScan.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    filterQuality = FilterQuality.High,
+                    colorFilter = if (unsupported) ColorFilter.colorMatrix(grayMatrix) else null,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        } else {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -183,15 +199,7 @@ fun DsCartridgeCover(
                             .background(Color(0xFF050506)),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (coverArt != null && !unsupported) {
-                            Image(
-                                bitmap = coverArt.asImageBitmap(),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                filterQuality = FilterQuality.High,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
+                        run {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(4.dp * k)
@@ -315,13 +323,18 @@ fun DsCartridgeCover(
                 modifier = Modifier.fillMaxSize()
             )
         }
+        }
     }
 }
 
-private fun loadOptionalCover(context: Context, gameCode: String): Bitmap? {
+private fun loadCartScan(context: Context, gameCode: String): Bitmap? {
     val code = gameCode.trim().uppercase()
     if (code.isBlank()) return null
-    // 1) User-provided cover override in app storage
+    // 1) Bundled authentic Nintendo DS cartridge front scan (full shell + label)
+    runCatching {
+        context.assets.open("carts/$code.webp").use { stream -> BitmapFactory.decodeStream(stream) }
+    }.getOrNull()?.let { return it }
+    // 2) Optional user-provided override in app storage
     val dir = File(context.filesDir, "covers")
     val candidates = listOf(
         File(dir, "$code.png"),
@@ -333,12 +346,7 @@ private fun loadOptionalCover(context: Context, gameCode: String): Bitmap? {
     if (file != null) {
         runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()?.let { return it }
     }
-    // 2) Bundled cartridge-label cover art (cropped under the printed DS header, no duplicate banner)
-    return runCatching {
-        context.assets.open("covers/$code.jpg").use { stream ->
-            BitmapFactory.decodeStream(stream)
-        }
-    }.getOrNull()
+    return null
 }
 
 /**
