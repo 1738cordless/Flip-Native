@@ -625,7 +625,6 @@ class MainActivity : ComponentActivity() {
                     val activeSection by activeSectionState
                     Scaffold(
                         containerColor = c.bg,
-                        snackbarHost = { SnackbarHost(snackbarHostState) },
                         topBar = {
                             // Ultra-Compact Sleek Top Bar (Library & Settings on left; Clean Time, Battery %, Refresh on right)
                             Row(
@@ -798,6 +797,33 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                // App-wide themed snackbar (visible on every screen, including sub-screens)
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 18.dp)
+                ) { data ->
+                    Box(
+                        modifier = Modifier
+                            .padding(bottom = 4.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(c.surfaceElevated)
+                            .border(1.dp, c.borderStrong, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 16.dp, vertical = 11.dp)
+                    ) {
+                        Text(
+                            data.visuals.message,
+                            color = c.text,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.2.sp,
+                            maxLines = 2
+                        )
+                    }
+                }
+                }
+
                 // Clean Floating Double-B Exit Toast Pill
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                     AnimatedVisibility(
@@ -807,7 +833,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Box(
                             modifier = Modifier
-                                .padding(bottom = 26.dp)
+                                .padding(bottom = 72.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(c.primary)
                                 .padding(horizontal = 18.dp, vertical = 9.dp)

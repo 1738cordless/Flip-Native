@@ -46,9 +46,9 @@ fun TouchControlsOverlay(
 ) {
     if (!showControls) return
     val k = scale.coerceIn(0.8f, 1.4f)
-    val cluster = 138.dp * k
-    val keySize = 44.dp * k
-    val abxySize = 46.dp * k
+    val cluster = 152.dp * k
+    val keySize = 48.dp * k
+    val abxySize = 48.dp * k
     val haptic = LocalHapticFeedback.current
     val wrappedChange: (DsButton, Boolean) -> Unit = { btn, down ->
         if (down && hapticsEnabled) {
@@ -161,24 +161,28 @@ private fun MinimalKey(
     accent: Color = Color.White,
     fontSize: androidx.compose.ui.unit.TextUnit = 14.sp
 ) {
+    var pressed by remember { mutableStateOf(false) }
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(Color(0x550A0E17))
-            .border(1.dp, accent.copy(alpha = 0.45f), CircleShape)
+            .background(if (pressed) accent.copy(alpha = 0.30f) else Color(0x550A0E17))
+            .border(1.dp, accent.copy(alpha = if (pressed) 1f else 0.45f), CircleShape)
             .pointerInput(button) {
                 detectTapGestures(
                     onPress = {
+                        pressed = true
                         onButtonChange(button, true)
-                        tryAwaitRelease()
-                        onButtonChange(button, false)
+                        try { tryAwaitRelease() } finally {
+                            pressed = false
+                            onButtonChange(button, false)
+                        }
                     }
                 )
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold, fontSize = fontSize)
+        Text(label, color = if (pressed) Color.White else Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold, fontSize = fontSize)
     }
 }
 
@@ -189,25 +193,29 @@ private fun MinimalShoulder(
     onButtonChange: (DsButton, Boolean) -> Unit,
     k: Float = 1f
 ) {
+    var pressed by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .width(66.dp * k)
             .height(30.dp * k)
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0x550A0E17))
-            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .background(if (pressed) Color(0xFF1B2233) else Color(0x550A0E17))
+            .border(1.dp, Color.White.copy(alpha = if (pressed) 0.85f else 0.35f), RoundedCornerShape(12.dp))
             .pointerInput(button) {
                 detectTapGestures(
                     onPress = {
+                        pressed = true
                         onButtonChange(button, true)
-                        tryAwaitRelease()
-                        onButtonChange(button, false)
+                        try { tryAwaitRelease() } finally {
+                            pressed = false
+                            onButtonChange(button, false)
+                        }
                     }
                 )
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        Text(label, color = Color.White.copy(alpha = if (pressed) 1f else 0.9f), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
     }
 }
 
@@ -217,23 +225,27 @@ private fun MinimalPill(
     button: DsButton,
     onButtonChange: (DsButton, Boolean) -> Unit
 ) {
+    var pressed by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0x550A0E17))
-            .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+            .background(if (pressed) Color(0xFF1B2233) else Color(0x550A0E17))
+            .border(1.dp, Color.White.copy(alpha = if (pressed) 0.8f else 0.3f), RoundedCornerShape(10.dp))
             .pointerInput(button) {
                 detectTapGestures(
                     onPress = {
+                        pressed = true
                         onButtonChange(button, true)
-                        tryAwaitRelease()
-                        onButtonChange(button, false)
+                        try { tryAwaitRelease() } finally {
+                            pressed = false
+                            onButtonChange(button, false)
+                        }
                     }
                 )
             }
             .padding(horizontal = 12.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = Color.White.copy(alpha = if (pressed) 1f else 0.85f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
     }
 }

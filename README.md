@@ -7,7 +7,7 @@
 </p>
 
 <p>
-  <img alt="Release" src="https://img.shields.io/badge/release-0.1.30--alpha-FFFFFF?style=for-the-badge">
+  <img alt="Release" src="https://img.shields.io/badge/release-0.1.31--alpha-FFFFFF?style=for-the-badge">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android%208.0%2B%20(ARM64)-34D399?style=for-the-badge">
   <img alt="Systems" src="https://img.shields.io/badge/systems-DS%20%7C%20DSi--Enhanced-818CF8?style=for-the-badge">
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=for-the-badge">
@@ -23,7 +23,7 @@
 </div>
 
 > [!NOTE]
-> **Flip Native `0.1.30-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
+> **Flip Native `0.1.31-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
 
 ## Contents
 
@@ -56,6 +56,7 @@ Powered by an ARM64 JIT native C++ core, pre-warmed OpenGL ES 3.0 shader profile
 - **v0.1.28 — Profile Picture Studio Layout & Emulator Comfort Pack** — Profile Picture page is now a clean two-pane studio: live demo with active/candidate icon and profile name on the left, icon browser on the right with fixed 96dp square tiles (exact 3×32 / 2×48 pixel scaling), 4×3 pages, All/DS/3DS filters and controller focus restored on open. Added Jump Back In recently played shelf with tracking, random-game shuffle button, Recently Played Shelf setting, DS lid-close Sleep Mode toggle with on-screen sleep pill, hold-to-blow MIC pill for touch players, and touch control sizing (Compact/Standard/Large) plus Left-Handed layout.
 - **v0.1.29 — Real 3D Spinning Cartridge** — The bento game-menu cartridge is now an actual 3D model rendered on-device with OpenGL ES 3.0 through a TextureView EGL host: authentic DS shell, bevel, thickness, back shell with contacts, gentle lighting and a slow full 360° spin. The front face is replaced at runtime with each game's existing 517×564 cartridge cover (rounded shell silhouette, or a clean generated label for unknown titles), inset inside the 3D bevel so it never floats or clips. Uses the LittleNGVFX template credited in README.
 - **v0.1.30 — Clean 3D Cartridge & Refined Game Menu** — 3D cartridge now uses the template's own single shell silhouette with the game label mapped inside its real front window (no overlaid cover, doubled edges or stacked curves), back-face culling for clean side/back views, an expanded label quad tucked under the frame/header (no parallax hairline seam, footer fully visible), neutralised shell header print (no white sliver at near-edge angles), and true 3×3 box-filter supersampled anti-aliasing with mipmapped textures. Game menu refined: compact 38dp Build/Play pill with visible controller focus ring and working A-confirm, cleaner bento tiles, unified copy, tighter spacing, single status chip, tinted emphasis, card-styled config toggles, modal-safe scrim, and hardened EGL/FBO/cover-upload lifecycle.
+- **v0.1.31 — Solid One-Piece 3D Cartridge & App-Wide UI Overhaul** — 3D cartridge rebuilt as a watertight, beveled solid body (front cover cap, template back shell, continuous side walls and bevels) so sides are never hollow, missing or stacked. Seven audit subagents informed a broad UI pass: higher-contrast dim text across all palettes, app-wide themed snackbar visible on every screen, library empty/loading/no-match polish with ghost cartridges and controller-focusable CTAs, aligned header rails, animated recent-shelf focus, readable Settings controls and theme cards, flexible profile icon tiles, cleaner Profile caption, 4:3 save-state thumbnails with guided empty state and overwrite labeling, clearer Exit vs Close, Touch control pressed states with larger keys, clearer keyboard selection, and Build Library/dialog focus fixes.
 - **Single Build in Your Chosen Builds Folder** — When a Builds folder is selected in Settings, native compilation streams `game.fnrom`, `aot_index.bin` and `build_manifest.json` directly into that folder only (one build, no duplicate in app storage), the library discovers builds from that folder, and games launch straight from its payload via a SAF file descriptor (no cache copy). App storage is used only as a fallback if the selected folder is unavailable.
 - **OLED-black Game Canvas** — Every single-screen layout (Stacked, Side-by-Side, Hybrid, Book, Single Focus) renders over pure `#000000` OLED black, including dual-screen Presentation displays.
 - **Controller-Friendly In-Game Menu** — The quick menu is fully navigable with D-pad/stick and A/B, opens on the first save slot, and features four clean Save State slots with live SAVED/EMPTY status at the top, inline save/load feedback, Resume on the left and equal-size Exit Game right beside it, and clear Mic Blow / Close Lid explanations.
@@ -106,7 +107,7 @@ Powered by an ARM64 JIT native C++ core, pre-warmed OpenGL ES 3.0 shader profile
 
 <!-- FLIPNATIVE begin: Supported games table generated from profiles/games.tsv -->
 
-Flip Native **0.1.30-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
+Flip Native **0.1.31-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
 
 | Game | Game Code | System | Shader Profile | Default Layout | Battery Profile | Status |
 |---|---|---|---|---|---|---|
@@ -191,4 +192,4 @@ Requirements: JDK 17, Android SDK 35, Android NDK 28 (or 26), CMake 3.22.1.
 
 > Profile icons: Nintendo DS and 3DS home-screen icon sprites from VGMuseum's icon galleries (extracted by DanTheMan827).
 
-> 3D cartridge: Nintendo DS cartridge template by @littlengvfx (LittleNGVFX), rendered with a custom OpenGL ES 3.0 TextureView renderer; the front face is replaced at runtime with Flip Native's own 517×564 cartridge covers.
+> 3D cartridge: DS cartridge design/textures inspired by the LittleNGVFX template by @littlengvfx, rebuilt as a watertight beveled solid and rendered with a custom OpenGL ES 3.0 TextureView renderer; the front face uses Flip Native's own 517×564 cartridge covers and the back uses the template back texture.

@@ -367,6 +367,7 @@ private class CartridgeGlRenderer(private val appContext: Context) {
     private val primitives = ArrayList<GpuPrimitive>()
     private var frontTex = 0
     private var shellTex = 0
+    private var sideTex = 0
     private var backTex = 0
     private var coverTex = 0
     private var glReady = false
@@ -467,10 +468,10 @@ private class CartridgeGlRenderer(private val appContext: Context) {
             runCatching { GLES30.glDeleteBuffers(1, intArrayOf(p.vbo), 0); GLES30.glDeleteBuffers(1, intArrayOf(p.ibo), 0) }
         }
         primitives.clear()
-        listOf(frontTex, shellTex, backTex, coverTex).forEach { t ->
+        listOf(frontTex, shellTex, sideTex, backTex, coverTex).forEach { t ->
             if (t != 0) runCatching { GLES30.glDeleteTextures(1, intArrayOf(t), 0) }
         }
-        frontTex = 0; shellTex = 0; backTex = 0; coverTex = 0
+        frontTex = 0; shellTex = 0; sideTex = 0; backTex = 0; coverTex = 0
         if (fbo != 0) runCatching { GLES30.glDeleteFramebuffers(1, intArrayOf(fbo), 0) }
         if (fboColorTex != 0) runCatching { GLES30.glDeleteTextures(1, intArrayOf(fboColorTex), 0) }
         if (fboDepth != 0) runCatching { GLES30.glDeleteRenderbuffers(1, intArrayOf(fboDepth), 0) }
@@ -510,10 +511,9 @@ private class CartridgeGlRenderer(private val appContext: Context) {
         maxFboDim = minOf(maxRb[0].coerceAtLeast(1024), maxTex[0].coerceAtLeast(1024))
 
         loadModel()
-        frontTex = loadAssetTexture("cart3d/front.png", linear = true)
-        shellTex = loadAssetTexture("cart3d/shell.png", linear = true)
+        sideTex = loadAssetTexture("cart3d/side.png", linear = false)
         backTex = loadAssetTexture("cart3d/back.png", linear = true)
-        glReady = primitives.isNotEmpty() && frontTex != 0 && shellTex != 0 && backTex != 0
+        glReady = primitives.isNotEmpty() && sideTex != 0 && backTex != 0
         return glReady
     }
 
@@ -694,15 +694,14 @@ private class CartridgeGlRenderer(private val appContext: Context) {
             val isLabel = p.material == 4
             if (isLabel && (!frontVisible || coverTex == 0)) continue
             val tex = when (p.material) {
-                0 -> shellTex      // plastic shell (header print neutralised)
-                3 -> frontTex      // printed NINTENDO DS header plate
-                1, 2 -> backTex
-                4 -> coverTex
+                4 -> coverTex      // authentic 517×564 front cover on the solid front cap
+                7 -> backTex       // template back shell + contacts texture
+                5 -> sideTex       // solid beveled side walls
                 else -> backTex
             }
             if (tex == 0) continue
-            val discard = if (p.material == 0 || p.material == 3 || isLabel) 1f else 0f
-            val tint = if (p.material == 2 || isLabel) 1f else 0f
+            val discard = if (isLabel) 1f else 0f
+            val tint = if (isLabel) 1f else 0f
             drawPrimitive(p.vbo, p.ibo, p.indexCount, tex, discard, tint)
         }
 
@@ -781,37 +780,42 @@ private class CartridgeGlRenderer(private val appContext: Context) {
 }
 
 /**
- * Builds the label sticker texture that sits inside the template's transparent
- * front window (below the shell-printed NINTENDO DS header):
- *  - known games: crops the label art + footer strip from the bundled 517×564 cart scan.
- *  - unknown games: draws a clean DS-style art + footer label from title and ROM icon.
+ * Builds the full 517×564 front face texture for the solid 3D cartridge body:
+ * known games use the authentic bundled cart scan directly, unknown titles get a
+ * clean DS-style generated face (header, title/icon art and footer).
  */
 private fun buildCoverBitmap(context: Context, spec: CoverSpec): Bitmap {
     val w = 1024
-    val h = 966
+    val h = 1117   // true 517:564 DS cartridge front proportions
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(out)
     val scan = runCatching { loadCartScan(context, spec.code, spec.title) }.getOrNull()
     if (scan != null) {
-        val sw = scan.width.toFloat(); val sh = scan.height.toFloat()
-        // Label backing proportions measured against the authentic 517×564 cartridge
-        val src = android.graphics.Rect(
-            (sw * 0.0735f).toInt(), (sh * 0.1950f).toInt(),
-            (sw * 0.9226f).toInt(), (sh * 0.8950f).toInt()
-        )
+        val src = android.graphics.Rect(0, 0, scan.width, scan.height)
         val dst = android.graphics.Rect(0, 0, w, h)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(scan, src, dst, paint)
     } else {
+        // Shell
+        canvas.drawColor(AndroidColor.rgb(36, 39, 45))
+        // Header strip
+        val header = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.WHITE }
+        canvas.drawRect(w * 0.06f, h * 0.05f, w * 0.94f, h * 0.155f, header)
+        val hText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AndroidColor.rgb(22, 22, 26); textSize = 48f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("NINTENDO DS", w / 2f, h * 0.123f, hText)
+        // Art
         val hash = abs(spec.title.hashCode())
         val c1 = AndroidColor.HSVToColor(floatArrayOf((hash % 360).toFloat(), 0.55f, 0.48f))
         val c2 = AndroidColor.HSVToColor(floatArrayOf(((hash / 360) % 360).toFloat(), 0.62f, 0.20f))
         val art = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, 0f, w.toFloat(), h * 0.86f, c1, c2, Shader.TileMode.CLAMP)
+            shader = LinearGradient(0f, h * 0.16f, w.toFloat(), h * 0.84f, c1, c2, Shader.TileMode.CLAMP)
         }
-        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), art)
+        canvas.drawRect(w * 0.06f, h * 0.16f, w * 0.94f, h * 0.84f, art)
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = AndroidColor.WHITE; textSize = 82f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+            color = AndroidColor.WHITE; textSize = 84f; typeface = android.graphics.Typeface.DEFAULT_BOLD
             textAlign = Paint.Align.CENTER; setShadowLayer(10f, 0f, 5f, AndroidColor.BLACK)
         }
         val words = spec.title.uppercase(Locale.ROOT).split(" ").filter { it.isNotBlank() }
@@ -819,32 +823,32 @@ private fun buildCoverBitmap(context: Context, spec: CoverSpec): Bitmap {
         var cur = ""
         for (word in words) {
             val test = if (cur.isEmpty()) word else "$cur $word"
-            if (titlePaint.measureText(test) > w - 150f && cur.isNotEmpty()) { lines.add(cur); cur = word } else cur = test
+            if (titlePaint.measureText(test) > w * 0.78f && cur.isNotEmpty()) { lines.add(cur); cur = word } else cur = test
         }
         if (cur.isNotEmpty()) lines.add(cur)
-        var ty = h * 0.60f
-        for (line in lines.take(4)) { canvas.drawText(line, w / 2f, ty, titlePaint); ty += 92f }
+        var ty = h * 0.58f
+        for (line in lines.take(4)) { canvas.drawText(line, w / 2f, ty, titlePaint); ty += 94f }
         spec.icon?.let { icon ->
-            val size = 230
+            val size = 220
             val left = (w - size) / 2
-            val top = (h * 0.14f).toInt()
+            val top = (h * 0.21f).toInt()
             canvas.drawBitmap(icon, null, android.graphics.Rect(left, top, left + size, top + size), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
         }
-        // Footer strip with rating-style block + region code
-        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(250, 251, 252) }
-        canvas.drawRect(0f, h - 150f, w.toFloat(), h.toFloat(), footerPaint)
+        // Footer strip
+        val footer = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(250, 251, 252) }
+        canvas.drawRect(w * 0.06f, h * 0.84f, w * 0.94f, h * 0.945f, footer)
         val codePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = AndroidColor.rgb(25, 25, 28); textSize = 42f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+            color = AndroidColor.rgb(25, 25, 28); textSize = 44f; typeface = android.graphics.Typeface.DEFAULT_BOLD
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("NTR-${spec.code.uppercase(Locale.ROOT)}-USA", w / 2f, h - 58f, codePaint)
-        val badge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(236, 238, 240) }
-        canvas.drawRoundRect(RectF(44f, h - 126f, 214f, h - 28f), 10f, 10f, badge)
+        canvas.drawText("NTR-${spec.code.uppercase(Locale.ROOT)}-USA", w / 2f, h * 0.905f, codePaint)
+        val badge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(232, 234, 238) }
+        canvas.drawRoundRect(RectF(w * 0.08f, h * 0.855f, w * 0.24f, h * 0.932f), 10f, 10f, badge)
         val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = AndroidColor.rgb(40, 42, 48); textSize = 40f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+            color = AndroidColor.rgb(40, 42, 48); textSize = 42f; typeface = android.graphics.Typeface.DEFAULT_BOLD
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("E", 129f, h - 55f, badgeText)
+        canvas.drawText("E", w * 0.16f, h * 0.908f, badgeText)
     }
     if (scan != null) runCatching { scan.recycle() }
     return out

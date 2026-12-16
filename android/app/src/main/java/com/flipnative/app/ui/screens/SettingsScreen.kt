@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -166,7 +167,7 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
+                        .height(48.dp)
                         .flipFocusOutline(focused = searchFocused, cornerRadius = 13.dp)
                         .clip(RoundedCornerShape(13.dp))
                         .background(c.surface)
@@ -189,7 +190,7 @@ fun SettingsScreen(
                         modifier = Modifier.weight(1f)
                     )
                     if (search.isNotEmpty()) {
-                        Text("CLEAR", color = c.textDim, fontSize = 9.sp, fontWeight = FontWeight.Black, modifier = Modifier.clickable { search = "" })
+                        Text("CLEAR", color = c.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Black, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { search = "" }.padding(horizontal = 8.dp, vertical = 6.dp))
                     }
                 }
 
@@ -310,14 +311,14 @@ fun SettingsScreen(
                                                     .flipControllerClick(onClickLabel = "Select ${preset.label} theme") {
                                                         onUpdateSettings(settings.copy(themePreset = preset.id))
                                                     }
-                                                    .padding(9.dp),
+                                                     .padding(10.dp),
                                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 // Miniature interface preview built from the real palette
                                                 Column(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .height(72.dp)
+                                                        .height(76.dp)
                                                         .clip(RoundedCornerShape(11.dp))
                                                         .background(preview.bg)
                                                         .border(1.dp, preview.border, RoundedCornerShape(11.dp))
@@ -360,8 +361,8 @@ fun SettingsScreen(
                                                 }
                                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                                     Column(modifier = Modifier.weight(1f)) {
-                                                        Text(preset.label, color = preview.text, fontSize = 12.sp, fontWeight = FontWeight.Black)
-                                                        Text(preset.blurb, color = preview.textMuted, fontSize = 8.5.sp, lineHeight = 11.sp, maxLines = 2)
+                                                        Text(preset.label, color = preview.text, fontSize = 12.5.sp, fontWeight = FontWeight.Black)
+                                                        Text(preset.blurb, color = preview.textMuted, fontSize = 9.5.sp, lineHeight = 12.5.sp, maxLines = 2)
                                                     }
                                                     if (selected) {
                                                         Icon(Icons.Default.Check, contentDescription = "Active theme", tint = preview.primary, modifier = Modifier.size(15.dp))
@@ -858,12 +859,13 @@ private fun ThemeTogglePill(
     var focused by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .flipFocusOutline(focused = focused, cornerRadius = 11.dp, unfocusedColor = if (selected) c.primary else c.border)
             .clip(RoundedCornerShape(11.dp))
             .background(if (selected) c.primary else c.bg)
             .onFocusChanged { focused = it.isFocused }
             .flipControllerClick(onClickLabel = label) { onClick() }
-            .padding(vertical = 10.dp),
+            .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -885,15 +887,16 @@ private fun FastForwardChoice(
     var focused by remember { mutableStateOf(false) }
     Column(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .flipFocusOutline(focused = focused, cornerRadius = 11.dp, unfocusedColor = if (selected) c.primary else c.border)
             .clip(RoundedCornerShape(11.dp))
             .background(if (selected) c.primary else c.bg)
             .onFocusChanged { focused = it.isFocused }
             .flipControllerClick(onClickLabel = "Set fast forward to $title") { onClick() }
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Text(title, color = if (selected) c.onPrimary else c.text, fontSize = 10.5.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
-        Text(subtitle, color = if (selected) c.onPrimary.copy(alpha = 0.7f) else c.textMuted, fontSize = 9.5.sp, lineHeight = 12.sp)
+        Text(title, color = if (selected) c.onPrimary else c.text, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
+        Text(subtitle, color = if (selected) c.onPrimary else c.textMuted, fontSize = 10.sp, lineHeight = 13.sp)
     }
 }

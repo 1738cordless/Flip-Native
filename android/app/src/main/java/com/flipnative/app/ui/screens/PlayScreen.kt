@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -587,7 +588,7 @@ private fun QuickMenuHeader(
                 onClick = onResume
             )
             TopMenuAction(
-                label = "Close",
+                label = "Exit",
                 icon = Icons.AutoMirrored.Filled.ExitToApp,
                 danger = true,
                 height = 44,
@@ -717,7 +718,7 @@ private fun SaveStatesPage(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("SAVE STATES — 8 SLOTS", color = FlipTextMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+        Text("${slotSaved.count { it.value }} OF 8 SLOTS USED", color = FlipTextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, maxLines = 1)
         if (saveFeedback != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Icons.Default.CheckCircle, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(11.dp))
@@ -727,9 +728,9 @@ private fun SaveStatesPage(
     }
 
     // 8 blocks: two clean rows of four
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (row in 0 until 2) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 for (col in 0 until 4) {
                     val slot = row * 4 + col + 1
                     SaveSlotBlock(
@@ -745,10 +746,18 @@ private fun SaveStatesPage(
             }
         }
     }
+    if (slotSaved.none { it.value }) {
+        Text(
+            "No save states yet — select a slot, then press Save to capture this screen.",
+            color = FlipTextMuted,
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp
+        )
+    }
 
     Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
         MenuActionButton(
-            label = "SAVE TO SLOT $selectedSlot",
+            label = if (slotSaved[selectedSlot] == true) "OVERWRITE SLOT $selectedSlot" else "SAVE TO SLOT $selectedSlot",
             icon = Icons.Default.Save,
             primary = true,
             modifier = Modifier.weight(1f),
@@ -1106,7 +1115,6 @@ private fun SaveSlotBlock(
     var focused by remember { mutableStateOf(false) }
     Column(
         modifier = modifier
-            .height(92.dp)
             .flipFocusOutline(focused = focused, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
             .clip(RoundedCornerShape(11.dp))
             .background(if (selected) FlipPrimary.copy(alpha = 0.14f) else FlipSurfaceElevated)
@@ -1117,13 +1125,13 @@ private fun SaveSlotBlock(
             )
             .onFocusChanged { focused = it.isFocused }
             .flipControllerClick(onClickLabel = "Select Slot $slot") { onClick() }
-            .padding(4.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+            .padding(5.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
+                .aspectRatio(4f / 3f)
                 .clip(RoundedCornerShape(7.dp))
                 .background(FlipBg),
             contentAlignment = Alignment.Center
@@ -1132,21 +1140,21 @@ private fun SaveSlotBlock(
                 Image(
                     bitmap = thumbnail,
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = slot.toString(),
-                        color = if (saved) FlipPrimary else FlipTextDim,
-                        fontSize = 16.sp,
+                        color = if (saved) FlipPrimary else FlipTextMuted,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Black
                     )
                     Text(
                         text = if (saved) "SAVED" else "EMPTY",
-                        color = if (saved) FlipTextMuted else FlipTextDim,
-                        fontSize = 7.sp,
+                        color = if (saved) FlipTextMuted else FlipTextMuted,
+                        fontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.4.sp
                     )
@@ -1158,12 +1166,12 @@ private fun SaveSlotBlock(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("SLOT $slot", color = if (selected) FlipPrimary else FlipTextMuted, fontSize = 7.5.sp, fontWeight = FontWeight.Black)
+            Text("SLOT $slot", color = if (selected) FlipPrimary else FlipTextMuted, fontSize = 8.5.sp, fontWeight = FontWeight.Black, maxLines = 1)
             if (saved && timestamp > 0L) {
                 val fmt = remember(timestamp) {
                     java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(timestamp))
                 }
-                Text(fmt, color = FlipTextDim, fontSize = 7.5.sp, maxLines = 1)
+                Text(fmt, color = FlipTextDim, fontSize = 8.sp, maxLines = 1)
             }
         }
     }

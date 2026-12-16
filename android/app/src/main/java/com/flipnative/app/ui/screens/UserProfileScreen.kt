@@ -287,7 +287,7 @@ fun UserProfileScreen(
                                     IconCell(
                                         bitmap = bmp,
                                         selected = assetName == currentAssetName,
-                                        modifier = Modifier.size(ICON_TILE).then(if (idx == 0) Modifier.focusRequester(firstIconFocus) else Modifier),
+                                        modifier = Modifier.weight(1f).aspectRatio(1f).then(if (idx == 0) Modifier.focusRequester(firstIconFocus) else Modifier),
                                         onFocused = { focusAsset = assetName },
                                         onClick = { selectIcon(assetName) }
                                     )
@@ -296,7 +296,7 @@ fun UserProfileScreen(
                                         // (focus search stays geometric between cells)
                                     }
                                 } else {
-                                    Box(modifier = Modifier.size(ICON_TILE))
+                                    Box(modifier = Modifier.weight(1f).aspectRatio(1f))
                                 }
                             }
                         }
@@ -435,11 +435,23 @@ fun UserProfileScreen(
                                 Icon(Icons.Default.Person, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(52.dp))
                             }
                         }
-                        Text(
-                            "Tap your picture to choose a Nintendo DS / 3DS icon",
-                            color = c.textMuted,
-                            fontSize = 10.sp
-                        )
+                        Box(
+                            modifier = Modifier
+                                .height(30.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(c.surfaceElevated)
+                                .border(1.dp, c.border, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 11.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "TAP OR A TO CHANGE",
+                                color = c.textMuted,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 0.4.sp
+                            )
+                        }
                     }
 
                     Row(

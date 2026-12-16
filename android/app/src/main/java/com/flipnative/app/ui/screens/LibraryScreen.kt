@@ -2,7 +2,13 @@ package com.flipnative.app.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -74,6 +80,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.FocusRequester
@@ -250,7 +257,7 @@ fun LibraryScreen(
         ) {
             // Click / A opens the custom search keyboard overlay (D-pad focus never opens it)
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
@@ -310,7 +317,6 @@ fun LibraryScreen(
                         .flipFocusOutline(focused = shuffleFocused, cornerRadius = 12.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(c.surface)
-                        .border(1.dp, c.border, RoundedCornerShape(12.dp))
                         .onFocusChanged { shuffleFocused = it.isFocused }
                         .flipControllerConfirm { filtered.randomOrNull()?.let { openGame(it) } }
                         .focusable()
@@ -323,7 +329,7 @@ fun LibraryScreen(
 
             // Filter row: rescan button on the far left, then filter chips, then result count
             Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 var refreshFocused by remember { mutableStateOf(false) }
@@ -351,7 +357,7 @@ fun LibraryScreen(
                 Box(
                     modifier = Modifier
                         .size(31.dp)
-                        .flipFocusOutline(focused = manageFocused, cornerRadius = 10.dp, unfocusedColor = if (manageMode) c.primary else Color.Transparent)
+                        .flipFocusOutline(focused = manageFocused, cornerRadius = 10.dp, unfocusedColor = if (manageMode) c.primary else c.border)
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (manageMode) c.primary else c.surface)
                         .onFocusChanged { manageFocused = it.isFocused }
@@ -416,7 +422,7 @@ fun LibraryScreen(
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "${filtered.size} TITLES",
+                    text = if (isScanning) "SCANNING…" else "${filtered.size} TITLES",
                     color = c.textDim,
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,
@@ -682,7 +688,7 @@ fun LibraryScreen(
                             manageMode = false
                             selectedIds.clear()
                         }
-                    ) { Text("Delete", color = c.danger, fontWeight = FontWeight.Black) }
+                    ) { Text("Delete", color = if ((hasBuilds && deleteBuilds) || (hasNds && deleteNds) || deleteSaves) c.danger else c.danger.copy(alpha = 0.35f), fontWeight = FontWeight.Black, fontSize = 12.sp) }
                 },
                 dismissButton = {
                     TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel", color = c.textMuted) }
@@ -764,22 +770,40 @@ fun LibraryScreen(
 @Composable
 private fun LibraryLoadingState() {
     val c = FlipColors.current
+    val reduceMotion = LocalFlipReduceMotion.current
+    val transition = rememberInfiniteTransition(label = "librarySkeleton")
+    val pulse by transition.animateFloat(
+        initialValue = 0.36f,
+        targetValue = 0.72f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "librarySkeletonPulse"
+    )
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            CircularProgressIndicator(
-                color = c.primary,
-                strokeWidth = 2.dp,
-                modifier = Modifier.size(26.dp)
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                modifier = Modifier.alpha(if (reduceMotion) 0.45f else pulse)
+            ) {
+                repeat(5) { EmptyDsCartridgeGlyph(width = 76.dp) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CircularProgressIndicator(color = c.primary, strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
+                Text(
+                    "SCANNING YOUR LIBRARY",
+                    color = c.textMuted,
+                    fontSize = 10.sp,
+                    letterSpacing = 1.4.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             Text(
-                "LOADING LIBRARY",
-                color = c.textMuted,
-                fontSize = 10.sp,
-                letterSpacing = 1.4.sp,
-                fontWeight = FontWeight.Bold
+                "Reading cartridges and builds…",
+                color = c.textDim,
+                fontSize = 11.sp,
+                letterSpacing = 0.2.sp
             )
         }
     }
@@ -788,19 +812,19 @@ private fun LibraryLoadingState() {
 @Composable
 private fun LibraryEmptyState(onPickRomFolder: () -> Unit) {
     val c = FlipColors.current
+    var ctaFocused by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             modifier = Modifier
-                .widthIn(max = 360.dp)
+                .widthIn(max = 340.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(c.surface)
                 .border(1.dp, c.border, RoundedCornerShape(20.dp))
-                .padding(horizontal = 24.dp, vertical = 26.dp),
+                .padding(horizontal = 20.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            EmptyDsCartridgeGlyph()
-            Spacer(Modifier.height(2.dp))
+            EmptyDsCartridgeGlyph(width = 64.dp)
             Text(
                 "NO GAMES YET",
                 color = c.text,
@@ -811,13 +835,21 @@ private fun LibraryEmptyState(onPickRomFolder: () -> Unit) {
             Text(
                 "Pick the folder that holds your .nds files and they'll appear here as DS cartridges.",
                 color = c.textMuted,
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
                 textAlign = TextAlign.Center,
-                lineHeight = 16.sp
+                lineHeight = 15.sp
             )
-            Spacer(Modifier.height(2.dp))
-            Button(onClick = onPickRomFolder, shape = RoundedCornerShape(11.dp)) {
-                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+            Button(
+                onClick = onPickRomFolder,
+                shape = RoundedCornerShape(11.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .height(40.dp)
+                    .flipFocusOutline(focused = ctaFocused, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
+                    .onFocusChanged { ctaFocused = it.isFocused }
+                    .flipControllerConfirm { onPickRomFolder() }
+            ) {
+                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Select Folder", fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
@@ -842,7 +874,15 @@ private fun LibraryNoMatchesState(onClear: () -> Unit) {
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center
             )
-            OutlinedButton(onClick = onClear, shape = RoundedCornerShape(10.dp)) {
+            var clearFocused by remember { mutableStateOf(false) }
+            OutlinedButton(
+                onClick = onClear,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .flipFocusOutline(focused = clearFocused, cornerRadius = 10.dp, unfocusedColor = Color.Transparent)
+                    .onFocusChanged { clearFocused = it.isFocused }
+                    .flipControllerConfirm { onClear() }
+            ) {
                 Text("Clear Filters", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -872,14 +912,16 @@ private fun RecentShelf(entries: List<GameEntry>, onPick: (GameEntry) -> Unit) {
         ) {
             items(entries, key = { it.id }) { game ->
                 var focused by remember { mutableStateOf(false) }
+                val shelfBg by animateColorAsState(if (focused) c.surfaceElevated else c.surface, tween(160), label = "shelfFocusBg")
+                val shelfEdge by animateColorAsState(if (focused) c.primary.copy(alpha = 0.6f) else c.border, tween(160), label = "shelfFocusEdge")
                 Row(
                     modifier = Modifier
                         .width(164.dp)
                         .height(56.dp)
-                        .flipFocusOutline(focused = focused, cornerRadius = 14.dp, unfocusedColor = c.border)
+                        .flipFocusOutline(focused = focused, cornerRadius = 14.dp, unfocusedColor = Color.Transparent)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (focused) c.surfaceElevated else c.surface)
-                        .border(1.dp, if (focused) c.primary.copy(alpha = 0.6f) else c.border, RoundedCornerShape(14.dp))
+                        .background(shelfBg)
+                        .border(1.dp, shelfEdge, RoundedCornerShape(14.dp))
                         .onFocusChanged { focused = it.isFocused }
                         .flipControllerConfirm { onPick(game) }
                         .focusable()
@@ -899,8 +941,8 @@ private fun RecentShelf(entries: List<GameEntry>, onPick: (GameEntry) -> Unit) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(game.cleanTitle, color = c.text, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 12.sp)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.size(4.dp).clip(RoundedCornerShape(2.dp)).background(if (game.isBuilt) c.primary else c.textDim))
-                            Text(if (game.isBuilt) "BUILT" else "ROM", color = c.textDim, fontSize = 7.5.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+                            Box(Modifier.size(5.dp).clip(RoundedCornerShape(2.5.dp)).background(if (game.isBuilt) c.primary else c.textMuted))
+                            Text(if (game.isBuilt) "BUILT" else "ROM", color = c.textMuted, fontSize = 8.5.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
                         }
                     }
                 }

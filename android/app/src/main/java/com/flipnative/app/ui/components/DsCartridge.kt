@@ -386,14 +386,14 @@ internal fun loadCartScan(context: Context, gameCode: String, cleanTitle: String
  * Empty-state illustration using the same authentic DS shell texture with a neutral label.
  */
 @Composable
-fun EmptyDsCartridgeGlyph(modifier: Modifier = Modifier) {
+fun EmptyDsCartridgeGlyph(modifier: Modifier = Modifier, width: Dp = 84.dp) {
     val c = FlipColors.current
     val corner = 5.dp
     val blCorner = 9.5.dp
     val shape = remember { DsCartridgeShape(cornerRadius = corner, bottomLeftRadius = blCorner) }
     BoxWithConstraints(
         modifier = modifier
-            .width(84.dp)
+            .width(width)
             .aspectRatio(DS_CARTRIDGE_ASPECT_RATIO)
             .clip(shape)
             .alpha(0.9f)
@@ -422,7 +422,7 @@ fun EmptyDsCartridgeGlyph(modifier: Modifier = Modifier) {
                 imageVector = Icons.Default.VideogameAsset,
                 contentDescription = null,
                 tint = c.textMuted,
-                modifier = Modifier.align(Alignment.Center).size(28.dp)
+                modifier = Modifier.align(Alignment.Center).size((width.value * 0.333f).dp)
             )
         }
         Image(

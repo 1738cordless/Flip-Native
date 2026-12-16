@@ -273,7 +273,7 @@ private fun KeyboardKeyBox(
     val shape = RoundedCornerShape(9.dp)
     val bg = when {
         selected -> c.primary
-        key.accent -> c.primary.copy(alpha = 0.9f)
+        key.accent -> c.primary.copy(alpha = 0.72f)
         else -> c.surfaceElevated
     }
     val fg = when {
@@ -290,7 +290,7 @@ private fun KeyboardKeyBox(
             )
             .clip(shape)
             .background(bg)
-            .border(1.dp, if (selected) c.primary else c.border.copy(alpha = 0.6f), shape)
+            .border(if (selected) 1.5.dp else 1.dp, if (selected) c.onPrimary.copy(alpha = 0.9f) else if (key.accent) c.primary.copy(alpha = 0.6f) else c.border.copy(alpha = 0.6f), shape)
             .pointerInput(key.id, key.label) {
                 detectTapGestures(onTap = { onClick() })
             },
