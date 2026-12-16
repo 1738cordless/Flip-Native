@@ -352,7 +352,7 @@ private fun resolveCodeFromTitle(context: Context, cleanTitle: String): String? 
     return map[key]
 }
 
-private fun loadCartScan(context: Context, gameCode: String, cleanTitle: String): Bitmap? {
+internal fun loadCartScan(context: Context, gameCode: String, cleanTitle: String): Bitmap? {
     val rawCode = gameCode.trim().uppercase().filter { it.isLetterOrDigit() }.take(4)
     val codes = buildList {
         if (rawCode.length == 4) add(rawCode)

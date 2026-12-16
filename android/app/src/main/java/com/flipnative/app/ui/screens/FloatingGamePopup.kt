@@ -80,7 +80,7 @@ import com.flipnative.app.data.BuildManager
 import com.flipnative.app.data.BuildProgress
 import com.flipnative.app.model.GameEntry
 import com.flipnative.app.model.GameProfile
-import com.flipnative.app.ui.components.DsCartridgeCover
+import com.flipnative.app.ui.components.Cartridge3D
 import com.flipnative.app.ui.components.flipControllerClick
 import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.theme.FlipColors
@@ -182,16 +182,6 @@ fun FloatingGamePopup(
         }
     }
 
-    // Slow 3D cartridge turn
-    val transition = rememberInfiniteTransition(label = "popupCartridgeSpin")
-    val spinAngle by transition.animateFloat(
-        initialValue = -18f,
-        targetValue = 378f,
-        animationSpec = infiniteRepeatable(tween(12000, easing = LinearEasing), RepeatMode.Restart),
-        label = "popupCartridgeSpinAngle"
-    )
-    val density = LocalDensity.current.density
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -232,24 +222,17 @@ fun FloatingGamePopup(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // Real 3D cartridge model: template shell + our authentic front cover
                         Box(
-                            modifier = Modifier
-                                 .width(140.dp)
-                                .graphicsLayer {
-                                    val angle = if (reduceMotion) 0f else spinAngle
-                                    rotationY = angle
-                                    cameraDistance = 12f * density
-                                    shadowElevation = 16f * density
-                                    shape = RoundedCornerShape(12.dp)
-                                    clip = false
-                                },
+                            modifier = Modifier.width(148.dp).height(156.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            DsCartridgeCover(
+                            Cartridge3D(
                                 game = game,
-                                focused = false,
-                                unsupported = !game.isSupported,
-                                modifier = Modifier.width(140.dp)
+                                backgroundColor = c.surface,
+                                spin = !reduceMotion,
+                                spinPeriodMs = 16000L,
+                                modifier = Modifier.fillMaxSize()
                             )
                         }
                         Column(
