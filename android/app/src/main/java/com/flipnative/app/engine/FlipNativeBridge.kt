@@ -68,6 +68,7 @@ object FlipNativeBridge {
     external fun nativeSaveState(path: String): Boolean
     external fun nativeLoadState(path: String): Boolean
     external fun nativeGetLastFrameMs(): Double
+    external fun nativeGetAotCoverage(): IntArray?
 
     external fun nativeExtractIcon(romPath: String): IntArray?
 

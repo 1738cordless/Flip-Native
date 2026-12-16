@@ -592,6 +592,7 @@ class MainActivity : ComponentActivity() {
                         onBeginButtonCapture = { btn -> capturingGameButtonState.value = btn },
                         onCancelButtonCapture = { capturingGameButtonState.value = null },
                         onShareLogs = { LogManager.shareLogs(this@MainActivity) },
+                        onShareBenchmark = { text -> LogManager.shareText(this@MainActivity, "Flip Native Benchmark", text) },
                         onExitGame = { stopActiveGame() }
                     )
                 } else if (showUserProfileState.value) {

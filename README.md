@@ -23,7 +23,7 @@
 </div>
 
 > [!NOTE]
-> **Flip Native `0.1.38-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
+> **Flip Native `0.1.39-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
 
 ## Contents
 
@@ -35,7 +35,7 @@
 
 **Flip Native** is a native Android handheld experience built for **maximum performance, crisp visuals, and long battery life** on Nintendo DS and DSi-Enhanced games — built around clean, profile-driven workflows and a console-like library experience.
 
-Powered by an ARM64 JIT C++ core, pre-warmed OpenGL ES 3.0 shader profiles, and curated per-game optimization profiles, Flip Native lets you either **Direct Play** any `.nds` file immediately or create a **Native Build** package in a clean named folder (`Builds/<Game Name>/`) containing a verified `game.fnrom` payload, ARM9/ARM7 AOT hint index (`aot_index.bin`), build manifest and optional cleanup of the original `.nds` file. With Direct ROM off, launching a built game boots its build payload; Direct ROM boots the original `.nds`. Both paths run on the same ARM64 JIT emulation core. Native Build launches now load the build's `FLIPAOT2` hint index (from the selected Builds folder via SAF or the internal build directory), validate every hint against the cartridge's ARM9/ARM7 load ranges, register hits, and track runtime coverage of compiled blocks; the core still executes on the ARM64 JIT and does not yet generate precompiled native code or implement a true static recompiler.
+Powered by an ARM64 JIT C++ core, pre-warmed OpenGL ES 3.0 shader profiles, and curated per-game optimization profiles, Flip Native lets you either **Direct Play** any `.nds` file immediately or create a **Native Build** package in a clean named folder (`Builds/<Game Name>/`) containing a verified `game.fnrom` payload, ARM9/ARM7 AOT basic-block index (`aot_index.bin`, FLIPAOT3), build manifest and optional cleanup of the original `.nds` file. With Direct ROM off, launching a built game boots its build payload; Direct ROM boots the original `.nds`. Both paths run on the same ARM64 JIT emulation core. Native Build launches now load the build's `FLIPAOT2` hint index (from the selected Builds folder via SAF or the internal build directory), validate every hint against the cartridge's ARM9/ARM7 load ranges, register hits, and track runtime coverage of compiled blocks; the core still executes on the ARM64 JIT and does not yet generate precompiled native code or implement a true static recompiler.
 
 ---
 
@@ -64,6 +64,7 @@ Powered by an ARM64 JIT C++ core, pre-warmed OpenGL ES 3.0 shader profiles, and 
 - **v0.1.36 — AOT Scanner v3 & Battery Hot-Path Optimizations** — Build-time hint scanning now decodes ARM B/BL/BLX and Thumb-2 BL/BLX correctly, skips the encrypted secure-area prefix of ARM9, and resolves branch-derived ARM/Thumb modes over heuristic prologues (manifest `aotScanner: 3`; FLIPAOT2 format unchanged). Engine hot paths tightened: the TextureView GL host is event-driven and only draws/uploads when a new frame exists (no GPU work while paused), uniform locations are cached, JNI audio copies only valid frames, audio ring uses bitmask wrapping with THREAD_PRIORITY_AUDIO. Still ARM64 JIT execution; no static recompiler claim.
 - **v0.1.37 — Optimized ARM64 Core Build & Single-Screen Upload Savings** — Enabled ThinLTO link-time optimization and NDEBUG across the ARM64 C++ core/engine on Android, allowing cross-translation-unit inlining between CPU/GPU/SPU/JIT and the Flip Native layer; single-display roles now upload only the screen texture they draw instead of both screens. No behavioral changes.
 - **v0.1.38 — Precision Joystick Navigation & Cleaner Jump Back In Icon** — Rewrote UI navigation so one stick push fires exactly one discrete focus step (0.72 arming threshold held 3 frames), direction stays locked until neutral, releases fire immediately, and holding gives a clean 190 ms pulse repeat (520 ms initial) with 440/160 ms physical D-pad pacing; raw stick/DPAD noise can no longer machine-gun focus. Jump Back In cartridges now show a compact play-icon badge instead of the text ribbon, and the Appearance toggle is renamed Jump Back In Picks.
+- **v0.1.39 — Static-Recompiler Phase 3 (Basic-Block CFG) & Performance Lab** — Build-time AOT analysis is now decode-driven: it walks ARM/Thumb CFG from entry/branch seeds, decodes instruction lengths and terminators (including Thumb-2 BL/BLX, MOV/LDR/LDM/POP to PC, SVC/UDF, indirect branches), tracks fallthrough/targets with visited sets and block caps, and writes verified basic-block records as FLIPAOT3 (`aotFormat: 3`, `aotScanner: 4`); the core parses both FLIPAOT3 and legacy FLIPAOT2. Added an in-game Benchmark page: run a 10-second capture, see avg/min/max FPS and frame times live, JIT cached block and hint-coverage stats, then share a plain-text report with device/game/profile info. Execution remains ARM64 JIT; native codegen for the static blocks is the next phase.
 - **Single Build in Your Chosen Builds Folder** — When a Builds folder is selected in Settings, native compilation streams `game.fnrom`, `aot_index.bin` and `build_manifest.json` directly into that folder only (one build, no duplicate in app storage), the library discovers builds from that folder, and games launch straight from its payload via a SAF file descriptor (no cache copy). App storage is used only as a fallback if the selected folder is unavailable.
 - **OLED-black Game Canvas** — Every single-screen layout (Stacked, Side-by-Side, Hybrid, Book, Single Focus) renders over pure `#000000` OLED black, including dual-screen Presentation displays.
 - **Controller-Friendly In-Game Menu** — The quick menu is fully navigable with D-pad/stick and A/B, opens on the first save slot, and features four clean Save State slots with live SAVED/EMPTY status at the top, inline save/load feedback, Resume on the left and equal-size Exit Game right beside it, and clear Mic Blow / Close Lid explanations.
@@ -114,7 +115,7 @@ Powered by an ARM64 JIT C++ core, pre-warmed OpenGL ES 3.0 shader profiles, and 
 
 <!-- FLIPNATIVE begin: Supported games table generated from profiles/games.tsv -->
 
-Flip Native **0.1.38-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
+Flip Native **0.1.39-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
 
 | Game | Game Code | System | Shader Profile | Default Layout | Battery Profile | Status |
 |---|---|---|---|---|---|---|

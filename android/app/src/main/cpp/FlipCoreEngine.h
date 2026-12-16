@@ -64,6 +64,8 @@ public:
     void OnSaveWrite(const uint8_t* data, uint32_t len, uint32_t offset, uint32_t writeLen);
 
     double GetLastFrameMs() const { return lastFrameMs_.load(std::memory_order_relaxed); }
+    // Returns [hintedCachedBlocks, totalCachedBlocks, validRegisteredHints]
+    std::vector<int> GetAotCoverage();
 
 private:
     std::mutex mutex_;

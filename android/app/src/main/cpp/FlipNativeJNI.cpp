@@ -186,6 +186,22 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeRunFrameDirect(
     return ok ? framesRead : -1;
 }
 
+JNIEXPORT jintArray JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeGetAotCoverage(JNIEnv* env, jobject) {
+    jint vals[3] = {0, 0, 0};
+    if (gEngine) {
+        auto v = gEngine->GetAotCoverage();
+        if (v.size() >= 3) {
+            vals[0] = v[0];
+            vals[1] = v[1];
+            vals[2] = v[2];
+        }
+    }
+    jintArray out = env->NewIntArray(3);
+    if (out) env->SetIntArrayRegion(out, 0, 3, vals);
+    return out;
+}
+
 JNIEXPORT void JNICALL
 Java_com_flipnative_app_engine_FlipNativeBridge_nativeSetKeyMask(JNIEnv*, jobject, jint mask) {
     if (gEngine) gEngine->SetKeyMask(static_cast<uint32_t>(mask));

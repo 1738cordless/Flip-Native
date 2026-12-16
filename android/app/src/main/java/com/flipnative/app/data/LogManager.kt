@@ -81,4 +81,22 @@ object LogManager {
         }
         context.startActivity(Intent.createChooser(intent, "Share Flip Native Logs"))
     }
+
+    /** Writes [text] to cacheDir/logs/FlipNative_Benchmark_<stamp>.txt and opens a share sheet. */
+    fun shareText(context: Context, subject: String, text: String) {
+        val logsDir = File(context.cacheDir, "logs").apply { mkdirs() }
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val outFile = File(logsDir, "FlipNative_Benchmark_$stamp.txt")
+        outFile.writeText(text)
+
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, text)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, subject))
+    }
 }

@@ -52,13 +52,14 @@ bool LoadAotIndex(int fd, const std::string& path, uint32_t& outArm9, uint32_t& 
         uint8_t magic[8] = {0};
         ssize_t gotMagic = pread(fd, magic, sizeof(magic), 0);
         if (gotMagic != static_cast<ssize_t>(sizeof(magic))) return false;
-        if (std::memcmp(magic, "FLIPAOT", 7) != 0 || magic[7] != '2') return false;
+        if (std::memcmp(magic, "FLIPAOT", 7) != 0 || (magic[7] != '2' && magic[7] != '3')) return false;
         uint32_t header[3] = {0, 0, 0};
         if (pread(fd, header, sizeof(header), 8) != static_cast<ssize_t>(sizeof(header))) return false;
         const uint32_t version = header[0];
         const uint32_t count9 = header[1];
         const uint32_t count7 = header[2];
-        if (version != 2 || count9 > kMaxHints || count7 > kMaxHints || count9 + count7 > kMaxHints) return false;
+        const uint32_t expectedVersion = (magic[7] == '3') ? 3u : 2u;
+        if (version != expectedVersion || count9 > kMaxHints || count7 > kMaxHints || count9 + count7 > kMaxHints) return false;
         const size_t want = 20 + static_cast<size_t>(count9 + count7) * 12;
         if (want > kMaxBytes) return false;
         blob.resize(want);
@@ -103,11 +104,12 @@ bool LoadAotIndex(int fd, const std::string& path, uint32_t& outArm9, uint32_t& 
                (static_cast<uint32_t>(blob[off + 2]) << 16) |
                (static_cast<uint32_t>(blob[off + 3]) << 24);
     };
-    if (blob.size() < 20 || std::memcmp(blob.data(), "FLIPAOT", 7) != 0 || blob[7] != '2') return false;
+    if (blob.size() < 20 || std::memcmp(blob.data(), "FLIPAOT", 7) != 0 || (blob[7] != '2' && blob[7] != '3')) return false;
     const uint32_t version = rd32(8);
     const uint32_t count9 = rd32(12);
     const uint32_t count7 = rd32(16);
-    if (version != 2 || count9 > 65536 || count7 > 65536 || count9 + count7 > 65536) return false;
+    const uint32_t expectedVersion = (blob[7] == '3') ? 3u : 2u;
+    if (version != expectedVersion || count9 > 65536 || count7 > 65536 || count9 + count7 > 65536) return false;
     if (blob.size() != 20 + static_cast<size_t>(count9 + count7) * 12) return false;
     outArm9 = count9;
     outArm7 = count7;
@@ -127,6 +129,7 @@ bool LoadAotIndex(int fd, const std::string& path, uint32_t& outArm9, uint32_t& 
 // AOT hint registry for runtime coverage measurement.
 std::unordered_set<uint64_t> gAotHintKeys;
 bool gAotCoverageActive = false;
+int gAotRegisteredHints = 0;
 
 // Validates FLIPAOT2 hints against the cartridge's ARM9/ARM7 load ranges and registers them
 // for runtime coverage accounting. Returns the number of valid hints registered.
@@ -134,6 +137,7 @@ int RegisterAotHints(melonDS::NDS& nds, const std::vector<AotHintEntry>& hints,
                      uint32_t count9, uint32_t count7) {
     gAotHintKeys.clear();
     gAotCoverageActive = false;
+    gAotRegisteredHints = 0;
     auto* cart = nds.GetNDSCart();
     if (!cart) return 0;
     const auto& hdr = cart->GetHeader();
@@ -154,6 +158,7 @@ int RegisterAotHints(melonDS::NDS& nds, const std::vector<AotHintEntry>& hints,
         gAotHintKeys.insert((static_cast<uint64_t>(arm9 ? 0u : 1u) << 32) | h.addr);
         registered++;
     }
+    gAotRegisteredHints = registered;
     gAotCoverageActive = true;
     return registered;
 }
@@ -483,6 +488,25 @@ bool FlipCoreEngine::LoadAndStart(const CoreLaunchConfig& config) {
     FlipLogger::Log(LogSeverity::Info, "FlipCore", "DS core booted successfully (DirectBoot + FreeBIOS + ARM64 JIT=%d)",
                     nds_->IsJITEnabled() ? 1 : 0);
     return true;
+}
+
+std::vector<int> FlipCoreEngine::GetAotCoverage() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    int total = 0, hinted = 0, registered = gAotRegisteredHints;
+#ifdef JIT_ENABLED
+    if (nds_) {
+        auto scan = [&](const auto& cache, int cpuNum) {
+            for (const auto& entry : cache) {
+                total++;
+                const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cpuNum)) << 32) | entry.first;
+                if (gAotHintKeys.find(key) != gAotHintKeys.end()) hinted++;
+            }
+        };
+        scan(nds_->JIT.JitBlocks9, 0);
+        scan(nds_->JIT.JitBlocks7, 1);
+    }
+#endif
+    return {hinted, total, registered};
 }
 
 void FlipCoreEngine::Stop() {

@@ -58,6 +58,7 @@ class FlipSessionController {
     fun isPaused(): Boolean = paused.get()
     fun isFastForward(): Boolean = fastForward.get()
     fun currentFrameSequence(): Long = frameSequence
+    fun aotCoverage(): IntArray = runCatching { FlipNativeBridge.nativeGetAotCoverage() }.getOrNull() ?: intArrayOf(0, 0, 0)
 
     fun setPaused(p: Boolean) {
         paused.set(p)

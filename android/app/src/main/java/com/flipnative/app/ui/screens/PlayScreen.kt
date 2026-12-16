@@ -1,6 +1,7 @@
 package com.flipnative.app.ui.screens
 
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.view.MotionEvent
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.AnimatedContent
@@ -71,9 +72,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,6 +100,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import com.flipnative.app.BuildConfig
 import com.flipnative.app.engine.DsButton
 import com.flipnative.app.engine.DsScreenRenderer
 import com.flipnative.app.engine.FlipNativeBridge
@@ -115,7 +120,11 @@ import com.flipnative.app.ui.components.flipControllerClick
 import com.flipnative.app.ui.components.flipControllerConfirm
 import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.theme.*
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private data class HomeTile(val icon: ImageVector, val title: String, val subtitle: String, val page: MenuPage)
 
@@ -126,7 +135,8 @@ private enum class MenuPage(val title: String) {
     LAYOUT("Screen Layout"),
     AUDIO("Audio & System"),
     CONTROLS("Controls & Buttons"),
-    CHEATS("Cheats")
+    CHEATS("Cheats"),
+    BENCH("Benchmark")
 }
 
 @Composable
@@ -162,6 +172,7 @@ fun PlayScreen(
     onBeginButtonCapture: (DsButton) -> Unit,
     onCancelButtonCapture: () -> Unit,
     onShareLogs: () -> Unit,
+    onShareBenchmark: (String) -> Unit,
     onExitGame: () -> Unit
 ) {
     var telemetry by remember { mutableStateOf(com.flipnative.app.engine.SessionTelemetry()) }
@@ -504,6 +515,14 @@ fun PlayScreen(
                                     onImportCheatFile = onImportCheatFile,
                                     onApplyCheats = { text, enabled -> session.setCheats(text, enabled) }
                                 )
+
+                                MenuPage.BENCH -> BenchmarkPage(
+                                    game = game,
+                                    profile = currentProfile,
+                                    session = session,
+                                    menuOpen = menuOpen,
+                                    onShareBenchmark = onShareBenchmark
+                                )
                             }
                             }
                         }
@@ -644,7 +663,6 @@ private fun QuickMenuHome(
     val compact = LocalConfiguration.current.screenHeightDp < 480
     val tileHeight = if (compact) 56 else 88
     val rowGap = if (compact) 6.dp else 9.dp
-    var shareLogsFocused by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(rowGap), modifier = Modifier.fillMaxWidth()) {
         for (row in 0 until 3) {
             Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 9.dp), modifier = Modifier.fillMaxWidth()) {
@@ -662,23 +680,64 @@ private fun QuickMenuHome(
             }
         }
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (compact) 32.dp else 38.dp)
-                .flipFocusOutline(focused = shareLogsFocused, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
-                .clip(RoundedCornerShape(11.dp))
-                .background(FlipBg)
-                .border(1.dp, if (shareLogsFocused) FlipPrimary.copy(alpha = 0.55f) else FlipBorder, RoundedCornerShape(11.dp))
-                .onFocusChanged { shareLogsFocused = it.isFocused }
-                .bringFocusedIntoView(shareLogsFocused)
-                .flipControllerClick(onClickLabel = "Share diagnostics logs") { onShareLogs() }
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 9.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Default.Share, contentDescription = null, tint = FlipTextMuted, modifier = Modifier.size(14.dp))
-            Text("Share Diagnostics Logs", color = FlipTextMuted, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+            QuickMenuFooterButton(
+                icon = Icons.Default.Share,
+                label = "Share Diagnostics Logs",
+                compact = compact,
+                modifier = Modifier.weight(1f)
+            ) { onShareLogs() }
+            QuickMenuFooterButton(
+                icon = Icons.Default.Speed,
+                label = "Benchmark",
+                compact = compact,
+                modifier = Modifier.weight(1f)
+            ) { onOpenPage(MenuPage.BENCH) }
         }
+    }
+}
+
+@Composable
+private fun QuickMenuFooterButton(
+    icon: ImageVector,
+    label: String,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val c = FlipColors.current
+    Row(
+        modifier = modifier
+            .height(if (compact) 32.dp else 38.dp)
+            .flipFocusOutline(focused = focused, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(11.dp))
+            .background(if (focused) c.primary.copy(alpha = 0.08f) else c.bg)
+            .border(1.dp, if (focused) c.primary.copy(alpha = 0.55f) else c.border, RoundedCornerShape(11.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .bringFocusedIntoView(focused)
+            .flipControllerClick(onClickLabel = label) { onClick() }
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (focused) c.primary else c.textMuted,
+            modifier = Modifier.size(13.dp)
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            label,
+            color = if (focused) c.text else c.textMuted,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -1514,6 +1573,316 @@ private fun MenuActionButton(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+private data class BenchmarkResult(
+    val durationSec: Int,
+    val samples: Int,
+    val avgFps: Float,
+    val minFps: Float,
+    val maxFps: Float,
+    val avgFrameMs: Double,
+    val maxFrameMs: Double,
+    val aotBefore: IntArray,
+    val aotAfter: IntArray,
+    val report: String
+)
+
+private fun fmtDec(value: Double, decimals: Int = 1): String =
+    String.format(Locale.US, "%.${decimals}f", value)
+
+private fun aotCoveragePercent(aot: IntArray): Double {
+    val total = aot.getOrElse(1) { 0 }
+    val hinted = aot.getOrElse(0) { 0 }
+    return if (total > 0) hinted * 100.0 / total else 0.0
+}
+
+private fun buildBenchmarkReport(
+    game: GameEntry,
+    profile: GameProfile,
+    durationSec: Int,
+    samples: Int,
+    avgFps: Float,
+    minFps: Float,
+    maxFps: Float,
+    avgFrameMs: Double,
+    maxFrameMs: Double,
+    aotBefore: IntArray,
+    aotAfter: IntArray
+): String = buildString {
+    appendLine("=== Flip Native Benchmark ===")
+    appendLine("Flip Native version: ${BuildConfig.VERSION_NAME}")
+    appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+    appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+    appendLine()
+    appendLine("--- Game ---")
+    appendLine("Title: ${game.cleanTitle}")
+    appendLine("Game code: ${game.gameCode}")
+    appendLine("System: ${game.system}")
+    appendLine("Boot source: ${if (game.isBuilt) "NATIVE BUILD" else "DIRECT ROM"}")
+    appendLine("AOT hints: ARM9 ${game.arm9AotBlocks} blocks, ARM7 ${game.arm7AotBlocks} blocks")
+    appendLine()
+    appendLine("--- Profile settings ---")
+    appendLine("Shader profile: ${profile.shaderProfile}")
+    appendLine("JIT enabled: ${profile.jitEnabled}")
+    appendLine("JIT max block size: ${profile.jitMaxBlockSize}")
+    appendLine("JIT branch opt: ${profile.jitBranchOpt}")
+    appendLine("JIT literal opt: ${profile.jitLiteralOpt}")
+    appendLine("JIT fast memory: ${profile.jitFastMemory}")
+    appendLine("Threaded 3D: ${profile.threaded3D}")
+    appendLine("Battery mode: ${profile.batteryMode.label}")
+    appendLine("Frame limit: ${profile.frameLimitFps} FPS")
+    appendLine("Direct launch from ROM: ${profile.directLaunchFromRom}")
+    appendLine()
+    appendLine("--- Benchmark (${durationSec}s) ---")
+    appendLine("Duration: ${durationSec}s")
+    appendLine("Samples: $samples (every 250 ms, second-0 warmup skipped)")
+    appendLine("Average FPS: ${fmtDec(avgFps.toDouble(), 2)}")
+    appendLine("Min FPS: ${fmtDec(minFps.toDouble(), 2)}")
+    appendLine("Max FPS: ${fmtDec(maxFps.toDouble(), 2)}")
+    appendLine("Average frame time: ${fmtDec(avgFrameMs, 3)} ms")
+    appendLine("Max frame time: ${fmtDec(maxFrameMs, 3)} ms")
+    appendLine()
+    appendLine("--- ARM64 JIT / AOT hint coverage ---")
+    appendLine("JIT cached blocks: ${aotAfter.getOrElse(1) { 0 }} (before: ${aotBefore.getOrElse(1) { 0 }})")
+    appendLine("Hinted cached blocks: ${aotAfter.getOrElse(0) { 0 }} (before: ${aotBefore.getOrElse(0) { 0 }})")
+    appendLine("Hint coverage: ${fmtDec(aotCoveragePercent(aotAfter), 2)}%")
+    appendLine("Valid registered hints: ${aotAfter.getOrElse(2) { 0 }} (before: ${aotBefore.getOrElse(2) { 0 }})")
+    appendLine()
+    appendLine("--- Core architecture ---")
+    appendLine("Flip Native uses an ARM64 JIT core with AOT hint coverage. It is not yet a static recompiler: guest ARM9/ARM7 code is translated to ARM64 at runtime, and AOT hints only seed and accelerate the JIT block cache.")
+}
+
+@Composable
+private fun BenchmarkPage(
+    game: GameEntry,
+    profile: GameProfile,
+    session: FlipSessionController,
+    menuOpen: Boolean,
+    onShareBenchmark: (String) -> Unit
+) {
+    val compact = LocalConfiguration.current.screenHeightDp < 480
+    val scope = rememberCoroutineScope()
+    var job by remember { mutableStateOf<Job?>(null) }
+    var running by remember { mutableStateOf(false) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    var status by remember { mutableStateOf("Ready — the game stays paused until you run a benchmark") }
+    var liveFps by remember { mutableFloatStateOf(0f) }
+    var liveFrameMs by remember { mutableStateOf(0.0) }
+    var result by remember { mutableStateOf<BenchmarkResult?>(null) }
+    val menuOpenNow = rememberUpdatedState(menuOpen)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            job?.cancel()
+            // Navigating back to the menu pages while the menu is still open re-pauses the game.
+            // If the menu is closing (Resume/Close), resumeGame() already unpaused the session.
+            if (menuOpenNow.value) runCatching { session.setPaused(true) }
+        }
+    }
+
+    fun startBenchmark() {
+        if (running) return
+        result = null
+        progress = 0f
+        running = true
+        status = "Starting benchmark — resuming game…"
+        runCatching { session.setPaused(false) }
+        job = scope.launch {
+            try {
+                val aotBefore = runCatching { session.aotCoverage() }.getOrNull() ?: intArrayOf(0, 0, 0)
+                val totalMs = 10_000L
+                val fpsSamples = ArrayList<Float>(40)
+                val msSamples = ArrayList<Double>(40)
+                val startedAt = System.nanoTime()
+                while (true) {
+                    delay(250)
+                    val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
+                    if (elapsedMs >= totalMs) break
+                    progress = elapsedMs.toFloat() / totalMs.toFloat()
+                    val t = runCatching { session.getTelemetry() }.getOrNull() ?: continue
+                    liveFps = t.fps
+                    liveFrameMs = t.frameMs
+                    status = if (elapsedMs < 1_000L) {
+                        "Warming up — ${fmtDec(t.fps.toDouble())} FPS"
+                    } else {
+                        "Measuring — ${fmtDec(t.fps.toDouble())} FPS / ${fmtDec(t.frameMs, 2)} ms"
+                    }
+                    // Skip fast-forward / paused samples (including the second-0 warmup window)
+                    if (t.fastForward || t.paused) continue
+                    if (t.fps <= 0f || t.frameMs <= 0.0) continue
+                    fpsSamples.add(t.fps)
+                    msSamples.add(t.frameMs)
+                }
+                progress = 1f
+                runCatching { session.setPaused(true) }
+                val aotAfter = runCatching { session.aotCoverage() }.getOrNull() ?: aotBefore
+                if (fpsSamples.isEmpty() || msSamples.isEmpty()) {
+                    status = "No samples collected — the game must be running (not paused or fast-forwarding)"
+                    return@launch
+                }
+                val avgFps = fpsSamples.average().toFloat()
+                val minFps = fpsSamples.minOrNull() ?: 0f
+                val maxFps = fpsSamples.maxOrNull() ?: 0f
+                val avgFrameMs = msSamples.average()
+                val maxFrameMs = msSamples.maxOrNull() ?: 0.0
+                val durationSec = (totalMs / 1000L).toInt()
+                val report = buildBenchmarkReport(
+                    game = game,
+                    profile = profile,
+                    durationSec = durationSec,
+                    samples = fpsSamples.size,
+                    avgFps = avgFps,
+                    minFps = minFps,
+                    maxFps = maxFps,
+                    avgFrameMs = avgFrameMs,
+                    maxFrameMs = maxFrameMs,
+                    aotBefore = aotBefore,
+                    aotAfter = aotAfter
+                )
+                result = BenchmarkResult(
+                    durationSec = durationSec,
+                    samples = fpsSamples.size,
+                    avgFps = avgFps,
+                    minFps = minFps,
+                    maxFps = maxFps,
+                    avgFrameMs = avgFrameMs,
+                    maxFrameMs = maxFrameMs,
+                    aotBefore = aotBefore,
+                    aotAfter = aotAfter,
+                    report = report
+                )
+                status = "Complete — ${fmtDec(avgFps.toDouble())} FPS average over ${durationSec}s (${fpsSamples.size} samples)"
+            } catch (ce: CancellationException) {
+                throw ce
+            } finally {
+                running = false
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 9.dp)
+    ) {
+        MenuSectionBox("Performance Lab") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(FlipBg)
+                        .border(1.dp, FlipBorder, RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Speed, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(14.dp))
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(status, color = FlipText, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "Runs the live game under this menu for 10s, sampling FPS & frame time every 250 ms.",
+                        color = FlipTextMuted,
+                        fontSize = 8.5.sp,
+                        lineHeight = 11.sp
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(FlipBg)
+                    .border(1.dp, FlipBorder, RoundedCornerShape(3.dp))
+            ) {
+                if (progress > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress.coerceIn(0.01f, 1f))
+                            .height(6.dp)
+                            .background(FlipPrimary)
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    if (running) "LIVE ${fmtDec(liveFps.toDouble())} FPS • ${fmtDec(liveFrameMs, 2)} ms" else "10 SECOND RUN",
+                    color = FlipTextMuted,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp,
+                    maxLines = 1
+                )
+                Text(
+                    "${(progress.coerceIn(0f, 1f) * 100f).toInt()}%",
+                    color = FlipPrimary,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1
+                )
+            }
+            MenuActionButton(
+                label = when {
+                    running -> "BENCHMARK RUNNING…"
+                    result != null -> "RUN 10s BENCHMARK AGAIN"
+                    else -> "RUN 10s BENCHMARK"
+                },
+                icon = Icons.Default.Speed,
+                primary = true,
+                enabled = !running,
+                modifier = Modifier.fillMaxWidth()
+            ) { startBenchmark() }
+        }
+
+        result?.let { r ->
+            MenuSectionBox("Results") {
+                BenchmarkStatRow("Average FPS", fmtDec(r.avgFps.toDouble(), 2))
+                BenchmarkStatRow("Min / Max FPS", "${fmtDec(r.minFps.toDouble())} / ${fmtDec(r.maxFps.toDouble())}")
+                BenchmarkStatRow("Avg frame time", "${fmtDec(r.avgFrameMs, 2)} ms")
+                BenchmarkStatRow("Max frame time", "${fmtDec(r.maxFrameMs, 2)} ms")
+                BenchmarkStatRow("Samples", "${r.samples} over ${r.durationSec}s")
+                BenchmarkStatRow("JIT cached blocks", "${r.aotAfter.getOrElse(1) { 0 }} (was ${r.aotBefore.getOrElse(1) { 0 }})")
+                BenchmarkStatRow("Hinted cached blocks", "${r.aotAfter.getOrElse(0) { 0 }} (was ${r.aotBefore.getOrElse(0) { 0 }})")
+                BenchmarkStatRow("Hint coverage", "${fmtDec(aotCoveragePercent(r.aotAfter), 1)}%")
+                BenchmarkStatRow("Valid registered hints", "${r.aotAfter.getOrElse(2) { 0 }}")
+                BenchmarkStatRow("AOT hints (game)", "ARM9 ${game.arm9AotBlocks} / ARM7 ${game.arm7AotBlocks}")
+            }
+            MenuActionButton(
+                label = "SHARE STATS",
+                icon = Icons.Default.Share,
+                primary = true,
+                modifier = Modifier.fillMaxWidth()
+            ) { onShareBenchmark(r.report) }
+        }
+    }
+}
+
+@Composable
+private fun BenchmarkStatRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            color = FlipTextMuted,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(value, color = FlipText, fontSize = 10.sp, fontWeight = FontWeight.Black, maxLines = 1)
     }
 }
 
