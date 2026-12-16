@@ -18,6 +18,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,7 +47,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VideogameAsset
 import androidx.compose.material3.Button
@@ -70,6 +72,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -132,6 +135,7 @@ fun FloatingGamePopup(
 
     val homeFocus = remember { FocusRequester() }
     val pageFocus = remember { FocusRequester() }
+    val buildPrimaryFocus = remember { FocusRequester() }
     val isDsi = game.system.contains("DSi", ignoreCase = true)
     val sizeMb = (game.sizeBytes / (1024L * 1024L)).coerceAtLeast(1L)
     val aotBlocks = game.arm9AotBlocks + game.arm7AotBlocks
@@ -142,10 +146,15 @@ fun FloatingGamePopup(
         }
     }
 
-    LaunchedEffect(page, building) {
-        if (!building) {
-            delay(70)
-            runCatching { if (page == PopupCategory.HOME) homeFocus.requestFocus() else pageFocus.requestFocus() }
+    LaunchedEffect(page) {
+        confirmKey = null
+        delay(50)
+        runCatching { if (page == PopupCategory.HOME) homeFocus.requestFocus() else pageFocus.requestFocus() }
+    }
+    LaunchedEffect(building) {
+        if (!building && page == PopupCategory.BUILD) {
+            delay(80)
+            runCatching { buildPrimaryFocus.requestFocus() }
         }
     }
     LaunchedEffect(page, justBuilt) {
@@ -185,11 +194,10 @@ fun FloatingGamePopup(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xD6000000))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { if (!building) onDismiss() },
+            .background(c.bg.copy(alpha = 0.86f))
+            .pointerInput(building) {
+                detectTapGestures { if (!building) onDismiss() }
+            },
         contentAlignment = Alignment.Center
     ) {
         AnimatedVisibility(
@@ -199,21 +207,17 @@ fun FloatingGamePopup(
         ) {
             Column(
                 modifier = Modifier
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
                     .fillMaxWidth()
-                    .widthIn(max = 640.dp)
+                    .widthIn(max = 620.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .background(c.surface)
                     .border(1.dp, c.borderStrong, RoundedCornerShape(24.dp))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {}
-                    )
+                    .pointerInput(Unit) { detectTapGestures { } }
                     .animateContentSize()
                     .verticalScroll(rememberScrollState())
                     .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (page == PopupCategory.HOME) {
                     // Top row: spinning cartridge on the left, primary Play/Build category on the right
@@ -243,8 +247,8 @@ fun FloatingGamePopup(
                                 game.cleanTitle,
                                 color = c.text,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 19.sp,
-                                lineHeight = 22.sp,
+                                fontSize = 18.sp,
+                                lineHeight = 21.sp,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -256,25 +260,21 @@ fun FloatingGamePopup(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                PopupChip(if (isDsi) "NINTENDO DSi" else "NINTENDO DS")
                                 PopupChip(if (justBuilt) "NATIVE BUILD" else if (directLaunch) "DIRECT ROM" else "ROM", emphasized = justBuilt)
                             }
-                            Spacer(Modifier.height(2.dp))
-                            PrimaryCategoryTile(
+                            PrimaryActionPill(
                                 title = when {
+                                    building -> "BUILDING…"
                                     directLaunch && !justBuilt -> "PLAY FROM ROM"
-                                    justBuilt -> "PLAY GAME"
+                                    justBuilt -> "PLAY"
                                     else -> "BUILD & PLAY"
                                 },
-                                subtitle = when {
-                                    directLaunch && !justBuilt -> "Launch straight from your .nds file"
-                                    justBuilt -> "Start the compiled native build"
-                                    else -> "Compile this game, then keep it ready"
-                                },
                                 icon = if (justBuilt || directLaunch) Icons.Default.PlayArrow else Icons.Default.Build,
+                                enabled = !building,
                                 focusRequester = homeFocus
                             ) {
                                 when {
+                                    building -> {}
                                     directLaunch && !justBuilt -> onPlay()
                                     justBuilt -> onPlay()
                                     else -> startBuild()
@@ -290,40 +290,40 @@ fun FloatingGamePopup(
                     // Two under the top row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         CategoryTile(
                             icon = Icons.Default.Build,
                             title = "Native Build",
                             subtitle = when {
                                 building -> "Compiling…"
-                                justBuilt -> "Built • $aotBlocks AOT blocks"
-                                else -> "Compile & manage build"
+                                justBuilt -> "Built • ready to play"
+                                else -> "Not built yet"
                             },
                             modifier = Modifier.weight(1f)
                         ) { page = PopupCategory.BUILD }
                         CategoryTile(
                             icon = Icons.Default.Storage,
-                            title = "Storage & Saves",
-                            subtitle = "$sizeMb MB • ${saveInfo.second} states • ${saveInfo.first / 1024} KB save",
+                            title = "Storage",
+                            subtitle = "$sizeMb MB • ${saveInfo.second} states",
                             modifier = Modifier.weight(1f)
                         ) { page = PopupCategory.STORAGE }
                     }
                     // Two under those
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         CategoryTile(
                             icon = Icons.Default.Tune,
                             title = "Game Config",
-                            subtitle = "Shaders, display, input & launch",
+                            subtitle = "Shaders, display & input",
                             modifier = Modifier.weight(1f)
                         ) { page = PopupCategory.CONFIG }
                         CategoryTile(
-                            icon = Icons.Default.SwapVert,
-                            title = "Launch Options",
-                            subtitle = if (directLaunch) "Direct ROM enabled" else "Native build first",
+                            icon = Icons.Default.FlashOn,
+                            title = "Direct ROM",
+                            subtitle = if (directLaunch) "On — skips native build" else "Off — builds natively first",
                             highlighted = directLaunch,
                             modifier = Modifier.weight(1f)
                         ) {
@@ -339,9 +339,9 @@ fun FloatingGamePopup(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "A SELECT  •  Y OPEN MENU  •  B CLOSE",
+                            "A OPEN  •  B BACK",
                             color = c.textDim,
-                            fontSize = 8.5.sp,
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.Black,
                             letterSpacing = 1.sp
                         )
@@ -367,6 +367,7 @@ fun FloatingGamePopup(
                                 removeOriginal = removeOriginal,
                                 directLaunch = directLaunch,
                                 aotBlocks = aotBlocks,
+                                buildPrimaryFocus = buildPrimaryFocus,
                                 onToggleRemoveOriginal = { removeOriginal = it },
                                 onPlay = onPlay,
                                 onBuild = { startBuild() },
@@ -433,42 +434,67 @@ fun FloatingGamePopup(
 }
 
 @Composable
-private fun PrimaryCategoryTile(
+private fun PrimaryActionPill(
     title: String,
-    subtitle: String,
+    icon: ImageVector,
+    focusRequester: FocusRequester,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val c = FlipColors.current
+    var focused by remember { mutableStateOf(false) }
+    // Focus ring sits 3dp outside the filled pill so it stays clearly visible on every palette
+    Box(
+        modifier = Modifier
+            .padding(3.dp)
+            .flipFocusOutline(focused = focused, cornerRadius = 14.dp, unfocusedColor = Color.Transparent)
+    ) {
+        Row(
+            modifier = Modifier
+                .focusRequester(focusRequester)
+                .heightIn(min = 38.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(if (enabled) c.primary else c.surfaceVariant)
+                .onFocusChanged { focused = it.isFocused && enabled }
+                .flipControllerClick(enabled = enabled, onClickLabel = title) { onClick() }
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = if (enabled) c.onPrimary else c.textMuted, modifier = Modifier.size(15.dp))
+            Text(title, color = if (enabled) c.onPrimary else c.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun BuildPrimaryAction(
+    title: String,
     icon: ImageVector,
     focusRequester: FocusRequester,
     onClick: () -> Unit
 ) {
     val c = FlipColors.current
     var focused by remember { mutableStateOf(false) }
-    Row(
+    Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .height(74.dp)
-            .focusRequester(focusRequester)
-            .flipFocusOutline(focused = focused, cornerRadius = 16.dp, unfocusedColor = c.primary.copy(alpha = 0.55f))
-            .clip(RoundedCornerShape(16.dp))
-            .background(c.primary)
-            .border(1.dp, c.primary, RoundedCornerShape(16.dp))
-            .onFocusChanged { focused = it.isFocused }
-            .flipControllerClick(onClickLabel = title) { onClick() }
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(11.dp)
+            .padding(3.dp)
+            .flipFocusOutline(focused = focused, cornerRadius = 14.dp, unfocusedColor = Color.Transparent)
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(38.dp)
+                .focusRequester(focusRequester)
+                .heightIn(min = 38.dp)
                 .clip(RoundedCornerShape(11.dp))
-                .background(c.onPrimary.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
+                .background(c.primary)
+                .onFocusChanged { focused = it.isFocused }
+                .flipControllerClick(onClickLabel = title) { onClick() }
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = c.onPrimary, modifier = Modifier.size(21.dp))
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = c.onPrimary, fontSize = 14.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp, maxLines = 1)
-            Text(subtitle, color = c.onPrimary.copy(alpha = 0.75f), fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Icon(icon, contentDescription = null, tint = c.onPrimary, modifier = Modifier.size(15.dp))
+            Text(title, color = c.onPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp, maxLines = 1)
         }
     }
 }
@@ -486,30 +512,29 @@ private fun CategoryTile(
     var focused by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
-            .height(68.dp)
-            .flipFocusOutline(focused = focused, cornerRadius = 15.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(15.dp))
-            .background(if (highlighted) c.primary.copy(alpha = 0.10f) else c.surfaceElevated)
-            .border(1.dp, if (focused) c.primary.copy(alpha = 0.6f) else if (highlighted) c.primary.copy(alpha = 0.45f) else c.border, RoundedCornerShape(15.dp))
+            .heightIn(min = 66.dp)
+            .flipFocusOutline(focused = focused, cornerRadius = 16.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (highlighted) c.primary.copy(alpha = 0.08f) else c.surfaceElevated)
+            .border(1.dp, if (highlighted) c.primary.copy(alpha = 0.35f) else c.border, RoundedCornerShape(16.dp))
             .onFocusChanged { focused = it.isFocused }
             .flipControllerClick(onClickLabel = title) { onClick() }
-            .padding(horizontal = 11.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(c.surface)
-                .border(1.dp, c.border, RoundedCornerShape(10.dp)),
+                .size(28.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(c.surface),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = if (highlighted) c.primary else c.text, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = if (highlighted) c.primary else c.textMuted, modifier = Modifier.size(16.dp))
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(title, color = c.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = c.textMuted, fontSize = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 11.sp)
+            Text(title, color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = c.textMuted, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 13.sp)
         }
     }
 }
@@ -531,9 +556,9 @@ private fun PopupPageHeader(
         var backFocused by remember { mutableStateOf(false) }
         Box(
             modifier = Modifier
-                .size(40.dp)
+                .size(36.dp)
                 .focusRequester(focusRequester)
-                .flipFocusOutline(focused = backFocused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
+                 .flipFocusOutline(focused = backFocused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
                 .clip(RoundedCornerShape(12.dp))
                 .background(c.surfaceElevated)
                 .border(1.dp, c.borderStrong, RoundedCornerShape(12.dp))
@@ -541,16 +566,16 @@ private fun PopupPageHeader(
                 .flipControllerClick(onClickLabel = "Back to game menu") { onBack() },
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = c.text, modifier = Modifier.size(18.dp))
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = c.text, modifier = Modifier.size(16.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Black)
+            Text(title, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Black)
             Text(gameTitle, color = c.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         var closeFocused by remember { mutableStateOf(false) }
         Box(
             modifier = Modifier
-                .size(40.dp)
+                .size(34.dp)
                 .flipFocusOutline(focused = closeFocused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
                 .clip(RoundedCornerShape(12.dp))
                 .background(c.surfaceElevated)
@@ -559,7 +584,7 @@ private fun PopupPageHeader(
                 .flipControllerClick(onClickLabel = "Close menu") { onClose() },
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Default.Close, contentDescription = "Close", tint = c.text, modifier = Modifier.size(18.dp))
+            Icon(Icons.Default.Close, contentDescription = "Close", tint = c.text, modifier = Modifier.size(15.dp))
         }
     }
 }
@@ -573,6 +598,7 @@ private fun BuildPageContent(
     removeOriginal: Boolean,
     directLaunch: Boolean,
     aotBlocks: Int,
+    buildPrimaryFocus: FocusRequester,
     onToggleRemoveOriginal: (Boolean) -> Unit,
     onPlay: () -> Unit,
     onBuild: () -> Unit,
@@ -593,11 +619,11 @@ private fun BuildPageContent(
             .padding(13.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            PopupMeta("STATUS", if (justBuilt) "BUILT" else "NOT BUILT")
-            PopupMeta("FORMAT", "AOT v2")
-            PopupMeta("BLOCKS", aotBlocks.toString())
-            PopupMeta("CODE", game.gameCode)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f)) { PopupMeta("STATUS", if (justBuilt) "BUILT" else "NOT BUILT") }
+            Box(Modifier.weight(1f)) { PopupMeta("FORMAT", "AOT v2") }
+            Box(Modifier.weight(1f)) { PopupMeta("BLOCKS", aotBlocks.toString()) }
+            Box(Modifier.weight(1f)) { PopupMeta("CODE", game.gameCode) }
         }
         if (!justBuilt && !game.sourceUri.isNullOrBlank()) {
             var checkFocused by remember { mutableStateOf(false) }
@@ -616,24 +642,20 @@ private fun BuildPageContent(
         }
     }
 
-    Button(
-        onClick = when {
-            justBuilt -> onPlay
-            directLaunch -> onPlay
-            else -> onBuild
-        },
-        modifier = Modifier.fillMaxWidth().height(48.dp),
-        shape = RoundedCornerShape(13.dp)
-    ) {
-        Icon(if (justBuilt || directLaunch) Icons.Default.PlayArrow else Icons.Default.Build, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(7.dp))
-        Text(
-            when {
-                justBuilt -> "PLAY NATIVE BUILD"
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+        BuildPrimaryAction(
+            title = when {
+                justBuilt -> "PLAY"
                 directLaunch -> "PLAY FROM ROM"
-                else -> "MAKE NATIVE BUILD"
+                else -> "BUILD & PLAY"
             },
-            fontWeight = FontWeight.Black, letterSpacing = 0.7.sp, fontSize = 13.sp
+            icon = if (justBuilt || directLaunch) Icons.Default.PlayArrow else Icons.Default.Build,
+            focusRequester = buildPrimaryFocus,
+            onClick = when {
+                justBuilt -> onPlay
+                directLaunch -> onPlay
+                else -> onBuild
+            }
         )
     }
 
@@ -656,7 +678,7 @@ private fun BuildPageContent(
         }
         SmallActionButton(
             icon = Icons.Default.Tune,
-            label = "GAME CONFIG",
+            label = "FULL CONFIG",
             modifier = Modifier.weight(1f),
             onClick = onOpenConfig
         )
@@ -691,7 +713,6 @@ private fun StoragePageContent(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("STORAGE", color = c.textDim, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
         StorageRow("Cartridge payload", "$sizeMb MB")
         StorageRow("Native build", if (justBuilt) "Ready in ${game.buildFolderName}/" else "Not built")
         StorageRow("Battery save", "${saveInfo.first / 1024} KB")
@@ -734,8 +755,8 @@ private fun StoragePageContent(
 private fun StorageRow(label: String, value: String) {
     val c = FlipColors.current
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = c.textMuted, fontSize = 11.sp)
-        Text(value, color = c.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = c.textMuted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+        Text(value, color = c.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.35f), textAlign = TextAlign.End)
     }
 }
 
@@ -752,16 +773,7 @@ private fun ConfigPageContent(
     onOpenFullConfig: () -> Unit
 ) {
     val c = FlipColors.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(c.surfaceElevated)
-            .border(1.dp, c.border, RoundedCornerShape(16.dp))
-            .padding(13.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp)
-    ) {
-        Text("GAME CONFIG", color = c.textDim, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PopupToggleRow(
             title = "Launch straight from ROM",
             subtitle = if (alwaysDirectLaunch) "Always Direct is enabled in Settings" else "Skip the build for this game",
@@ -781,7 +793,7 @@ private fun ConfigPageContent(
     }
     SmallActionButton(
         icon = Icons.Default.Tune,
-        label = "OPEN FULL GAME CONFIG",
+        label = "OPEN FULL CONFIG",
         modifier = Modifier.fillMaxWidth(),
         onClick = onOpenFullConfig
     )
@@ -806,8 +818,10 @@ private fun PopupToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .flipFocusOutline(focused = focused && enabled, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(12.dp))
+            .flipFocusOutline(focused = focused && enabled, cornerRadius = 13.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(13.dp))
+            .background(c.surfaceElevated)
+            .border(1.dp, c.border, RoundedCornerShape(13.dp))
             .onFocusChanged { focused = it.isFocused }
             .flipControllerClick(enabled = enabled, onClickLabel = title) { onChange(!checked) }
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -816,14 +830,14 @@ private fun PopupToggleRow(
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
             Text(title, color = if (enabled) c.text else c.textDim, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = c.textMuted, fontSize = 9.5.sp)
+            Text(subtitle, color = if (enabled) c.textMuted else c.textDim, fontSize = 10.sp)
         }
         Box(
             modifier = Modifier
                 .size(width = 40.dp, height = 23.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(if (checked) c.primary else c.surface)
-                .border(1.dp, if (checked) c.primary else c.border, RoundedCornerShape(12.dp))
+                .background(if (checked) (if (enabled) c.primary else c.textDim) else c.surface)
+                .border(1.dp, if (checked) (if (enabled) c.primary else c.textDim) else c.border, RoundedCornerShape(12.dp))
                 .padding(2.dp),
             contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
         ) {
@@ -849,11 +863,11 @@ private fun SmallActionButton(
     var focused by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
-            .height(42.dp)
-            .flipFocusOutline(focused = focused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(12.dp))
+            .heightIn(min = 38.dp)
+            .flipFocusOutline(focused = focused, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(11.dp))
             .background(c.surfaceElevated)
-            .border(1.dp, if (destructive) c.danger.copy(alpha = 0.65f) else c.borderStrong, RoundedCornerShape(12.dp))
+            .border(1.dp, if (destructive) c.danger.copy(alpha = 0.65f) else c.borderStrong, RoundedCornerShape(11.dp))
             .onFocusChanged { focused = it.isFocused }
             .flipControllerClick(onClickLabel = label) { onClick() }
             .padding(horizontal = 10.dp),
@@ -865,7 +879,7 @@ private fun SmallActionButton(
         Text(
             label,
             color = if (destructive) c.danger else c.text,
-            fontSize = 9.5.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Black,
             letterSpacing = 0.3.sp,
             maxLines = 1,
@@ -879,12 +893,12 @@ private fun PopupChip(text: String, emphasized: Boolean = false) {
     val c = FlipColors.current
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (emphasized) c.primary else c.surfaceElevated)
-            .border(1.dp, if (emphasized) c.primary else c.border, RoundedCornerShape(6.dp))
-            .padding(horizontal = 6.dp, vertical = 3.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (emphasized) c.primary.copy(alpha = 0.14f) else c.surfaceElevated)
+            .border(1.dp, if (emphasized) c.primary.copy(alpha = 0.45f) else c.border, RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        Text(text, color = if (emphasized) c.onPrimary else c.textMuted, fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp, maxLines = 1)
+        Text(text, color = if (emphasized) c.primary else c.textMuted, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp, maxLines = 1)
     }
 }
 
@@ -892,7 +906,7 @@ private fun PopupChip(text: String, emphasized: Boolean = false) {
 private fun PopupMeta(label: String, value: String) {
     val c = FlipColors.current
     Column {
-        Text(label, color = c.textDim, fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
+        Text(label, color = c.textDim, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
         Text(value, color = c.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }

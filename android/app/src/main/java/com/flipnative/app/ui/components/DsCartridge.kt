@@ -327,6 +327,7 @@ fun DsCartridgeCover(
     }
 }
 
+@Volatile
 private var cartTitleCodeMap: Map<String, String>? = null
 
 private fun normalizeCartTitle(value: String): String {

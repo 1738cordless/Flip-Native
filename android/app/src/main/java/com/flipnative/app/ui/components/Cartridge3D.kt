@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.viewinterop.AndroidView
 import com.flipnative.app.model.GameEntry
 import java.io.File
+import java.util.Locale
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -98,13 +99,13 @@ private data class CoverSpec(
 )
 
 private class CartridgeRenderHost(
-    private val appContext: Context,
+    context: Context,
     private val textureView: TextureView
 ) : TextureView.SurfaceTextureListener {
 
+    private val appContext: Context = context.applicationContext
     private val glThread = HandlerThread("Cartridge3D").apply { start() }
     private val glHandler = Handler(glThread.looper)
-    private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile private var released = false
     @Volatile private var viewWidth = 1
@@ -114,18 +115,20 @@ private class CartridgeRenderHost(
     @Volatile private var clearR = 0.05f
     @Volatile private var clearG = 0.05f
     @Volatile private var clearB = 0.05f
-    @Volatile private var pendingCover: CoverSpec? = null
+    // Always holds the newest requested cover; the GL thread compares its key to the
+    // uploaded texture every frame, so context recreation re-uploads automatically.
+    @Volatile private var latestSpec: CoverSpec? = null
 
     // GL-thread owned state
     private var renderer: CartridgeGlRenderer? = null
     private var eglDisplay: EGLDisplay? = null
     private var eglContext: EGLContext? = null
     private var eglSurface: EGLSurface? = null
-    private var eglConfig: EGLConfig? = null
     private var windowSurface: Surface? = null
-    private var surfaceReady = false
+    @Volatile private var surfaceReady = false
     private var frameCallbackPosted = false
     private var surfaceTexture: SurfaceTexture? = null
+    private var generation = 0
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
@@ -133,7 +136,12 @@ private class CartridgeRenderHost(
                 frameCallbackPosted = false
                 return
             }
-            drawFrame(frameTimeNanos)
+            try {
+                drawFrame(frameTimeNanos)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Cartridge 3D frame error: ${t.message}")
+                stopGl()
+            }
             if (surfaceReady && !released) {
                 Choreographer.getInstance().postFrameCallback(this)
                 frameCallbackPosted = true
@@ -156,27 +164,32 @@ private class CartridgeRenderHost(
         spinPeriodMs = periodMs.coerceAtLeast(4000L)
         val icon = game.icon
         val key = "${game.id}|${game.gameCode}|${game.cleanTitle}|${game.sizeBytes}|${game.isBuilt}"
-        val spec = CoverSpec(key, game.gameCode, game.cleanTitle, icon)
-        if (pendingCover?.key != key) pendingCover = spec
+        if (latestSpec?.key != key) {
+            latestSpec = CoverSpec(key, game.gameCode, game.cleanTitle, icon)
+        }
     }
 
     override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
         if (released) return
-        viewWidth = width
-        viewHeight = height
+        viewWidth = width.coerceAtLeast(1)
+        viewHeight = height.coerceAtLeast(1)
         surfaceTexture = st
-        glHandler.post { startGl(st, width, height) }
+        val gen = ++generation
+        glHandler.post { if (gen == generation && !released) startGl(st) }
     }
 
     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
-        viewWidth = width
-        viewHeight = height
+        viewWidth = width.coerceAtLeast(1)
+        viewHeight = height.coerceAtLeast(1)
     }
 
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+        generation++
         surfaceReady = false
-        glHandler.post { stopGl() }
-        return true
+        // Keep ownership of the SurfaceTexture until the GL thread has torn down its
+        // EGL window surface, then release it there.
+        glHandler.post { stopGl(releaseSurfaceTexture = true) }
+        return false
     }
 
     override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
@@ -184,64 +197,86 @@ private class CartridgeRenderHost(
     fun release() {
         if (released) return
         released = true
+        generation++
         surfaceReady = false
+        textureView.surfaceTextureListener = null
         glHandler.post {
-            stopGl()
-            renderer?.destroy()
+            stopGl(releaseSurfaceTexture = true)
             renderer = null
+            runCatching { EGL14.eglReleaseThread() }
             glThread.quitSafely()
         }
     }
 
-    private fun startGl(st: SurfaceTexture, width: Int, height: Int) {
+    private fun chooseConfig(display: EGLDisplay, alpha: Int, depth: Int): EGLConfig? {
+        val attribs = intArrayOf(
+            EGL14.EGL_RED_SIZE, 8,
+            EGL14.EGL_GREEN_SIZE, 8,
+            EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_ALPHA_SIZE, alpha,
+            EGL14.EGL_DEPTH_SIZE, depth,
+            EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
+            EGL14.EGL_NONE
+        )
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val num = IntArray(1)
+        val ok = EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, num, 0)
+        return if (ok && num[0] > 0) configs[0] else null
+    }
+
+    private fun startGl(st: SurfaceTexture) {
         if (released || surfaceReady) return
+        var display: EGLDisplay? = null
+        var context: EGLContext? = null
+        var surface: Surface? = null
+        var eglSurf: EGLSurface? = null
         try {
-            val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
-            if (display == EGL14.EGL_NO_DISPLAY) return
+            display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+            if (display == null || display == EGL14.EGL_NO_DISPLAY) {
+                Log.w(TAG, "No EGL display"); return
+            }
             val ver = IntArray(2)
-            if (!EGL14.eglInitialize(display, ver, 0, ver, 1)) return
-            val configAttribs = intArrayOf(
-                EGL14.EGL_RED_SIZE, 8,
-                EGL14.EGL_GREEN_SIZE, 8,
-                EGL14.EGL_BLUE_SIZE, 8,
-                EGL14.EGL_ALPHA_SIZE, 8,
-                EGL14.EGL_DEPTH_SIZE, 16,
-                EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
-                EGL14.EGL_NONE
-            )
-            val configs = arrayOfNulls<EGLConfig>(1)
-            val numConfigs = IntArray(1)
-            if (!EGL14.eglChooseConfig(display, configAttribs, 0, configs, 0, 1, numConfigs, 0) || numConfigs[0] <= 0) return
-            val config = configs[0] ?: return
+            if (!EGL14.eglInitialize(display, ver, 0, ver, 1)) {
+                Log.w(TAG, "eglInitialize failed"); return
+            }
+            val config = chooseConfig(display, 8, 16)
+                ?: chooseConfig(display, 0, 16)
+                ?: chooseConfig(display, 8, 0)
+                ?: run { Log.w(TAG, "No matching ES3 EGL config"); return }
             val contextAttribs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE)
-            val context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, contextAttribs, 0)
-            if (context == null || context == EGL14.EGL_NO_CONTEXT) return
-            val surface = Surface(st)
-            val eglSurf = EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
+            context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, contextAttribs, 0)
+            if (context == null || context == EGL14.EGL_NO_CONTEXT) {
+                Log.w(TAG, "eglCreateContext failed"); return
+            }
+            surface = Surface(st)
+            eglSurf = EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
             if (eglSurf == null || eglSurf == EGL14.EGL_NO_SURFACE) {
-                surface.release(); EGL14.eglDestroyContext(display, context); return
+                Log.w(TAG, "eglCreateWindowSurface failed"); return
             }
             if (!EGL14.eglMakeCurrent(display, eglSurf, eglSurf, context)) {
-                EGL14.eglDestroySurface(display, eglSurf); surface.release(); EGL14.eglDestroyContext(display, context); return
+                Log.w(TAG, "eglMakeCurrent failed"); return
             }
             eglDisplay = display
-            eglConfig = config
             eglContext = context
             eglSurface = eglSurf
             windowSurface = surface
-            if (renderer == null) renderer = CartridgeGlRenderer(appContext)
-            renderer?.destroyGlResources()
-            renderer?.initGl()
+            val r = renderer ?: CartridgeGlRenderer(appContext).also { renderer = it }
+            if (!r.initGl()) {
+                Log.w(TAG, "Could not initialise 3D cartridge GL resources")
+                stopGl(releaseSurfaceTexture = false)
+                return
+            }
             surfaceReady = true
-            viewWidth = width.coerceAtLeast(1)
-            viewHeight = height.coerceAtLeast(1)
             if (!frameCallbackPosted) {
                 Choreographer.getInstance().postFrameCallback(frameCallback)
                 frameCallbackPosted = true
             }
         } catch (t: Throwable) {
             Log.w(TAG, "Could not start 3D cartridge surface: ${t.message}")
-            stopGl()
+            if (eglSurf != null && eglSurf != EGL14.EGL_NO_SURFACE && display != null) runCatching { EGL14.eglDestroySurface(display, eglSurf) }
+            if (context != null && context != EGL14.EGL_NO_CONTEXT && display != null) runCatching { EGL14.eglDestroyContext(display, context) }
+            surface?.release()
+            stopGl(releaseSurfaceTexture = false)
         }
     }
 
@@ -255,20 +290,27 @@ private class CartridgeRenderHost(
         }
         val w = viewWidth.coerceAtLeast(1)
         val h = viewHeight.coerceAtLeast(1)
-        // Apply a pending cover swap on the GL thread
-        pendingCover?.let { spec ->
-            if (r.uploadedCoverKey != spec.key) {
-                r.uploadCover(context = appContext, spec = spec)
-                pendingCover = null
-            } else {
-                pendingCover = null
+        val spec = latestSpec
+        if (spec != null && r.uploadedCoverKey != spec.key) {
+            try {
+                r.uploadCover(appContext, spec)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Cover upload failed: ${t.message}")
             }
         }
-        r.draw(w, h, clearR, clearG, clearB, spinEnabled, spinPeriodMs)
-        EGL14.eglSwapBuffers(display, surface)
+        val timeMs = frameTimeNanos / 1_000_000L
+        r.draw(w, h, clearR, clearG, clearB, spinEnabled, spinPeriodMs, timeMs)
+        val swapped = EGL14.eglSwapBuffers(display, surface)
+        if (!swapped) {
+            val err = EGL14.eglGetError()
+            Log.w(TAG, "eglSwapBuffers failed: 0x${Integer.toHexString(err)}")
+            if (err == EGL14.EGL_CONTEXT_LOST || err == EGL14.EGL_BAD_SURFACE) {
+                stopGl(releaseSurfaceTexture = false)
+            }
+        }
     }
 
-    private fun stopGl() {
+    private fun stopGl(releaseSurfaceTexture: Boolean = true) {
         surfaceReady = false
         try {
             if (frameCallbackPosted) {
@@ -279,18 +321,27 @@ private class CartridgeRenderHost(
         val display = eglDisplay
         val surface = eglSurface
         val context = eglContext
+        if (display != null && display != EGL14.EGL_NO_DISPLAY &&
+            context != null && context != EGL14.EGL_NO_CONTEXT &&
+            surface != null && surface != EGL14.EGL_NO_SURFACE &&
+            EGL14.eglGetCurrentContext() == context
+        ) {
+            runCatching { renderer?.destroyGlResources() }
+        }
         if (display != null && display != EGL14.EGL_NO_DISPLAY) {
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-            if (surface != null && surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface)
-            if (context != null && context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
-            EGL14.eglTerminate(display)
+            if (surface != null && surface != EGL14.EGL_NO_SURFACE) runCatching { EGL14.eglDestroySurface(display, surface) }
+            if (context != null && context != EGL14.EGL_NO_CONTEXT) runCatching { EGL14.eglDestroyContext(display, context) }
+            // Do not eglTerminate the default display: it is shared with HWUI/Compose.
         }
         windowSurface?.release()
         windowSurface = null
-        surfaceTexture = null
+        if (releaseSurfaceTexture) {
+            runCatching { surfaceTexture?.release() }
+            surfaceTexture = null
+        }
         eglSurface = null
         eglContext = null
-        eglConfig = null
         eglDisplay = null
     }
 }
@@ -315,12 +366,20 @@ private class CartridgeGlRenderer(private val appContext: Context) {
 
     private val primitives = ArrayList<GpuPrimitive>()
     private var frontTex = 0
+    private var shellTex = 0
     private var backTex = 0
-    private var trimTex = 0
     private var coverTex = 0
-    private var coverVbo = 0
-    private var coverIbo = 0
     private var glReady = false
+    private var resolveProgram = 0
+    private var uResolveTex = 0
+    private var uResolveSampleCount = 0
+    private var resolveVao = 0
+    private var maxFboDim = 2048
+    private var fbo = 0
+    private var fboColorTex = 0
+    private var fboDepth = 0
+    private var fboW = 0
+    private var fboH = 0
     var uploadedCoverKey: String? = null
 
     private val proj = FloatArray(16)
@@ -369,32 +428,67 @@ private class CartridgeGlRenderer(private val appContext: Context) {
         }
     """.trimIndent()
 
+    private val resolveVertexShader = """
+        #version 300 es
+        void main() {
+            vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+            gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+        }
+    """.trimIndent()
+
+    private val resolveFragmentShader = """
+        #version 300 es
+        precision highp float;
+        uniform sampler2D uTex;
+        uniform int uSS;
+        out vec4 fragColor;
+        void main() {
+            ivec2 base = ivec2(gl_FragCoord.xy) * uSS;
+            vec3 sum = vec3(0.0);
+            int n = 0;
+            for (int y = 0; y < 3; y++) {
+                for (int x = 0; x < 3; x++) {
+                    if (x < uSS && y < uSS) {
+                        sum += texelFetch(uTex, base + ivec2(x, y), 0).rgb;
+                        n++;
+                    }
+                }
+            }
+            fragColor = vec4(sum / max(float(n), 1.0), 1.0);
+        }
+    """.trimIndent()
+
     fun destroy() {
         destroyGlResources()
     }
 
     fun destroyGlResources() {
-        if (!glReady) { primitives.clear(); return }
         primitives.forEach { p ->
             runCatching { GLES30.glDeleteBuffers(1, intArrayOf(p.vbo), 0); GLES30.glDeleteBuffers(1, intArrayOf(p.ibo), 0) }
         }
         primitives.clear()
-        listOf(frontTex, backTex, trimTex, coverTex).forEach { t ->
+        listOf(frontTex, shellTex, backTex, coverTex).forEach { t ->
             if (t != 0) runCatching { GLES30.glDeleteTextures(1, intArrayOf(t), 0) }
         }
-        frontTex = 0; backTex = 0; trimTex = 0; coverTex = 0
-        if (coverVbo != 0) runCatching { GLES30.glDeleteBuffers(1, intArrayOf(coverVbo), 0) }
-        if (coverIbo != 0) runCatching { GLES30.glDeleteBuffers(1, intArrayOf(coverIbo), 0) }
-        coverVbo = 0; coverIbo = 0
+        frontTex = 0; shellTex = 0; backTex = 0; coverTex = 0
+        if (fbo != 0) runCatching { GLES30.glDeleteFramebuffers(1, intArrayOf(fbo), 0) }
+        if (fboColorTex != 0) runCatching { GLES30.glDeleteTextures(1, intArrayOf(fboColorTex), 0) }
+        if (fboDepth != 0) runCatching { GLES30.glDeleteRenderbuffers(1, intArrayOf(fboDepth), 0) }
+        fbo = 0; fboColorTex = 0; fboDepth = 0; fboW = 0; fboH = 0
         if (program != 0) runCatching { GLES30.glDeleteProgram(program) }
         program = 0
+        if (resolveProgram != 0) runCatching { GLES30.glDeleteProgram(resolveProgram) }
+        resolveProgram = 0
+        if (resolveVao != 0) runCatching { GLES30.glDeleteVertexArrays(1, intArrayOf(resolveVao), 0) }
+        resolveVao = 0
         uploadedCoverKey = null
         glReady = false
     }
 
-    fun initGl() {
-        program = buildProgram(vertexShader, fragmentShader)
-        if (program == 0) return
+    fun initGl(): Boolean {
+        val p = buildProgram(vertexShader, fragmentShader)
+        if (p == 0) return false
+        program = p
         uMvp = GLES30.glGetUniformLocation(program, "uMvp")
         uModel = GLES30.glGetUniformLocation(program, "uModel")
         uTex = GLES30.glGetUniformLocation(program, "uTex")
@@ -403,24 +497,25 @@ private class CartridgeGlRenderer(private val appContext: Context) {
         aPos = 0
         aNormal = 1
         aUv = 2
+        resolveProgram = buildProgram(resolveVertexShader, resolveFragmentShader)
+        if (resolveProgram == 0) return false
+        uResolveTex = GLES30.glGetUniformLocation(resolveProgram, "uTex")
+        uResolveSampleCount = GLES30.glGetUniformLocation(resolveProgram, "uSS")
+        val vao = IntArray(1)
+        GLES30.glGenVertexArrays(1, vao, 0)
+        resolveVao = vao[0]
+        val maxRb = IntArray(1); val maxTex = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_MAX_RENDERBUFFER_SIZE, maxRb, 0)
+        GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, maxTex, 0)
+        maxFboDim = minOf(maxRb[0].coerceAtLeast(1024), maxTex[0].coerceAtLeast(1024))
 
         loadModel()
         frontTex = loadAssetTexture("cart3d/front.png", linear = true)
+        shellTex = loadAssetTexture("cart3d/shell.png", linear = true)
         backTex = loadAssetTexture("cart3d/back.png", linear = true)
-        trimTex = loadAssetTexture("cart3d/trim.png", linear = false)
-
-        // Cover quad buffers (dynamic positions fixed once)
-        val buf = ByteBuffer.allocateDirect(4 * 8 * 4).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-        val idx = ByteBuffer.allocateDirect(6 * 2).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-        val vboIds = IntArray(1)
-        val iboIds = IntArray(1)
-        GLES30.glGenBuffers(1, vboIds, 0); GLES30.glGenBuffers(1, iboIds, 0)
-        coverVbo = vboIds[0]; coverIbo = iboIds[0]
-        coverIndexBuffer = idx
-        glReady = true
+        glReady = primitives.isNotEmpty() && frontTex != 0 && shellTex != 0 && backTex != 0
+        return glReady
     }
-
-    private var coverIndexBuffer: ShortBuffer? = null
 
     private fun loadModel() {
         val bytes = runCatching { appContext.assets.open("cart3d/cart_model.bin").use { it.readBytes() } }.getOrNull() ?: return
@@ -465,9 +560,20 @@ private class CartridgeGlRenderer(private val appContext: Context) {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
-        val filter = if (linear) GLES30.GL_LINEAR else GLES30.GL_NEAREST
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, filter)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, filter)
+        if (linear) {
+            // Trilinear mipmapping keeps small on-screen lettering and bevels clean instead of shimmering
+            while (GLES30.glGetError() != GLES30.GL_NO_ERROR) {}
+            GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+            val mipOk = GLES30.glGetError() == GLES30.GL_NO_ERROR
+            GLES30.glTexParameteri(
+                GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER,
+                if (mipOk) GLES30.GL_LINEAR_MIPMAP_LINEAR else GLES30.GL_LINEAR
+            )
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        } else {
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+        }
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
@@ -477,62 +583,100 @@ private class CartridgeGlRenderer(private val appContext: Context) {
     fun uploadCover(context: Context, spec: CoverSpec) {
         if (!glReady) return
         val cover = buildCoverBitmap(context, spec)
-        if (coverTex != 0) GLES30.glDeleteTextures(1, intArrayOf(coverTex), 0)
-        coverTex = uploadBitmap(cover, linear = true)
-        cover.recycle()
-        uploadedCoverKey = spec.key
-        updateCoverQuadGeometry()
+        var newTex = 0
+        try {
+            newTex = uploadBitmap(cover, linear = true)
+        } finally {
+            cover.recycle()
+        }
+        if (newTex != 0) {
+            val old = coverTex
+            coverTex = newTex
+            if (old != 0) runCatching { GLES30.glDeleteTextures(1, intArrayOf(old), 0) }
+            uploadedCoverKey = spec.key
+        }
     }
 
-    private fun updateCoverQuadGeometry() {
-        // Cover fills the DS cartridge front face with true 517×564 proportions, gently
-        // inset inside the 3D shell bevel so the plastic edge stays visible when spinning.
-        val height = 3.94f
-        val width = height * (517f / 564f)
-        val halfW = width / 2f
-        val halfH = height / 2f
-        val z = 0.151f + 0.022f
-        val data = floatArrayOf(
-            -halfW, halfH, z, 0f, 0f, 1f, 0f, 0f,
-            halfW, halfH, z, 0f, 0f, 1f, 1f, 0f,
-            -halfW, -halfH, z, 0f, 0f, 1f, 0f, 1f,
-            halfW, -halfH, z, 0f, 0f, 1f, 1f, 1f
-        )
-        val vb = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-        vb.put(data); vb.position(0)
-        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, coverVbo)
-        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, data.size * 4, vb, GLES30.GL_STATIC_DRAW)
-        val indices = shortArrayOf(0, 1, 2, 2, 1, 3)
-        val ib = ByteBuffer.allocateDirect(indices.size * 2).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-        ib.put(indices); ib.position(0)
-        GLES30.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, coverIbo)
-        GLES30.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, indices.size * 2, ib, GLES30.GL_STATIC_DRAW)
+    private fun deleteFbo() {
+        if (fbo != 0) runCatching { GLES30.glDeleteFramebuffers(1, intArrayOf(fbo), 0) }
+        if (fboColorTex != 0) runCatching { GLES30.glDeleteTextures(1, intArrayOf(fboColorTex), 0) }
+        if (fboDepth != 0) runCatching { GLES30.glDeleteRenderbuffers(1, intArrayOf(fboDepth), 0) }
+        fbo = 0; fboColorTex = 0; fboDepth = 0; fboW = 0; fboH = 0
     }
 
-    fun draw(width: Int, height: Int, r: Float, g: Float, b: Float, spin: Boolean, periodMs: Long) {
-        if (!glReady || program == 0) return
-        GLES30.glViewport(0, 0, width, height)
+    private fun ensureFbo(w: Int, h: Int): Boolean {
+        if (w <= 0 || h <= 0 || w > maxFboDim || h > maxFboDim) return false
+        if (fbo != 0 && fboW == w && fboH == h) return true
+        deleteFbo()
+        val ids = IntArray(1)
+        GLES30.glGenFramebuffers(1, ids, 0); fbo = ids[0]
+        GLES30.glGenTextures(1, ids, 0); fboColorTex = ids[0]
+        GLES30.glGenRenderbuffers(1, ids, 0); fboDepth = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboColorTex)
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, w, h, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, fboDepth)
+        GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, GLES30.GL_DEPTH_COMPONENT24, w, h)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, fboColorTex, 0)
+        GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT, GLES30.GL_RENDERBUFFER, fboDepth)
+        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            Log.w(TAG, "Offscreen FBO incomplete ($status) at ${w}x$h")
+            deleteFbo()
+            return false
+        }
+        fboW = w
+        fboH = h
+        return true
+    }
+
+    fun draw(width: Int, height: Int, r: Float, g: Float, b: Float, spin: Boolean, periodMs: Long, timeMs: Long) {
+        if (!glReady || program == 0 || resolveProgram == 0) return
+        // True supersampling: render at up to 3x and box-average every subpixel in a
+        // dedicated resolve shader (a bilinear blit at integer 3x would point-sample!).
+        var ss = 3
+        while (ss > 1 && (width.toLong() * ss > maxFboDim || height.toLong() * ss > maxFboDim ||
+                width.toLong() * height.toLong() * ss * ss > 4_500_000L)) {
+            ss--
+        }
+        val useFbo = ss >= 2 && ensureFbo(width * ss, height * ss)
+        if (useFbo) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
+            GLES30.glViewport(0, 0, width * ss, height * ss)
+        } else {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, width, height)
+        }
+        GLES30.glColorMask(true, true, true, true)
+        GLES30.glDepthMask(true)
         GLES30.glClearColor(r, g, b, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
-        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        // Single-sided rendering removes overlapping inner faces that caused doubled
+        // silhouettes when the cartridge turned toward the camera.
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glCullFace(GLES30.GL_BACK)
+        GLES30.glFrontFace(GLES30.GL_CCW)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
 
-        // Projection + a slightly raised camera so the cartridge thickness reads in 3D
         val aspect = width.toFloat() / height.toFloat()
         Matrix.perspectiveM(proj, 0, 30f, aspect, 0.1f, 60f)
         Matrix.setLookAtM(view, 0, 0f, 0.55f, 9.35f, 0f, 0.02f, 0f, 0f, 1f, 0f)
 
-        val timeMs = System.currentTimeMillis()
         val angle = if (spin) {
             ((timeMs % periodMs).toFloat() / periodMs.toFloat()) * 360f - 16f
         } else -22f
         Matrix.setIdentityM(model, 0)
         Matrix.rotateM(model, 0, angle, 0f, 1f, 0f)
         Matrix.rotateM(model, 0, -4.5f, 1f, 0f, 0f)
-        // tiny gentle bob so the spin feels alive
         Matrix.translateM(model, 0, 0f, if (spin) sin(timeMs / 1300.0).toFloat() * 0.035f else 0f, 0f)
         Matrix.multiplyMM(tmp, 0, view, 0, model, 0)
         Matrix.multiplyMM(mvp, 0, proj, 0, tmp, 0)
@@ -543,35 +687,51 @@ private class CartridgeGlRenderer(private val appContext: Context) {
         GLES30.glUniform1i(uTex, 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
 
-        // Draw opaque body pieces first
+        val frontVisible = cos(Math.toRadians(angle.toDouble())).toFloat() > 0.02f
+
+        // Template body shell first, then the label window inside the transparent cut-out
         for (p in primitives) {
+            val isLabel = p.material == 4
+            if (isLabel && (!frontVisible || coverTex == 0)) continue
             val tex = when (p.material) {
-                0 -> frontTex
+                0 -> shellTex      // plastic shell (header print neutralised)
+                3 -> frontTex      // printed NINTENDO DS header plate
                 1, 2 -> backTex
-                3 -> trimTex
+                4 -> coverTex
                 else -> backTex
             }
             if (tex == 0) continue
-            val discard = if (p.material == 0) 1f else 0f
-            val tint = if (p.material == 2) 1f else 0f
+            val discard = if (p.material == 0 || p.material == 3 || isLabel) 1f else 0f
+            val tint = if (p.material == 2 || isLabel) 1f else 0f
             drawPrimitive(p.vbo, p.ibo, p.indexCount, tex, discard, tint)
         }
 
-        // Draw the authentic cover face last, slightly proud of the shell.
-        // Only when the front is turned toward the camera, so the real back shell
-        // with its contacts is visible for the second half of the spin.
-        val frontVisible = cos(Math.toRadians(angle.toDouble())).toFloat() > 0.02f
-        if (coverTex != 0 && coverVbo != 0 && frontVisible) {
-            drawPrimitive(coverVbo, coverIbo, 6, coverTex, 0f, 1f, forceOpaque = false)
+        if (useFbo) {
+            // Resolve: one output pixel = exact box average of the ss x ss subpixel block
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, width, height)
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+            GLES30.glDisable(GLES30.GL_BLEND)
+            GLES30.glDisable(GLES30.GL_CULL_FACE)
+            GLES30.glUseProgram(resolveProgram)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboColorTex)
+            GLES30.glUniform1i(uResolveTex, 0)
+            GLES30.glUniform1i(uResolveSampleCount, ss)
+            GLES30.glBindVertexArray(resolveVao)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+            GLES30.glBindVertexArray(0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+            GLES30.glUseProgram(0)
         }
     }
 
-    private fun drawPrimitive(vbo: Int, ibo: Int, indexCount: Int, texture: Int, discardAlpha: Float, tint: Float, forceOpaque: Boolean = false) {
+    private fun drawPrimitive(vbo: Int, ibo: Int, indexCount: Int, texture: Int, discardAlpha: Float, tint: Float) {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture)
         GLES30.glUniform1f(uDiscard, discardAlpha)
         GLES30.glUniform1f(uTint, tint)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
-        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ibo)
+        GLES30.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ibo)
         val stride = 8 * 4
         GLES30.glEnableVertexAttribArray(aPos)
         GLES30.glVertexAttribPointer(aPos, 3, GLES30.GL_FLOAT, false, stride, 0)
@@ -579,7 +739,6 @@ private class CartridgeGlRenderer(private val appContext: Context) {
         GLES30.glVertexAttribPointer(aNormal, 3, GLES30.GL_FLOAT, false, stride, 3 * 4)
         GLES30.glEnableVertexAttribArray(aUv)
         GLES30.glVertexAttribPointer(aUv, 2, GLES30.GL_FLOAT, false, stride, 6 * 4)
-        GLES30.glDepthMask(!(discardAlpha > 0.5f && false))
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, indexCount, GLES30.GL_UNSIGNED_SHORT, 0)
         GLES30.glDisableVertexAttribArray(aPos)
         GLES30.glDisableVertexAttribArray(aNormal)
@@ -622,90 +781,71 @@ private class CartridgeGlRenderer(private val appContext: Context) {
 }
 
 /**
- * Builds the authentic 517×564 front cover texture:
- *  - known games: crops the label sticker from the bundled cart scan (or user override)
- *    and rounds the cartridge silhouette corners with alpha.
- *  - unknown games: draws a clean DS-style placeholder label from the title and ROM icon.
+ * Builds the label sticker texture that sits inside the template's transparent
+ * front window (below the shell-printed NINTENDO DS header):
+ *  - known games: crops the label art + footer strip from the bundled 517×564 cart scan.
+ *  - unknown games: draws a clean DS-style art + footer label from title and ROM icon.
  */
 private fun buildCoverBitmap(context: Context, spec: CoverSpec): Bitmap {
-    val w = 517
-    val h = 564
+    val w = 1024
+    val h = 966
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(out)
     val scan = runCatching { loadCartScan(context, spec.code, spec.title) }.getOrNull()
     if (scan != null) {
-        val src = android.graphics.Rect(0, 0, scan.width, scan.height)
+        val sw = scan.width.toFloat(); val sh = scan.height.toFloat()
+        // Label backing proportions measured against the authentic 517×564 cartridge
+        val src = android.graphics.Rect(
+            (sw * 0.0735f).toInt(), (sh * 0.1950f).toInt(),
+            (sw * 0.9226f).toInt(), (sh * 0.8950f).toInt()
+        )
         val dst = android.graphics.Rect(0, 0, w, h)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(scan, src, dst, paint)
     } else {
-        // Shell
-        val shell = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(37, 41, 48) }
-        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), shell)
         val hash = abs(spec.title.hashCode())
-        val hues = floatArrayOf((hash % 360).toFloat(), ((hash / 360) % 360).toFloat())
-        android.graphics.Color.HSVToColor(floatArrayOf(hues[0], 0.55f, 0.42f))
-        val c1 = AndroidColor.HSVToColor(floatArrayOf(hues[0], 0.55f, 0.48f))
-        val c2 = AndroidColor.HSVToColor(floatArrayOf(hues[1], 0.62f, 0.20f))
-        val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(38f, 60f, 480f, 520f, c1, c2, Shader.TileMode.CLAMP)
+        val c1 = AndroidColor.HSVToColor(floatArrayOf((hash % 360).toFloat(), 0.55f, 0.48f))
+        val c2 = AndroidColor.HSVToColor(floatArrayOf(((hash / 360) % 360).toFloat(), 0.62f, 0.20f))
+        val art = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, 0f, w.toFloat(), h * 0.86f, c1, c2, Shader.TileMode.CLAMP)
         }
-        canvas.drawRoundRect(RectF(34f, 36f, w - 34f, h - 30f), 18f, 18f, label)
-        // Header strip
-        val header = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.WHITE }
-        canvas.drawRoundRect(RectF(34f, 36f, w - 34f, 96f), 18f, 18f, header)
-        val hText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = AndroidColor.rgb(22, 22, 26); textSize = 30f; typeface = android.graphics.Typeface.DEFAULT_BOLD
-            textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText("NINTENDO DS", w / 2f, 78f, hText)
-        // Title
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), art)
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = AndroidColor.WHITE; textSize = 44f; typeface = android.graphics.Typeface.DEFAULT_BOLD
-            textAlign = Paint.Align.CENTER; setShadowLayer(6f, 0f, 3f, AndroidColor.BLACK)
+            color = AndroidColor.WHITE; textSize = 82f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER; setShadowLayer(10f, 0f, 5f, AndroidColor.BLACK)
         }
-        val words = spec.title.uppercase().split(" ").filter { it.isNotBlank() }
+        val words = spec.title.uppercase(Locale.ROOT).split(" ").filter { it.isNotBlank() }
         val lines = ArrayList<String>()
         var cur = ""
         for (word in words) {
             val test = if (cur.isEmpty()) word else "$cur $word"
-            if (titlePaint.measureText(test) > w - 110f && cur.isNotEmpty()) {
-                lines.add(cur); cur = word
-            } else cur = test
+            if (titlePaint.measureText(test) > w - 150f && cur.isNotEmpty()) { lines.add(cur); cur = word } else cur = test
         }
         if (cur.isNotEmpty()) lines.add(cur)
-        var ty = 300f
-        for (line in lines.take(4)) {
-            canvas.drawText(line, w / 2f, ty, titlePaint)
-            ty += 52f
+        var ty = h * 0.60f
+        for (line in lines.take(4)) { canvas.drawText(line, w / 2f, ty, titlePaint); ty += 92f }
+        spec.icon?.let { icon ->
+            val size = 230
+            val left = (w - size) / 2
+            val top = (h * 0.14f).toInt()
+            canvas.drawBitmap(icon, null, android.graphics.Rect(left, top, left + size, top + size), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
         }
-        // Footer strip
-        val footer = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.WHITE }
-        canvas.drawRoundRect(RectF(34f, h - 88f, w - 34f, h - 30f), 14f, 14f, footer)
+        // Footer strip with rating-style block + region code
+        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(250, 251, 252) }
+        canvas.drawRect(0f, h - 150f, w.toFloat(), h.toFloat(), footerPaint)
         val codePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = AndroidColor.rgb(25, 25, 28); textSize = 24f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+            color = AndroidColor.rgb(25, 25, 28); textSize = 42f; typeface = android.graphics.Typeface.DEFAULT_BOLD
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("NTR-${spec.code.uppercase()}-USA", w / 2f, h - 48f, codePaint)
-        // ROM icon near center if present
-        spec.icon?.let { icon ->
-            val size = 132
-            val left = (w - size) / 2
-            val top = 142
-            val r = android.graphics.Rect(left, top, left + size, top + size)
-            val ip = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            canvas.drawBitmap(icon, null, r, ip)
+        canvas.drawText("NTR-${spec.code.uppercase(Locale.ROOT)}-USA", w / 2f, h - 58f, codePaint)
+        val badge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(236, 238, 240) }
+        canvas.drawRoundRect(RectF(44f, h - 126f, 214f, h - 28f), 10f, 10f, badge)
+        val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AndroidColor.rgb(40, 42, 48); textSize = 40f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
         }
+        canvas.drawText("E", 129f, h - 55f, badgeText)
     }
-
-    // Round the cartridge silhouette corners (small top corners, larger bottom-left like DS shell)
-    val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AndroidColor.WHITE
-        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-    }
-    val path = Path()
-    val radii = floatArrayOf(22f, 22f, 22f, 22f, 22f, 22f, 42f, 42f)
-    path.addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), radii, Path.Direction.CW)
-    canvas.drawPath(path, maskPaint)
+    if (scan != null) runCatching { scan.recycle() }
     return out
 }
