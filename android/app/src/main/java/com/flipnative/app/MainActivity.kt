@@ -986,6 +986,9 @@ class MainActivity : ComponentActivity() {
                 // Native build lives in the user's chosen Builds folder: open game.fnrom there
                 // and stream it straight to the core (no app-storage copy is created).
                 var pfd: ParcelFileDescriptor? = null
+                var aotPfd: ParcelFileDescriptor? = null
+                var aotFd = -1
+                var aotSize = 0L
                 try {
                     pfd = contentResolver.openFileDescriptor(Uri.parse(safPayloadUri), "r")
                     if (pfd == null) {
@@ -996,6 +999,34 @@ class MainActivity : ComponentActivity() {
                         )
                         return@launch
                     }
+                    // Sibling aot_index.bin from the same Builds folder (optional — never fail launch if missing).
+                    try {
+                        val buildDirUriStr = freshEntry.buildDirUri
+                        if (buildDirUriStr.isNullOrBlank()) {
+                            LogManager.i("Session", "AOT index for ${freshEntry.cleanTitle}: missing (no build folder uri)")
+                        } else {
+                            val buildDirDoc = DocumentFile.fromTreeUri(this@MainActivity, Uri.parse(buildDirUriStr))
+                            val aotDoc = buildDirDoc?.findFile("aot_index.bin")
+                            if (aotDoc == null || !aotDoc.isFile) {
+                                LogManager.i("Session", "AOT index for ${freshEntry.cleanTitle}: missing (no aot_index.bin in build folder)")
+                            } else {
+                                val opened = contentResolver.openFileDescriptor(aotDoc.uri, "r")
+                                if (opened == null) {
+                                    LogManager.i("Session", "AOT index for ${freshEntry.cleanTitle}: missing (could not open aot_index.bin)")
+                                } else {
+                                    val stat = runCatching { opened.statSize }.getOrDefault(0L)
+                                    aotPfd = opened
+                                    aotFd = opened.fd
+                                    aotSize = if (stat > 0L) stat else 0L
+                                    LogManager.i("Session", "AOT index for ${freshEntry.cleanTitle}: opened (fd=$aotFd, size=$aotSize)")
+                                }
+                            }
+                        }
+                    } catch (t: Throwable) {
+                        aotFd = -1
+                        aotSize = 0L
+                        LogManager.i("Session", "AOT index for ${freshEntry.cleanTitle}: missing (${t.javaClass.simpleName}: ${t.message})")
+                    }
                     val size = pfd.statSize.takeIf { it > 0L } ?: freshEntry.sizeBytes
                     launchingStageState.value = "Booting build from ${freshEntry.buildFolderName}/..."
                     ok = sessionController.start(
@@ -1003,6 +1034,8 @@ class MainActivity : ComponentActivity() {
                         romPath = null,
                         romFd = pfd.fd,
                         romSize = size,
+                        aotFd = aotFd,
+                        aotSize = aotSize,
                         savePath = savePath,
                         dataDir = filesDir.absolutePath,
                         playerName = appSettingsState.value.playerName
@@ -1010,6 +1043,7 @@ class MainActivity : ComponentActivity() {
                 } catch (t: Throwable) {
                     LogManager.e("App", "Failed launching SAF build for ${freshEntry.cleanTitle}", t)
                 } finally {
+                    runCatching { aotPfd?.close() }
                     runCatching { pfd?.close() }
                 }
             } else {

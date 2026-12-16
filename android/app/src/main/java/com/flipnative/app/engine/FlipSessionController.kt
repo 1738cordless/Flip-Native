@@ -88,6 +88,8 @@ class FlipSessionController {
         romPath: String? = null,
         romFd: Int = -1,
         romSize: Long = 0L,
+        aotFd: Int = -1,
+        aotSize: Long = 0L,
         savePath: String,
         dataDir: String,
         playerName: String
@@ -98,6 +100,8 @@ class FlipSessionController {
             FlipNativeBridge.nativeStartGameFd(
                 romFd = romFd,
                 romSize = romSize,
+                aotFd = aotFd,
+                aotSize = aotSize,
                 savePath = savePath,
                 dataDir = dataDir,
                 playerName = playerName.ifBlank { "Player" },

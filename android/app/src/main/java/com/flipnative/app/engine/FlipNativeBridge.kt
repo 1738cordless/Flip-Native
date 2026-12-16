@@ -28,6 +28,8 @@ object FlipNativeBridge {
     external fun nativeStartGameFd(
         romFd: Int,
         romSize: Long,
+        aotFd: Int,
+        aotSize: Long,
         savePath: String,
         dataDir: String,
         playerName: String,

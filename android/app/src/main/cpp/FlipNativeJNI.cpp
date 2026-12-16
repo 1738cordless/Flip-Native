@@ -75,6 +75,8 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeStartGameFd(
     JNIEnv* env, jobject,
     jint romFd,
     jlong romSize,
+    jint aotFd,
+    jlong aotSize,
     jstring jSavePath,
     jstring jDataDir,
     jstring jPlayerName,
@@ -97,6 +99,8 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeStartGameFd(
     cfg.romPath = "game.nds";
     cfg.romFd = romFd;
     cfg.romSizeHint = romSize;
+    cfg.aotFd = aotFd;
+    cfg.aotSizeHint = aotSize;
     cfg.savePath = JStringToStd(env, jSavePath);
     cfg.dataDir = JStringToStd(env, jDataDir);
     cfg.playerName = JStringToStd(env, jPlayerName);

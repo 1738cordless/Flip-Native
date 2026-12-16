@@ -7,12 +7,16 @@
 #include "NDS.h"
 #include "NDSCart.h"
 #include "AREngine.h"
+#include "ARMJIT.h"
 #include "ARCodeFile.h"
 #include "SPU.h"
 #include "Savestate.h"
 
 #include <cerrno>
+#include <algorithm>
 #include <chrono>
+#include <atomic>
+#include <unordered_set>
 #include <cctype>
 #include <cstring>
 #include <fcntl.h>
@@ -27,6 +31,161 @@ void SetFlipMicSource(int mode);
 }
 
 namespace flip {
+
+namespace {
+
+struct AotHintEntry {
+    uint32_t addr = 0;
+    uint32_t size = 0;
+    uint32_t flags = 0; // 0 = ARM, 1 = Thumb
+};
+
+// Reads a FLIPAOT2 aot_index.bin from an open descriptor, or from a local file path.
+// Returns false if no valid index is available. Never throws or reads unbounded data.
+bool LoadAotIndex(int fd, const std::string& path, uint32_t& outArm9, uint32_t& outArm7,
+                  std::vector<AotHintEntry>& outHints) {
+    std::vector<uint8_t> blob;
+    if (fd >= 0) {
+        // Validate and read at most the maximum supported index size (8 + 12 + 65536*12).
+        constexpr size_t kMaxHints = 65536;
+        constexpr size_t kMaxBytes = 8 + 12 + kMaxHints * 12;
+        uint8_t magic[8] = {0};
+        ssize_t gotMagic = pread(fd, magic, sizeof(magic), 0);
+        if (gotMagic != static_cast<ssize_t>(sizeof(magic))) return false;
+        if (std::memcmp(magic, "FLIPAOT", 7) != 0 || magic[7] != '2') return false;
+        uint32_t header[3] = {0, 0, 0};
+        if (pread(fd, header, sizeof(header), 8) != static_cast<ssize_t>(sizeof(header))) return false;
+        const uint32_t version = header[0];
+        const uint32_t count9 = header[1];
+        const uint32_t count7 = header[2];
+        if (version != 2 || count9 > kMaxHints || count7 > kMaxHints || count9 + count7 > kMaxHints) return false;
+        const size_t want = 20 + static_cast<size_t>(count9 + count7) * 12;
+        if (want > kMaxBytes) return false;
+        blob.resize(want);
+        size_t total = 0;
+        while (total < want) {
+            ssize_t n = pread(fd, blob.data() + total, want - total, static_cast<off_t>(total));
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                // Some content providers do not support pread on every offset; fall back to sequential read.
+                lseek(fd, 0, SEEK_SET);
+                total = 0;
+                while (total < want) {
+                    ssize_t r = read(fd, blob.data() + total, want - total);
+                    if (r < 0) {
+                        if (errno == EINTR) continue;
+                        return false;
+                    }
+                    if (r == 0) break;
+                    total += static_cast<size_t>(r);
+                }
+                break;
+            }
+            if (n == 0) break;
+            total += static_cast<size_t>(n);
+        }
+        if (total != want) return false;
+    } else if (!path.empty()) {
+        std::ifstream in(path, std::ios::binary | std::ios::ate);
+        if (!in.is_open()) return false;
+        std::streamsize sz = in.tellg();
+        if (sz < 20 || sz > static_cast<std::streamsize>(8 + 12 + 65536 * 12)) return false;
+        in.seekg(0, std::ios::beg);
+        blob.resize(static_cast<size_t>(sz));
+        if (!in.read(reinterpret_cast<char*>(blob.data()), sz)) return false;
+    } else {
+        return false;
+    }
+
+    auto rd32 = [&](size_t off) -> uint32_t {
+        return static_cast<uint32_t>(blob[off]) |
+               (static_cast<uint32_t>(blob[off + 1]) << 8) |
+               (static_cast<uint32_t>(blob[off + 2]) << 16) |
+               (static_cast<uint32_t>(blob[off + 3]) << 24);
+    };
+    if (blob.size() < 20 || std::memcmp(blob.data(), "FLIPAOT", 7) != 0 || blob[7] != '2') return false;
+    const uint32_t version = rd32(8);
+    const uint32_t count9 = rd32(12);
+    const uint32_t count7 = rd32(16);
+    if (version != 2 || count9 > 65536 || count7 > 65536 || count9 + count7 > 65536) return false;
+    if (blob.size() != 20 + static_cast<size_t>(count9 + count7) * 12) return false;
+    outArm9 = count9;
+    outArm7 = count7;
+    outHints.clear();
+    outHints.reserve(count9 + count7);
+    size_t off = 20;
+    for (uint32_t i = 0; i < count9 + count7; ++i, off += 12) {
+        AotHintEntry h{};
+        h.addr = rd32(off);
+        h.size = rd32(off + 4);
+        h.flags = rd32(off + 8);
+        outHints.push_back(h);
+    }
+    return true;
+}
+
+// AOT hint registry for runtime coverage measurement.
+// Note: ARMJIT::CompileBlock interprets traced instructions while building a block, which can
+// execute memory/MMIO side effects. Pre-compiling hints at boot is therefore unsafe; instead we
+// validate the build's hint table up front and measure how much of the runtime-compiled block set
+// it covers. This is instrumentation toward a true static recompiler, not a speed claim.
+std::unordered_set<uint64_t> gAotHintKeys;
+std::atomic<uint64_t> gAotHintedCompiles{0};
+std::atomic<uint64_t> gAotTotalCompiles{0};
+bool gAotCoverageActive = false;
+
+void FlipOnJitBlockCompiled(int num, uint32_t addr) {
+    if (!gAotCoverageActive) return;
+    gAotTotalCompiles.fetch_add(1, std::memory_order_relaxed);
+    const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(num)) << 32) | addr;
+    if (gAotHintKeys.find(key) != gAotHintKeys.end()) {
+        gAotHintedCompiles.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+// Validates FLIPAOT2 hints against the cartridge's ARM9/ARM7 load ranges and registers them
+// for runtime coverage accounting. Returns the number of valid hints registered.
+int RegisterAotHints(melonDS::NDS& nds, const std::vector<AotHintEntry>& hints,
+                     uint32_t count9, uint32_t count7) {
+    gAotHintKeys.clear();
+    gAotHintedCompiles.store(0, std::memory_order_relaxed);
+    gAotTotalCompiles.store(0, std::memory_order_relaxed);
+    gAotCoverageActive = false;
+    auto* cart = nds.GetNDSCart();
+    if (!cart) return 0;
+    const auto& hdr = cart->GetHeader();
+    auto inRange = [](uint32_t addr, uint32_t base, uint32_t size) -> bool {
+        if (size == 0 || base > 0xFFFFFFFFu - size) return false;
+        return addr >= base && addr < base + size;
+    };
+    int registered = 0;
+    const size_t total = std::min<size_t>(hints.size(), static_cast<size_t>(count9) + count7);
+    for (size_t i = 0; i < total; ++i) {
+        const auto& h = hints[i];
+        if (h.flags > 1u) continue;
+        const bool arm9 = i < count9;
+        const uint32_t base = arm9 ? hdr.ARM9RAMAddress : hdr.ARM7RAMAddress;
+        const uint32_t size = arm9 ? hdr.ARM9Size : hdr.ARM7Size;
+        const uint32_t align = h.flags == 1u ? 2u : 4u;
+        if ((h.addr & (align - 1u)) != 0 || !inRange(h.addr, base, size)) continue;
+        gAotHintKeys.insert((static_cast<uint64_t>(arm9 ? 0u : 1u) << 32) | h.addr);
+        registered++;
+    }
+    gAotCoverageActive = true;
+#ifdef JIT_ENABLED
+    nds.JIT.FlipCompiledCallback = &FlipOnJitBlockCompiled;
+#endif
+    return registered;
+}
+
+std::string AotIndexPathForBuild(const std::string& romPath) {
+    if (romPath.empty() || romPath == "game.nds") return {};
+    const auto slash = romPath.find_last_of("/\\");
+    if (slash == std::string::npos) return {};
+    return romPath.substr(0, slash + 1) + "aot_index.bin";
+}
+
+} // namespace
 
 namespace {
 std::vector<melonDS::ARCode> ParseActionReplayCheats(const std::string& text, bool enabled) {
@@ -284,6 +443,36 @@ bool FlipCoreEngine::LoadAndStart(const CoreLaunchConfig& config) {
                         nds_->AREngine.Cheats.size(), config.cheatsEnabled ? 1 : 0);
     }
     nds_->SetupDirectBoot(bootName);
+
+    // If this is a Flip Native build launch, validate the build's AOT hint index and register it
+    // for runtime coverage accounting. No blocks are executed ahead of time (CompileBlock can trace
+    // side effects); Normal runtime JIT compiles blocks on demand and reports how many were hinted.
+    {
+        uint32_t aotCount9 = 0, aotCount7 = 0;
+        std::vector<AotHintEntry> hints;
+        bool loaded = false;
+        if (config.aotFd >= 0) {
+            loaded = LoadAotIndex(config.aotFd, {}, aotCount9, aotCount7, hints);
+            if (!loaded) {
+                FlipLogger::Log(LogSeverity::Warn, "FlipCore", "AOT index descriptor could not be parsed; using runtime JIT only");
+            }
+        } else {
+            const std::string aotPath = AotIndexPathForBuild(config.romPath);
+            if (!aotPath.empty()) {
+                loaded = LoadAotIndex(-1, aotPath, aotCount9, aotCount7, hints);
+            }
+        }
+        if (loaded) {
+            const int registered = RegisterAotHints(*nds_, hints, aotCount9, aotCount7);
+            FlipLogger::Log(LogSeverity::Info, "FlipCore",
+                            "AOT index loaded: source=%s ARM9=%u ARM7=%u, validHints=%d (runtime coverage tracking enabled, execution stays on ARM64 JIT)",
+                            config.aotFd >= 0 ? "Builds-folder-FD" : "build-package-dir",
+                            aotCount9, aotCount7, registered);
+        } else {
+            FlipLogger::Log(LogSeverity::Info, "FlipCore", "No AOT hint index for this launch; runtime JIT only");
+        }
+    }
+
     nds_->Start();
 
     running_.store(true, std::memory_order_release);
@@ -296,6 +485,16 @@ void FlipCoreEngine::Stop() {
     std::lock_guard<std::mutex> lock(mutex_);
     running_.store(false, std::memory_order_release);
     if (nds_) {
+        if (gAotCoverageActive) {
+            const uint64_t total = gAotTotalCompiles.load(std::memory_order_relaxed);
+            const uint64_t hinted = gAotHintedCompiles.load(std::memory_order_relaxed);
+            const double pct = total > 0 ? (100.0 * static_cast<double>(hinted) / static_cast<double>(total)) : 0.0;
+            FlipLogger::Log(LogSeverity::Info, "FlipCore",
+                            "AOT coverage: %llu of %llu runtime-compiled blocks were hinted (%.1f%%)",
+                            static_cast<unsigned long long>(hinted), static_cast<unsigned long long>(total), pct);
+            gAotCoverageActive = false;
+            gAotHintKeys.clear();
+        }
         nds_->Stop();
         nds_.reset();
         FlipLogger::Log(LogSeverity::Info, "FlipCore", "DS core stopped cleanly");

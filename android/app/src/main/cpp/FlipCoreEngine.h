@@ -17,6 +17,8 @@ struct CoreLaunchConfig {
     std::string romPath;
     int romFd = -1;               // >=0: read ROM directly from a SAF file descriptor (no local copy)
     long long romSizeHint = 0;    // payload size from the SAF document
+    int aotFd = -1;               // >=0: FLIPAOT2 aot_index.bin descriptor from the selected Builds folder
+    long long aotSizeHint = 0;    // size of the AOT hint index when supplied via aotFd
     std::string savePath;
     std::string dataDir;
     std::string playerName = "Player";
