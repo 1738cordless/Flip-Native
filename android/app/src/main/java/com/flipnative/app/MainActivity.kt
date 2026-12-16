@@ -738,7 +738,28 @@ class MainActivity : ComponentActivity() {
                                                 snackbarMessageState.value = "Deleted ${summary.first} build(s), ${summary.second} .nds file(s)"
                                                 rescanLibrary()
                                             }
-                                        }
+                                        },
+                                        onDeleteSavesFor = { g ->
+                                            libraryRepo.deleteSavesForGame(g)
+                                            snackbarMessageState.value = "Cleared saves & states for ${g.cleanTitle}"
+                                            rescanLibrary()
+                                        },
+                                        onDeleteNdsFor = { g ->
+                                            val uriStr = g.sourceUri
+                                            if (!uriStr.isNullOrBlank()) {
+                                                val ok = runCatching {
+                                                    DocumentFile.fromSingleUri(this@MainActivity, Uri.parse(uriStr))?.delete() == true
+                                                }.getOrDefault(false)
+                                                libraryRepo.directCacheDir.listFiles()?.forEach { f -> if (f.name.startsWith(g.gameCode)) f.delete() }
+                                                snackbarMessageState.value = if (ok) "Deleted original .nds for ${g.cleanTitle}" else "Could not delete original .nds"
+                                                rescanLibrary()
+                                            }
+                                        },
+                                        onUpdateGameProfile = { g, prof ->
+                                            profileRepo.saveUserOverride(prof)
+                                            rescanLibrary()
+                                        },
+                                        gameStorageInfo = { g -> libraryRepo.saveSizesForGame(g) }
                                     )
                                     TopSection.SETTINGS -> SettingsScreen(
                                         settings = settings,
@@ -830,22 +851,34 @@ class MainActivity : ComponentActivity() {
             val freshProfile = profileRepo.getProfileForGame(entry.gameCode, entry.cleanTitle, entry.system.contains("DSi"))
             var freshEntry = entry.copy(profile = freshProfile)
 
-            // Always boot the compiled native build package when one exists (even if the
-            // tapped entry came from a stale pre-build popup item).
-            val existingBuildDir = if (freshEntry.isBuilt && !freshEntry.buildDirPath.isNullOrBlank()) {
-                File(freshEntry.buildDirPath!!)
-            } else {
-                libraryRepo.findExistingBuild(freshEntry.gameCode, freshEntry.cleanTitle)
-            }
-            if (existingBuildDir != null && File(existingBuildDir, "game.fnrom").isFile) {
-                val bootPath = libraryRepo.ndsBootPathForBuild(existingBuildDir)
-                    ?: File(existingBuildDir, "game.fnrom").absolutePath
+            // Respect the game's launch preference: Direct ROM skips any native build when the
+            // original .nds is still available; otherwise always boot the compiled build payload.
+            val wantDirect = appSettingsState.value.alwaysDirectLaunch || freshProfile.directLaunchFromRom
+            if (wantDirect && !freshEntry.sourceUri.isNullOrBlank()) {
                 freshEntry = freshEntry.copy(
-                    romPath = bootPath,
-                    buildDirPath = existingBuildDir.absolutePath,
-                    buildFolderName = existingBuildDir.name,
-                    isBuilt = true
+                    id = "direct:${freshEntry.gameCode}",
+                    romPath = null,
+                    buildDirPath = null,
+                    buildDirUri = null,
+                    buildPayloadUri = null,
+                    isBuilt = false
                 )
+            } else {
+                val existingBuildDir = if (freshEntry.isBuilt && !freshEntry.buildDirPath.isNullOrBlank()) {
+                    File(freshEntry.buildDirPath!!)
+                } else {
+                    libraryRepo.findExistingBuild(freshEntry.gameCode, freshEntry.cleanTitle)
+                }
+                if (existingBuildDir != null && File(existingBuildDir, "game.fnrom").isFile) {
+                    val bootPath = libraryRepo.ndsBootPathForBuild(existingBuildDir)
+                        ?: File(existingBuildDir, "game.fnrom").absolutePath
+                    freshEntry = freshEntry.copy(
+                        romPath = bootPath,
+                        buildDirPath = existingBuildDir.absolutePath,
+                        buildFolderName = existingBuildDir.name,
+                        isBuilt = true
+                    )
+                }
             }
 
             launchingGameState.value = freshEntry
@@ -929,7 +962,7 @@ class MainActivity : ComponentActivity() {
 
             // Direct Play still builds a native package automatically (into the user's chosen
             // Builds folder when one is selected) so later launches boot from the compiled build.
-            if (freshEntry.isSupported && !freshEntry.isBuilt) {
+            if (freshEntry.isSupported && !freshEntry.isBuilt && !wantDirect) {
                 val key = freshEntry.id
                 if (autoBuildJobs[key]?.isActive != true) {
                     autoBuildJobs[key] = lifecycleScope.launch {

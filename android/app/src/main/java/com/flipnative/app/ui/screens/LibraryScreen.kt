@@ -74,6 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -136,7 +137,11 @@ fun LibraryScreen(
     onPlayGame: (GameEntry) -> Unit,
     onOpenProfile: (GameEntry) -> Unit,
     onReportError: (String, String) -> Unit,
-    onDeleteSelected: (List<GameEntry>, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _ -> }
+    onDeleteSelected: (List<GameEntry>, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
+    onDeleteSavesFor: (GameEntry) -> Unit = {},
+    onDeleteNdsFor: (GameEntry) -> Unit = {},
+    onUpdateGameProfile: (GameEntry, com.flipnative.app.model.GameProfile) -> Unit = { _, _ -> },
+    gameStorageInfo: (GameEntry) -> Pair<Long, Int> = { 0L to 0 }
 ) {
     val c = FlipColors.current
     var search by remember { mutableStateOf("") }
@@ -406,21 +411,23 @@ fun LibraryScreen(
                 else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(5),
                     state = gridState,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    contentPadding = PaddingValues(top = 36.dp, bottom = if (manageMode) 150.dp else 110.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 40.dp, bottom = if (manageMode) 150.dp else 110.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     itemsIndexed(filtered, key = { _, game -> game.id }) { index, game ->
                         val requester = cardFocusRequesters.getOrPut(game.id) { FocusRequester() }
                         val isSelected = selectedIds.contains(game.id)
-                        Box {
+                        var itemActive by remember(game.id) { mutableStateOf(false) }
+                        Box(modifier = Modifier.zIndex(if (itemActive) 10f else 0f)) {
                             LibraryCartridge(
                                 game = game,
                                 focusRequester = requester,
                                 selected = manageMode && isSelected,
                                 manageMode = manageMode,
                                 tiltSide = if (index % 2 == 0) -1f else 1f,
+                                onActiveChanged = { itemActive = it },
                                 onFocused = { ensureCardFullyVisible(index) },
                                 onClick = {
                                     if (manageMode) {
@@ -674,7 +681,11 @@ fun LibraryScreen(
                     onBuildError = { err ->
                         popupGame = null
                         onReportError("Build Failed", "Could not compile ${game.cleanTitle}: $err")
-                    }
+                    },
+                    onUpdateProfile = { updated -> onUpdateGameProfile(game, updated) },
+                    onDeleteSaves = { onDeleteSavesFor(game) },
+                    onDeleteNds = { onDeleteNdsFor(game) },
+                    getStorageInfo = { gameStorageInfo(game) }
                 )
             }
         }
@@ -813,6 +824,7 @@ private fun LibraryCartridge(
     selected: Boolean = false,
     manageMode: Boolean = false,
     tiltSide: Float = -1f,
+    onActiveChanged: (Boolean) -> Unit = {},
     onFocused: () -> Unit = {},
     onClick: () -> Unit,
     onMenu: () -> Unit
@@ -822,33 +834,34 @@ private fun LibraryCartridge(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val active = (focused || hovered) && !manageMode && !reduceMotion
+    LaunchedEffect(active) { onActiveChanged(active) }
     val scale by animateFloatAsState(
-        targetValue = if (active) 1.09f else 1f,
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (active) 1.065f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
         label = "cartridgeFocusScale"
     )
     val lift by animateFloatAsState(
-        targetValue = if (active) -13f else 0f,
-        animationSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (active) -10f else 0f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow),
         label = "cartridgeLift"
     )
     val tiltX by animateFloatAsState(
-        targetValue = if (active) 13f else 0f,
+        targetValue = if (active) 11f else 0f,
         animationSpec = tween(200),
         label = "cartridgeTiltX"
     )
     val tiltY by animateFloatAsState(
-        targetValue = if (active) 8f * tiltSide else 0f,
+        targetValue = if (active) 4f * tiltSide else 0f,
         animationSpec = tween(200),
         label = "cartridgeTiltY"
     )
     val roll by animateFloatAsState(
-        targetValue = if (active) 1.8f * tiltSide else 0f,
+        targetValue = if (active) 1.2f * tiltSide else 0f,
         animationSpec = tween(200),
         label = "cartridgeRoll"
     )
     val shadow by animateFloatAsState(
-        targetValue = if (active) 18f else 4f,
+        targetValue = if (active) 14f else 4f,
         animationSpec = tween(190),
         label = "cartridgeShadow"
     )

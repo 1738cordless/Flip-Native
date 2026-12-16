@@ -7,7 +7,7 @@
 </p>
 
 <p>
-  <img alt="Release" src="https://img.shields.io/badge/release-0.1.25--alpha-FFFFFF?style=for-the-badge">
+  <img alt="Release" src="https://img.shields.io/badge/release-0.1.26--alpha-FFFFFF?style=for-the-badge">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android%208.0%2B%20(ARM64)-34D399?style=for-the-badge">
   <img alt="Systems" src="https://img.shields.io/badge/systems-DS%20%7C%20DSi--Enhanced-818CF8?style=for-the-badge">
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=for-the-badge">
@@ -23,7 +23,7 @@
 </div>
 
 > [!NOTE]
-> **Flip Native `0.1.25-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
+> **Flip Native `0.1.26-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
 
 ## Contents
 
@@ -51,6 +51,7 @@ Powered by an ARM64 JIT native C++ core, pre-warmed OpenGL ES 3.0 shader profile
 - **v0.1.22 — Video Renderer Fix, Page-Based Quick Menu, 8 Save Slots, User Profile & Backups** — Game viewport now renders continuously with explicit GLES 3.0 state and diagnostics so video never starves behind audio; integer scaling, keep-aspect ratio, output resolution options and HD scanline shaders added; in-game quick menu rebuilt as page-based sections (Save States 4×2 grid, Video & Shaders, Screen Layout, Audio & System, Controls & Buttons, Cheats); 8 save slots with thumbnails and timestamps, auto-save on exit, per-game mic source, fast-forward speed cap, vibration/haptics, per-game button remapping, Action Replay cheat import, one-tap screenshots; new User Profile screen with avatar, username, and portable Export/Import User backups (saves, states, per-game configs); Settings hub with sections and search.
 - **v0.1.23 — TextureView Game Output, Grid Quick Menu, Working Controller Navigation & Batch Library Delete** — Game video now renders through a TextureView-backed GLES 3.0 host so the game frame is always composited beneath Compose overlays (fixing the persistent black screen while audio played, with a 1920×1080 GL surface receiving non-black frames and zero GL errors). Quick menu Home uses a clean 2-column tile grid with larger cartridge/title banner, larger Resume/Close/X, top Screenshot button and refreshed icons. Save state slots fill with the captured frame thumbnail. Native D-pad navigation works across every screen (Library, Settings, Profile, save slots, shaders, all quick-menu pages) with held-repeat suppression; L1/R1 cycle Library → Settings → Profile. Library gains batch select-and-delete with per-item choices for native builds, original .nds files and saves/states, plus a subtle lift/tilt cartridge animation on focus or hover. Optional user-provided BIOS & Firmware toggle added with an in-app notice that Flip Native never ships Nintendo BIOS, firmware or NAND files.
 - **v0.1.25 — Sweeping UI, Controller & Appearance Overhaul** — Stronger subtle 3D cartridge lift/tilt with shadow; paged Nintendo DS & 3DS profile icon picker (212 icons from the VGMuseum galleries) opened by tapping the profile picture; controller navigation repaired app-wide with initial focus on every screen/page, A-confirm on Button Mapping rows, per-tab Profile access with L1/R1, focus outline persistence across page transitions, and calmer repeat pacing; on-screen keyboard redesigned with predictable D-pad column tracking and clearer selected-key highlighting; quick-menu header now shows larger cover/title with Resume & Close side by side, a camera icon box matching the X right beside it, smoother animated page transitions, and grid home tiles; Appearance gains theme presets including Ice Blue, Midnight and Aurora, plus High-Contrast Borders and Reduce Motion.
+- **v0.1.26 — Bento Category Game Menu & Library Polish** — The per-game menu is now a bento category layout: a slowly spinning 3D cartridge on the left with the primary Play/Build category to its right, two category tiles beneath, then two more beneath those (Native Build, Storage & Saves, Game Config, Launch Options) each opening a clean subpage with Back returning home. Cartridges slightly shrunk with edge padding and focused items now render above neighbours (z-order) so the 3D tilt never tucks behind the cartridge to the right. Direct ROM launch preference now truly skips native builds when the original .nds is available.
 - **Single Build in Your Chosen Builds Folder** — When a Builds folder is selected in Settings, native compilation streams `game.fnrom`, `aot_index.bin` and `build_manifest.json` directly into that folder only (one build, no duplicate in app storage), the library discovers builds from that folder, and games launch straight from its payload via a SAF file descriptor (no cache copy). App storage is used only as a fallback if the selected folder is unavailable.
 - **OLED-black Game Canvas** — Every single-screen layout (Stacked, Side-by-Side, Hybrid, Book, Single Focus) renders over pure `#000000` OLED black, including dual-screen Presentation displays.
 - **Controller-Friendly In-Game Menu** — The quick menu is fully navigable with D-pad/stick and A/B, opens on the first save slot, and features four clean Save State slots with live SAVED/EMPTY status at the top, inline save/load feedback, Resume on the left and equal-size Exit Game right beside it, and clear Mic Blow / Close Lid explanations.
@@ -101,7 +102,7 @@ Powered by an ARM64 JIT native C++ core, pre-warmed OpenGL ES 3.0 shader profile
 
 <!-- FLIPNATIVE begin: Supported games table generated from profiles/games.tsv -->
 
-Flip Native **0.1.25-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
+Flip Native **0.1.26-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
 
 | Game | Game Code | System | Shader Profile | Default Layout | Battery Profile | Status |
 |---|---|---|---|---|---|---|
