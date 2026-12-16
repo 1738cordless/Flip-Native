@@ -125,31 +125,14 @@ bool LoadAotIndex(int fd, const std::string& path, uint32_t& outArm9, uint32_t& 
 }
 
 // AOT hint registry for runtime coverage measurement.
-// Note: ARMJIT::CompileBlock interprets traced instructions while building a block, which can
-// execute memory/MMIO side effects. Pre-compiling hints at boot is therefore unsafe; instead we
-// validate the build's hint table up front and measure how much of the runtime-compiled block set
-// it covers. This is instrumentation toward a true static recompiler, not a speed claim.
 std::unordered_set<uint64_t> gAotHintKeys;
-std::atomic<uint64_t> gAotHintedCompiles{0};
-std::atomic<uint64_t> gAotTotalCompiles{0};
 bool gAotCoverageActive = false;
-
-void FlipOnJitBlockCompiled(int num, uint32_t addr) {
-    if (!gAotCoverageActive) return;
-    gAotTotalCompiles.fetch_add(1, std::memory_order_relaxed);
-    const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(num)) << 32) | addr;
-    if (gAotHintKeys.find(key) != gAotHintKeys.end()) {
-        gAotHintedCompiles.fetch_add(1, std::memory_order_relaxed);
-    }
-}
 
 // Validates FLIPAOT2 hints against the cartridge's ARM9/ARM7 load ranges and registers them
 // for runtime coverage accounting. Returns the number of valid hints registered.
 int RegisterAotHints(melonDS::NDS& nds, const std::vector<AotHintEntry>& hints,
                      uint32_t count9, uint32_t count7) {
     gAotHintKeys.clear();
-    gAotHintedCompiles.store(0, std::memory_order_relaxed);
-    gAotTotalCompiles.store(0, std::memory_order_relaxed);
     gAotCoverageActive = false;
     auto* cart = nds.GetNDSCart();
     if (!cart) return 0;
@@ -172,10 +155,31 @@ int RegisterAotHints(melonDS::NDS& nds, const std::vector<AotHintEntry>& hints,
         registered++;
     }
     gAotCoverageActive = true;
-#ifdef JIT_ENABLED
-    nds.JIT.FlipCompiledCallback = &FlipOnJitBlockCompiled;
-#endif
     return registered;
+}
+
+void LogAotCoverageFromJitCache(const melonDS::NDS& nds) {
+#ifdef JIT_ENABLED
+    if (!gAotCoverageActive) return;
+    uint64_t total = 0, hinted = 0;
+    auto scan = [&](const auto& cache, int cpuNum) {
+        for (const auto& entry : cache) {
+            total++;
+            const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cpuNum)) << 32) | entry.first;
+            if (gAotHintKeys.find(key) != gAotHintKeys.end()) hinted++;
+        }
+    };
+    scan(nds.JIT.JitBlocks9, 0);
+    scan(nds.JIT.JitBlocks7, 1);
+    const double pct = total > 0 ? (100.0 * static_cast<double>(hinted) / static_cast<double>(total)) : 0.0;
+    FlipLogger::Log(LogSeverity::Info, "FlipCore",
+                    "AOT coverage at exit: %llu of %llu cached JIT blocks were hinted (%.1f%%)",
+                    static_cast<unsigned long long>(hinted), static_cast<unsigned long long>(total), pct);
+    gAotCoverageActive = false;
+    gAotHintKeys.clear();
+#else
+    (void)nds;
+#endif
 }
 
 std::string AotIndexPathForBuild(const std::string& romPath) {
@@ -485,16 +489,7 @@ void FlipCoreEngine::Stop() {
     std::lock_guard<std::mutex> lock(mutex_);
     running_.store(false, std::memory_order_release);
     if (nds_) {
-        if (gAotCoverageActive) {
-            const uint64_t total = gAotTotalCompiles.load(std::memory_order_relaxed);
-            const uint64_t hinted = gAotHintedCompiles.load(std::memory_order_relaxed);
-            const double pct = total > 0 ? (100.0 * static_cast<double>(hinted) / static_cast<double>(total)) : 0.0;
-            FlipLogger::Log(LogSeverity::Info, "FlipCore",
-                            "AOT coverage: %llu of %llu runtime-compiled blocks were hinted (%.1f%%)",
-                            static_cast<unsigned long long>(hinted), static_cast<unsigned long long>(total), pct);
-            gAotCoverageActive = false;
-            gAotHintKeys.clear();
-        }
+        LogAotCoverageFromJitCache(*nds_);
         nds_->Stop();
         nds_.reset();
         FlipLogger::Log(LogSeverity::Info, "FlipCore", "DS core stopped cleanly");
