@@ -28,11 +28,15 @@ if(ENABLE_JIT)
     target_compile_definitions(core PUBLIC JIT_ENABLED)
 endif()
 
-# Release-grade ARM64 SIMD optimization for maximum FPS & battery efficiency
+# Release-grade ARM64 SIMD optimization for maximum FPS & battery efficiency.
+# NDEBUG removes hot-path assertions, and ThinLTO lets the optimizer inline across the
+# core's translation units (CPU, GPU, SPU, JIT) into the Flip Native engine layer.
 if(ANDROID_ABI STREQUAL "arm64-v8a")
-    target_compile_options(core PRIVATE -O3 -fomit-frame-pointer -march=armv8-a+simd)
+    target_compile_options(core PRIVATE -O3 -fomit-frame-pointer -march=armv8-a+simd -DNDEBUG -flto=thin)
+    target_link_options(core INTERFACE -flto=thin)
 else()
-    target_compile_options(core PRIVATE -O3 -fomit-frame-pointer)
+    target_compile_options(core PRIVATE -O3 -fomit-frame-pointer -DNDEBUG -flto=thin)
+    target_link_options(core INTERFACE -flto=thin)
 endif()
 
 add_library(flipnative SHARED
@@ -43,7 +47,8 @@ add_library(flipnative SHARED
     FlipNativeJNI.cpp
 )
 
-target_compile_options(flipnative PRIVATE -O3 -fomit-frame-pointer)
+target_compile_options(flipnative PRIVATE -O3 -fomit-frame-pointer -DNDEBUG -flto=thin)
+target_link_options(flipnative PRIVATE -flto=thin)
 
 target_include_directories(flipnative PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}

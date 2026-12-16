@@ -23,7 +23,7 @@
 </div>
 
 > [!NOTE]
-> **Flip Native `0.1.36-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
+> **Flip Native `0.1.37-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
 
 ## Contents
 
@@ -62,6 +62,7 @@ Powered by an ARM64 JIT C++ core, pre-warmed OpenGL ES 3.0 shader profiles, and 
 - **v0.1.34 — Boot Source Transparency** — The game menu now always shows whether a build exists and the quick menu shows whether the active session booted from the NATIVE BUILD package (`game.fnrom`) or the original .nds (DIRECT ROM). Launch logs record the exact boot source and confirm boot; build manifests are labeled as Flip Native Build Packager v2. README now accurately describes the ARM64 JIT core, build packaging and the fact that AOT hints are not yet precompiled native code. Jump Back In now lives inside the cartridge grid itself: the two most recent games are pinned first (with a compact JUMP BACK IN tag), duplicates are removed, no extra shelf height is used, and focus bounds no longer animate with the card lift so left/right navigation never nudges the screen.
 - **v0.1.35 — AOT Hint Pipeline Phase 1** — SAF build launches now open the sibling `aot_index.bin` and pass its descriptor into the core; the core parses `FLIPAOT2`, validates hinted addresses/flags against the cartridge's ARM9/ARM7 ranges, registers valid hints, and tracks what share of the cached JIT block set at session exit was hinted, logging the coverage percentage on game exit. This is instrumentation toward a future static recompiler (no precompilation is performed at boot because block compilation traces side effects; no speed claim yet).
 - **v0.1.36 — AOT Scanner v3 & Battery Hot-Path Optimizations** — Build-time hint scanning now decodes ARM B/BL/BLX and Thumb-2 BL/BLX correctly, skips the encrypted secure-area prefix of ARM9, and resolves branch-derived ARM/Thumb modes over heuristic prologues (manifest `aotScanner: 3`; FLIPAOT2 format unchanged). Engine hot paths tightened: the TextureView GL host is event-driven and only draws/uploads when a new frame exists (no GPU work while paused), uniform locations are cached, JNI audio copies only valid frames, audio ring uses bitmask wrapping with THREAD_PRIORITY_AUDIO. Still ARM64 JIT execution; no static recompiler claim.
+- **v0.1.37 — Optimized ARM64 Core Build & Single-Screen Upload Savings** — Enabled ThinLTO link-time optimization and NDEBUG across the ARM64 C++ core/engine on Android, allowing cross-translation-unit inlining between CPU/GPU/SPU/JIT and the Flip Native layer; single-display roles now upload only the screen texture they draw instead of both screens. No behavioral changes.
 - **Single Build in Your Chosen Builds Folder** — When a Builds folder is selected in Settings, native compilation streams `game.fnrom`, `aot_index.bin` and `build_manifest.json` directly into that folder only (one build, no duplicate in app storage), the library discovers builds from that folder, and games launch straight from its payload via a SAF file descriptor (no cache copy). App storage is used only as a fallback if the selected folder is unavailable.
 - **OLED-black Game Canvas** — Every single-screen layout (Stacked, Side-by-Side, Hybrid, Book, Single Focus) renders over pure `#000000` OLED black, including dual-screen Presentation displays.
 - **Controller-Friendly In-Game Menu** — The quick menu is fully navigable with D-pad/stick and A/B, opens on the first save slot, and features four clean Save State slots with live SAVED/EMPTY status at the top, inline save/load feedback, Resume on the left and equal-size Exit Game right beside it, and clear Mic Blow / Close Lid explanations.
@@ -112,7 +113,7 @@ Powered by an ARM64 JIT C++ core, pre-warmed OpenGL ES 3.0 shader profiles, and 
 
 <!-- FLIPNATIVE begin: Supported games table generated from profiles/games.tsv -->
 
-Flip Native **0.1.36-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
+Flip Native **0.1.37-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
 
 | Game | Game Code | System | Shader Profile | Default Layout | Battery Profile | Status |
 |---|---|---|---|---|---|---|

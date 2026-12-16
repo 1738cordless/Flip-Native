@@ -133,17 +133,27 @@ class DsScreenRenderer(
             return
         }
 
-        // Zero-copy upload straight from FlipSessionController's Direct ByteBuffers
+        // Zero-copy upload straight from FlipSessionController's Direct ByteBuffers.
+        // Single-display roles upload only the screen texture they actually draw.
+        val needTopTex = role == SingleDisplayRole.DUAL_PANEL ||
+            (role == SingleDisplayRole.TOP_ONLY && !screensSwapped) ||
+            (role == SingleDisplayRole.BOTTOM_ONLY && screensSwapped)
+        val needBottomTex = role == SingleDisplayRole.DUAL_PANEL ||
+            (role == SingleDisplayRole.TOP_ONLY && screensSwapped) ||
+            (role == SingleDisplayRole.BOTTOM_ONLY && !screensSwapped)
         session.withLatestFrameBuffers { topBuf, botBuf ->
-            topBuf.position(0)
-            botBuf.position(0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texIds[0])
-            GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, 256, 192, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, topBuf)
+            if (needTopTex) {
+                topBuf.position(0)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texIds[0])
+                GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, 256, 192, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, topBuf)
+            }
+            if (needBottomTex) {
+                botBuf.position(0)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texIds[1])
+                GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, 256, 192, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, botBuf)
+            }
 
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texIds[1])
-            GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, 256, 192, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, botBuf)
-
-            if (!nonBlackLogged) {
+            if (!nonBlackLogged && needTopTex) {
                 var nonZero = 0
                 for (i in 0 until 256 * 192 step 97) {
                     if ((topBuf.getInt(i * 4) and 0x00FFFFFF) != 0) { nonZero++; break }
