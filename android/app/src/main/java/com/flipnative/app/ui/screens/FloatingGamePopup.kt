@@ -799,6 +799,18 @@ private fun BuildPageContent(
             Box(Modifier.weight(1f)) { PopupMeta("BLOCKS", aotBlocks.toString()) }
             Box(Modifier.weight(1f)) { PopupMeta("CODE", game.gameCode) }
         }
+        if (game.staticTotalBlocks > 0) {
+            val staticPctTenths = game.staticEligibleBlocks.toLong() * 1000L / game.staticTotalBlocks.toLong()
+            Text(
+                "Static codegen (Phase 4a): ${game.staticEligibleBlocks}/${game.staticTotalBlocks} blocks " +
+                    "(${staticPctTenths / 10}.${staticPctTenths % 10}%) • planned ARMv4T/Thumb-1 subset, still ARM64 JIT",
+                color = c.textMuted,
+                fontSize = 8.5.sp,
+                lineHeight = 11.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         if (!justBuilt && !game.sourceUri.isNullOrBlank()) {
             var checkFocused by remember { mutableStateOf(false) }
             val checkShape = RoundedCornerShape(ControlRadius)

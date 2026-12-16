@@ -1740,6 +1740,19 @@ private fun computeBenchmarkMetrics(
     )
 }
 
+private fun staticEligiblePercent(game: GameEntry): Double =
+    if (game.staticTotalBlocks > 0) {
+        game.staticEligibleBlocks.toDouble() * 100.0 / game.staticTotalBlocks.toDouble()
+    } else 0.0
+
+private fun staticCodegenStatText(game: GameEntry): String =
+    if (game.staticTotalBlocks > 0) {
+        "${game.staticEligibleBlocks}/${game.staticTotalBlocks} blocks " +
+            "(${fmtDec(staticEligiblePercent(game), 1)}%) • ${fmtDec(game.staticEligibleBytes / 1024.0, 1)} KB"
+    } else {
+        "n/a — rebuild game"
+    }
+
 private fun buildBenchmarkReport(
     game: GameEntry,
     profile: GameProfile,
@@ -1770,6 +1783,18 @@ private fun buildBenchmarkReport(
     appendLine("System: ${game.system}")
     appendLine("Boot source: $bootSource")
     appendLine("AOT hints: ARM9 ${game.arm9AotBlocks} blocks, ARM7 ${game.arm7AotBlocks} blocks")
+    if (game.staticTotalBlocks > 0) {
+        appendLine(
+            "Static codegen (Phase 4a): ${game.staticEligibleBlocks} / ${game.staticTotalBlocks} blocks eligible " +
+                "(${fmtDec(staticEligiblePercent(game), 2)}%), ${fmtDec(game.staticEligibleBytes / 1024.0, 1)} KB eligible bytes"
+        )
+    } else {
+        appendLine("Static codegen (Phase 4a): n/a — manifest has no static eligibility data; rebuild game to measure")
+    }
+    appendLine(
+        "Phase 4a readiness = build-time eligibility for the planned ARMv4T/Thumb-1 static recompiler subset only. " +
+            "Execution is still the ARM64 JIT; no static-compiled code runs yet."
+    )
     appendLine()
     appendLine("--- Profile settings ---")
     appendLine("Shader profile: ${profile.shaderProfile}")
@@ -2126,6 +2151,7 @@ private fun BenchmarkPage(
                 BenchmarkStatRow("Hint coverage", "${fmtDec(coveragePct, 1)}% (${r.aotAfter.getOrElse(0) { 0 }} / ${r.aotAfter.getOrElse(1) { 0 }} blocks)")
                 BenchmarkStatRow("Valid registered hints", "${r.aotAfter.getOrElse(2) { 0 }}")
                 BenchmarkStatRow("AOT hints (game)", "ARM9 ${game.arm9AotBlocks} / ARM7 ${game.arm7AotBlocks}")
+                BenchmarkStatRow("Static codegen", staticCodegenStatText(game))
             }
 
             Row(

@@ -45,6 +45,8 @@ add_library(flipnative SHARED
     NdsRomAnalyzer.cpp
     FlipCoreEngine.cpp
     FlipNativeJNI.cpp
+    StaticAot/ArmDecode.cpp
+    StaticAot/AArch64Emitter.cpp
 )
 
 target_compile_options(flipnative PRIVATE -O3 -fomit-frame-pointer -DNDEBUG -flto=thin)

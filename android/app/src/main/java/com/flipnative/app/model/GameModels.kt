@@ -106,6 +106,9 @@ data class GameEntry(
     val buildPayloadUri: String? = null, // SAF Uri of game.fnrom in the user's chosen Builds folder
     val arm9AotBlocks: Int = 0,
     val arm7AotBlocks: Int = 0,
+    val staticEligibleBlocks: Int = 0,
+    val staticTotalBlocks: Int = 0,
+    val staticEligibleBytes: Int = 0,
     val isBuilt: Boolean = false,
     val isSupported: Boolean = true,
     val icon: Bitmap? = null,
