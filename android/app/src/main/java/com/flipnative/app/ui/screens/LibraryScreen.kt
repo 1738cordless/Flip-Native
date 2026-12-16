@@ -451,21 +451,30 @@ fun LibraryScreen(
                 )
 
                 else -> Column(modifier = Modifier.fillMaxSize()) {
+                    // Jump Back In: the two most recently played games are pinned to the start of the
+                    // same cartridge grid — no separate shelf, no extra vertical space, and each game
+                    // appears exactly once in the list.
                     val recentEntries = if (settings.showRecentShelf && !manageMode && search.isBlank() && filter == LibraryFilter.ALL) {
-                        settings.recentGames.mapNotNull { code -> games.firstOrNull { it.gameCode.equals(code, ignoreCase = true) && it.isSupported } }.take(6)
+                        settings.recentGames
+                            .distinctBy { it.trim().uppercase() }
+                            .mapNotNull { code ->
+                                games.firstOrNull { it.gameCode.equals(code, ignoreCase = true) && it.isSupported }
+                            }
+                            .distinctBy { it.id }
+                            .take(2)
                     } else emptyList()
-                    if (recentEntries.isNotEmpty()) {
-                        RecentShelf(entries = recentEntries, onPick = { g -> openGame(g) })
-                    }
+                    val recentIds = recentEntries.map { it.id }.toSet()
+                    val displayedGames = recentEntries + filtered.filterNot { it.id in recentIds }
+                    val jumpBackCount = recentEntries.size
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(5),
                         state = gridState,
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = if (recentEntries.isEmpty()) 40.dp else 16.dp, bottom = if (manageMode) 150.dp else 110.dp),
+                        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 40.dp, bottom = if (manageMode) 150.dp else 110.dp),
                         modifier = Modifier.weight(1f).fillMaxWidth()
                     ) {
-                    itemsIndexed(filtered, key = { _, game -> game.id }) { index, game ->
+                    itemsIndexed(displayedGames, key = { _, game -> game.id }) { index, game ->
                         val requester = cardFocusRequesters.getOrPut(game.id) { FocusRequester() }
                         val isSelected = selectedIds.contains(game.id)
                         var itemActive by remember(game.id) { mutableStateOf(false) }
@@ -492,6 +501,27 @@ fun LibraryScreen(
                                     }
                                 }
                             )
+                            if (!manageMode && index < jumpBackCount) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(top = 2.dp)
+                                        .zIndex(2f)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(c.primary.copy(alpha = 0.94f))
+                                        .border(1.dp, c.onPrimary.copy(alpha = 0.18f), RoundedCornerShape(50))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        "JUMP BACK IN",
+                                        color = c.onPrimary,
+                                        fontSize = 7.sp,
+                                        fontWeight = FontWeight.Black,
+                                        letterSpacing = 0.5.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                             if (manageMode) {
                                 Box(
                                     modifier = Modifier
@@ -1151,25 +1181,10 @@ private fun LibraryCartridge(
     )
     val density = LocalDensity.current.density
 
-    DsCartridgeCover(
-        game = game,
-        focused = focused || selected,
-        unsupported = !game.isSupported,
+    Box(
         modifier = Modifier
-            .graphicsLayer {
-                translationY = lift * density
-                scaleX = scale
-                scaleY = scale
-                rotationX = tiltX
-                rotationY = tiltY
-                rotationZ = roll
-                cameraDistance = 11f * density
-                shadowElevation = shadow * density
-                shape = RoundedCornerShape(7.dp)
-                clip = false
-            }
-            .hoverable(interaction)
             .fillMaxWidth()
+            .hoverable(interaction)
             .semantics(mergeDescendants = true) {
                 contentDescription = game.cleanTitle
             }
@@ -1201,5 +1216,25 @@ private fun LibraryCartridge(
                 onLongClick = if (manageMode) null else onMenu,
                 onClick = onClick
             )
-    )
+    ) {
+        DsCartridgeCover(
+            game = game,
+            focused = focused || selected,
+            unsupported = !game.isSupported,
+            modifier = Modifier
+                .graphicsLayer {
+                    translationY = lift * density
+                    scaleX = scale
+                    scaleY = scale
+                    rotationX = tiltX
+                    rotationY = tiltY
+                    rotationZ = roll
+                    cameraDistance = 11f * density
+                    shadowElevation = shadow * density
+                    shape = RoundedCornerShape(7.dp)
+                    clip = false
+                }
+                .fillMaxWidth()
+        )
+    }
 }

@@ -970,6 +970,14 @@ class MainActivity : ComponentActivity() {
             launchingStageState.value = "Applying profile & pre-warming shaders..."
             profileRepo.loadActiveShaderSource(freshProfile)
 
+            val bootFromBuild = freshEntry.isBuilt && !wantDirect
+            LogManager.i(
+                "Session",
+                "Boot source: " + (if (bootFromBuild) "Flip Native build package (game.fnrom)" else "Direct ROM (.nds)") +
+                    " • ${freshEntry.cleanTitle} • buildFolder=${freshEntry.buildFolderName}" +
+                    " • payload=" + (if (!freshEntry.buildPayloadUri.isNullOrBlank()) "SAF" else freshEntry.romPath ?: "none")
+            )
+
             launchingStageState.value = "Booting ARM64 native core..."
             val savePath = libraryRepo.getSavePathForGame(freshEntry)
             var ok = false
@@ -1030,6 +1038,7 @@ class MainActivity : ComponentActivity() {
                 )
                 return@launch
             }
+            LogManager.i("Session", "Boot confirmed: " + (if (bootFromBuild) "native build package" else "direct ROM") + " for ${freshEntry.cleanTitle}")
             gamepadMapper.setProfileOverrides(freshEntry.profile.buttonOverrides)
             sessionController.setCheats(freshEntry.profile.cheatText, freshEntry.profile.cheatsEnabled)
             applyMicRuntime(freshEntry.profile.micSource)

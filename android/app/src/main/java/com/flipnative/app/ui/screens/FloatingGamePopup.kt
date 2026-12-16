@@ -310,24 +310,23 @@ fun FloatingGamePopup(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                PopupChip(if (justBuilt) "NATIVE BUILD" else if (directLaunch) "DIRECT ROM" else "ROM", emphasized = justBuilt)
+                                PopupChip(if (directLaunch) "DIRECT ROM" else if (justBuilt || game.isBuilt) "NATIVE BUILD" else "ROM", emphasized = justBuilt || game.isBuilt)
                                 PopupChip("$sizeMb MB")
                             }
                             PrimaryActionPill(
                                 title = when {
                                     building -> "BUILDING…"
-                                    directLaunch && !justBuilt -> "PLAY FROM ROM"
-                                    justBuilt -> "PLAY"
+                                    directLaunch -> "PLAY FROM ROM"
+                                    justBuilt || game.isBuilt -> "PLAY"
                                     else -> "BUILD & PLAY"
                                 },
-                                icon = if (justBuilt || directLaunch) Icons.Default.PlayArrow else Icons.Default.Build,
+                                icon = if (justBuilt || directLaunch || game.isBuilt) Icons.Default.PlayArrow else Icons.Default.Build,
                                 enabled = !building,
                                 focusRequester = homeFocus
                             ) {
                                 when {
                                     building -> {}
-                                    directLaunch && !justBuilt -> onPlay()
-                                    justBuilt -> onPlay()
+                                    directLaunch || justBuilt || game.isBuilt -> onPlay()
                                     else -> startBuild()
                                 }
                             }
@@ -347,8 +346,8 @@ fun FloatingGamePopup(
                             icon = Icons.Default.Build,
                             title = "Native Build",
                             subtitle = when {
-                                building -> "Compiling…"
-                                justBuilt -> "Built • ready to play"
+                                building -> "Building…"
+                                justBuilt || game.isBuilt -> "Built • ready to play"
                                 else -> "Not built yet"
                             },
                             focusRequester = buildTileFocus,
@@ -379,7 +378,8 @@ fun FloatingGamePopup(
                             title = "Direct ROM",
                             subtitle = when {
                                 alwaysDirectLaunch -> "Locked on in Settings"
-                                directLaunch -> "On — skips native build"
+                                directLaunch -> "On — boots original .nds"
+                                game.isBuilt -> "Off — boots native build"
                                 else -> "Off — builds natively first"
                             },
                             highlighted = directLaunch,

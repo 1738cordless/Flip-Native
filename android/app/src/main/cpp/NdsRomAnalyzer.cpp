@@ -463,7 +463,7 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
            << "  \"payloadFile\": \"game.fnrom\",\n"
            << "  \"payloadBytes\": " << copiedBytes << ",\n"
            << "  \"shaderProfile\": \"" << EscapeJson(shaderProfileId) << "\",\n"
-           << "  \"compiler\": \"FlipNative AOT Builder v2\",\n"
+           << "  \"compiler\": \"Flip Native Build Packager v2\",\n"
            << "  \"verified\": true,\n"
            << "  \"builtAt\": " << builtAt << "\n"
            << "}\n";

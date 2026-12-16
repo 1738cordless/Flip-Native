@@ -540,7 +540,13 @@ private fun QuickMenuHeader(
                 TopIconAction(icon = Icons.AutoMirrored.Filled.ArrowBack, label = "Back to menu", size = actionSize, onClick = onBack)
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(page.title, color = c.text, fontWeight = FontWeight.Black, fontSize = if (compact) 15.sp else 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(game.cleanTitle, color = c.textMuted, fontSize = if (compact) 10.sp else 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        game.cleanTitle + "  •  " + (if (game.isBuilt) "NATIVE BUILD" else "DIRECT ROM"),
+                        color = c.textMuted,
+                        fontSize = if (compact) 10.sp else 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             } else {
                 Box(
@@ -572,7 +578,7 @@ private fun QuickMenuHeader(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${game.gameCode} • ${game.system}",
+                        text = "${game.gameCode} • ${game.system} • ${if (game.isBuilt) "NATIVE BUILD" else "DIRECT ROM"}",
                         color = c.textMuted,
                         fontSize = if (compact) 10.sp else 11.sp,
                         maxLines = 1,
