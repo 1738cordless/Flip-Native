@@ -137,7 +137,7 @@ class DsScreenRenderer(
             if (!nonBlackLogged) {
                 var nonZero = 0
                 for (i in 0 until 256 * 192 step 97) {
-                    if (topBuf.getInt(i * 4) != 0) { nonZero++; break }
+                    if ((topBuf.getInt(i * 4) and 0x00FFFFFF) != 0) { nonZero++; break }
                 }
                 if (nonZero > 0) {
                     nonBlackLogged = true

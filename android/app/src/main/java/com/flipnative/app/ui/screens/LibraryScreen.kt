@@ -18,6 +18,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,7 +45,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
@@ -51,6 +56,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideogameAsset
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -63,16 +69,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -125,7 +133,8 @@ fun LibraryScreen(
     onBuildChanged: () -> Unit,
     onPlayGame: (GameEntry) -> Unit,
     onOpenProfile: (GameEntry) -> Unit,
-    onReportError: (String, String) -> Unit
+    onReportError: (String, String) -> Unit,
+    onDeleteSelected: (List<GameEntry>, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _ -> }
 ) {
     val c = FlipColors.current
     var search by remember { mutableStateOf("") }
@@ -133,6 +142,12 @@ fun LibraryScreen(
     var filter by remember { mutableStateOf(LibraryFilter.ALL) }
     var popupGame by remember { mutableStateOf<GameEntry?>(null) }
     var unsupportedGame by remember { mutableStateOf<GameEntry?>(null) }
+    var manageMode by remember { mutableStateOf(false) }
+    val selectedIds = remember { mutableStateListOf<String>() }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var deleteBuilds by remember { mutableStateOf(true) }
+    var deleteNds by remember { mutableStateOf(false) }
+    var deleteSaves by remember { mutableStateOf(false) }
     val cardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     var restoreFocusGameId by remember { mutableStateOf<String?>(null) }
     val gridState = rememberLazyGridState()
@@ -301,6 +316,29 @@ fun LibraryScreen(
                     )
                 }
                 Spacer(Modifier.width(6.dp))
+                var manageFocused by remember { mutableStateOf(false) }
+                Box(
+                    modifier = Modifier
+                        .size(31.dp)
+                        .flipFocusOutline(focused = manageFocused, cornerRadius = 10.dp, unfocusedColor = if (manageMode) c.primary else Color.Transparent)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (manageMode) c.primary else c.surface)
+                        .onFocusChanged { manageFocused = it.isFocused }
+                        .focusable()
+                        .clickable(onClickLabel = if (manageMode) "Exit selection" else "Select games to delete") {
+                            manageMode = !manageMode
+                            if (!manageMode) selectedIds.clear()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        if (manageMode) Icons.Default.Check else Icons.Default.Delete,
+                        contentDescription = if (manageMode) "Done selecting" else "Select games to delete",
+                        tint = if (manageMode) c.onPrimary else c.text,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
                 LazyRow(
                     modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -368,25 +406,48 @@ fun LibraryScreen(
                     state = gridState,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    contentPadding = PaddingValues(top = 14.dp, bottom = 110.dp),
+                    contentPadding = PaddingValues(top = 26.dp, bottom = if (manageMode) 150.dp else 110.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     itemsIndexed(filtered, key = { _, game -> game.id }) { index, game ->
                         val requester = cardFocusRequesters.getOrPut(game.id) { FocusRequester() }
-                        LibraryCartridge(
-                            game = game,
-                            focusRequester = requester,
-                            onFocused = { ensureCardFullyVisible(index) },
-                            onClick = { openGame(game) },
-                            onMenu = {
-                                restoreFocusGameId = game.id
-                                if (game.isSupported) {
-                                    popupGame = game
-                                } else {
-                                    unsupportedGame = game
+                        val isSelected = selectedIds.contains(game.id)
+                        Box {
+                            LibraryCartridge(
+                                game = game,
+                                focusRequester = requester,
+                                selected = manageMode && isSelected,
+                                manageMode = manageMode,
+                                onFocused = { ensureCardFullyVisible(index) },
+                                onClick = {
+                                    if (manageMode) {
+                                        if (selectedIds.contains(game.id)) selectedIds.remove(game.id) else selectedIds.add(game.id)
+                                    } else {
+                                        openGame(game)
+                                    }
+                                },
+                                onMenu = {
+                                    if (!manageMode) {
+                                        restoreFocusGameId = game.id
+                                        if (game.isSupported) popupGame = game else unsupportedGame = game
+                                    }
+                                }
+                            )
+                            if (manageMode) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp)
+                                        .size(20.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(if (isSelected) c.primary else c.surface)
+                                        .border(1.dp, if (isSelected) c.primary else c.borderStrong, androidx.compose.foundation.shape.CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) Icon(Icons.Default.Check, contentDescription = null, tint = c.onPrimary, modifier = Modifier.size(12.dp))
                                 }
                             }
-                        )
+                        }
                     }
                 }
             }
@@ -492,6 +553,94 @@ fun LibraryScreen(
                 }
                 }
             }
+        }
+
+        // Manage / batch delete bar
+        if (manageMode) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(c.surfaceElevated)
+                    .border(1.dp, c.borderStrong, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("${selectedIds.size} selected", color = c.text, fontSize = 11.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
+                OutlinedButton(
+                    onClick = {
+                        if (selectedIds.size == filtered.size) selectedIds.clear()
+                        else { selectedIds.clear(); selectedIds.addAll(filtered.map { it.id }) }
+                    },
+                    shape = RoundedCornerShape(10.dp)
+                ) { Text(if (selectedIds.size == filtered.size && filtered.isNotEmpty()) "Clear" else "Select All", fontSize = 10.sp) }
+                OutlinedButton(onClick = { manageMode = false; selectedIds.clear() }, shape = RoundedCornerShape(10.dp)) {
+                    Text("Cancel", fontSize = 10.sp)
+                }
+                Button(
+                    onClick = {
+                        deleteBuilds = selectedIds.any { id -> filtered.firstOrNull { it.id == id }?.isBuilt == true }
+                        deleteNds = false
+                        deleteSaves = false
+                        showDeleteDialog = true
+                    },
+                    enabled = selectedIds.isNotEmpty(),
+                    shape = RoundedCornerShape(10.dp)
+                ) { Text("Delete", fontSize = 10.sp, fontWeight = FontWeight.Black) }
+            }
+        }
+
+        if (showDeleteDialog) {
+            val chosen = filtered.filter { selectedIds.contains(it.id) }
+            val hasBuilds = chosen.any { it.isBuilt }
+            val hasNds = chosen.any { !it.sourceUri.isNullOrBlank() }
+            AlertDialog(
+                onDismissRequest = { showDeleteDialog = false },
+                containerColor = c.surface,
+                shape = RoundedCornerShape(20.dp),
+                title = { Text("Delete ${chosen.size} selected game(s)", color = c.text, fontWeight = FontWeight.Black, fontSize = 16.sp) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Choose exactly what to remove. Nothing else is touched.", color = c.textMuted, fontSize = 11.sp)
+                        if (hasBuilds) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = deleteBuilds, onCheckedChange = { deleteBuilds = it })
+                                Text("Native builds for selected games", color = c.text, fontSize = 12.sp)
+                            }
+                        }
+                        if (hasNds) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = deleteNds, onCheckedChange = { deleteNds = it })
+                                Text("Original .nds files in your ROM folder", color = c.text, fontSize = 12.sp)
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = deleteSaves, onCheckedChange = { deleteSaves = it })
+                            Text("Battery saves & save states", color = c.text, fontSize = 12.sp)
+                        }
+                        if ((!hasBuilds || !deleteBuilds) && (!hasNds || !deleteNds) && !deleteSaves) {
+                            Text("Select at least one option.", color = c.danger, fontSize = 10.5.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = (hasBuilds && deleteBuilds) || (hasNds && deleteNds) || deleteSaves,
+                        onClick = {
+                            showDeleteDialog = false
+                            onDeleteSelected(chosen, deleteBuilds, deleteNds, deleteSaves)
+                            manageMode = false
+                            selectedIds.clear()
+                        }
+                    ) { Text("Delete", color = c.danger, fontWeight = FontWeight.Black) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel", color = c.textMuted) }
+                }
+            )
         }
 
         // Centered floating game popup (no scrolling — cartridge hero, metadata, direct play / inline build)
@@ -658,26 +807,52 @@ private fun LibraryNoMatchesState(onClear: () -> Unit) {
 private fun LibraryCartridge(
     game: GameEntry,
     focusRequester: FocusRequester? = null,
+    selected: Boolean = false,
+    manageMode: Boolean = false,
     onFocused: () -> Unit = {},
     onClick: () -> Unit,
     onMenu: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val active = (focused || hovered) && !manageMode
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.045f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        targetValue = if (active) 1.055f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
         label = "cartridgeFocusScale"
     )
+    val lift by animateFloatAsState(
+        targetValue = if (active) -7f else 0f,
+        animationSpec = tween(170),
+        label = "cartridgeLift"
+    )
+    val tiltX by animateFloatAsState(
+        targetValue = if (active) 7f else 0f,
+        animationSpec = tween(190),
+        label = "cartridgeTiltX"
+    )
+    val tiltY by animateFloatAsState(
+        targetValue = if (active) -4f else 0f,
+        animationSpec = tween(190),
+        label = "cartridgeTiltY"
+    )
+    val density = LocalDensity.current.density
 
     DsCartridgeCover(
         game = game,
-        focused = focused,
+        focused = focused || selected,
         unsupported = !game.isSupported,
         modifier = Modifier
-            .scale(scale)
+            .graphicsLayer {
+                translationY = lift * density
+                scaleX = scale
+                scaleY = scale
+                rotationX = tiltX
+                rotationY = tiltY
+                cameraDistance = 14f * density
+            }
+            .hoverable(interaction)
             .fillMaxWidth()
             .semantics(mergeDescendants = true) {
                 contentDescription = game.cleanTitle
@@ -700,12 +875,13 @@ private fun LibraryCartridge(
             .focusable()
             .combinedClickable(
                 onClickLabel = when {
+                    manageMode -> if (selected) "Deselect ${game.cleanTitle}" else "Select ${game.cleanTitle}"
                     !game.isSupported -> "View unsupported game"
                     game.isBuilt || game.profile.directLaunchFromRom -> "Launch ${game.cleanTitle}"
                     else -> "Open ${game.cleanTitle}"
                 },
                 onLongClickLabel = "Open game menu",
-                onLongClick = onMenu,
+                onLongClick = if (manageMode) null else onMenu,
                 onClick = onClick
             )
     )

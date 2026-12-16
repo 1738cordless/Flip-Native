@@ -133,6 +133,7 @@ data class AppSettings(
     val defaultBatteryMode: BatteryPerfMode = BatteryPerfMode.BATTERY_SMART,
     val fastForwardMode: FastForwardMode = FastForwardMode.HOLD,
     val vibrationEnabled: Boolean = true,
+    val useUserBiosFirmware: Boolean = false,
     val dsiFolderUri: String? = null,
     val dsiFolderDisplayName: String? = null,
     val dsiBios9Path: String? = null,

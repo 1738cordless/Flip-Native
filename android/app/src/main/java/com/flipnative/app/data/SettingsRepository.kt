@@ -17,6 +17,7 @@ class SettingsRepository(context: Context) {
         darkTheme = prefs.getBoolean("dark_theme", true),
         alwaysDirectLaunch = prefs.getBoolean("always_direct_launch", false),
         playerName = prefs.getString("player_name", "Player") ?: "Player",
+        userAvatarPath = prefs.getString("user_avatar_path", null),
         romFolderUri = prefs.getString("rom_folder_uri", null),
         romFolderDisplayName = prefs.getString("rom_folder_name", null),
         sameFolderForBuildsAndSaves = prefs.getBoolean("same_folder_builds_saves", true),
@@ -35,6 +36,7 @@ class SettingsRepository(context: Context) {
         fastForwardMode = FastForwardMode.fromId(
             prefs.getString("fast_forward_mode", FastForwardMode.HOLD.id) ?: FastForwardMode.HOLD.id
         ),
+        useUserBiosFirmware = prefs.getBoolean("use_user_bios_firmware", false),
         dsiFolderUri = prefs.getString("dsi_folder_uri", null),
         dsiFolderDisplayName = prefs.getString("dsi_folder_name", null),
         dsiBios9Path = prefs.getString("dsi_bios9_path", null),
@@ -54,6 +56,7 @@ class SettingsRepository(context: Context) {
             .putBoolean("dark_theme", s.darkTheme)
             .putBoolean("always_direct_launch", s.alwaysDirectLaunch)
             .putString("player_name", s.playerName.take(10).ifBlank { "Player" })
+            .putString("user_avatar_path", s.userAvatarPath)
             .putString("rom_folder_uri", s.romFolderUri)
             .putString("rom_folder_name", s.romFolderDisplayName)
             .putBoolean("same_folder_builds_saves", s.sameFolderForBuildsAndSaves)
@@ -68,6 +71,7 @@ class SettingsRepository(context: Context) {
             .putBoolean("show_perf_hud", s.showPerformanceHud)
             .putString("default_battery_mode", s.defaultBatteryMode.id)
             .putString("fast_forward_mode", s.fastForwardMode.id)
+            .putBoolean("use_user_bios_firmware", s.useUserBiosFirmware)
             .putString("dsi_folder_uri", s.dsiFolderUri)
             .putString("dsi_folder_name", s.dsiFolderDisplayName)
             .putString("dsi_bios9_path", s.dsiBios9Path)

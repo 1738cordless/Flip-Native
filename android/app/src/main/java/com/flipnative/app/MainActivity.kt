@@ -671,6 +671,37 @@ class MainActivity : ComponentActivity() {
                                         onOpenProfile = { profileTargetState.value = it },
                                         onReportError = { title, msg ->
                                             errorPromptState.value = ErrorPrompt(title, msg)
+                                        },
+                                        onDeleteSelected = { chosen, delBuilds, delNds, delSaves ->
+                                            lifecycleScope.launch {
+                                                val summary = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                    var builds = 0; var nds = 0; var saves = 0
+                                                    for (g in chosen) {
+                                                        if (delBuilds && g.isBuilt) {
+                                                            val copy = if (g.buildDirPath.isNullOrBlank() && g.buildDirUri.isNullOrBlank()) {
+                                                                val internal = libraryRepo.findExistingBuild(g.gameCode, g.cleanTitle)
+                                                                g.copy(buildDirPath = internal?.absolutePath)
+                                                            } else g
+                                                            if (buildManager.deleteBuild(copy)) builds++
+                                                        }
+                                                        if (delNds && !g.sourceUri.isNullOrBlank()) {
+                                                            val ok = runCatching {
+                                                                DocumentFile.fromSingleUri(this@MainActivity, Uri.parse(g.sourceUri))?.delete() == true
+                                                            }.getOrDefault(false)
+                                                            if (ok) nds++
+                                                        }
+                                                        if (delSaves) {
+                                                            if (libraryRepo.deleteSavesForGame(g) || libraryRepo.hasStateForGame(g, 1)) saves++
+                                                        }
+                                                        libraryRepo.directCacheDir.listFiles()?.forEach { f ->
+                                                            if (f.name.startsWith(g.gameCode)) f.delete()
+                                                        }
+                                                    }
+                                                    Triple(builds, nds, saves)
+                                                }
+                                                snackbarMessageState.value = "Deleted ${summary.first} build(s), ${summary.second} .nds file(s)"
+                                                rescanLibrary()
+                                            }
                                         }
                                     )
                                     TopSection.SETTINGS -> SettingsScreen(
@@ -1014,19 +1045,14 @@ class MainActivity : ComponentActivity() {
             return true
         }
 
-        // Creamy controller navigation: D-pad arrows in UI and quick menu are driven by our
-        // own timed repeat engine so single taps move once and holding glides steadily.
+        // UI navigation: let Compose receive the real first D-pad press natively (100% reliable
+        // focus movement across every screen), but swallow OS auto-repeat events so holding
+        // D-pad never flies down a list. Analog stick still feeds controlled repeat steps.
         if (isUiNavActive() && isNavDpadKey(event.keyCode)) {
-            when (event.action) {
-                KeyEvent.ACTION_DOWN -> {
-                    if (event.repeatCount == 0) onNavKeyDown(event.keyCode)
-                    return true
-                }
-                KeyEvent.ACTION_UP -> {
-                    onNavKeyUp(event.keyCode)
-                    return true
-                }
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                return super.dispatchKeyEvent(event)
             }
+            return true
         }
 
         // Per-game button mapping capture intercepts the next key press
@@ -1118,11 +1144,25 @@ class MainActivity : ComponentActivity() {
                 profileTargetState.value == null
             when (event.keyCode) {
                 KeyEvent.KEYCODE_BUTTON_L1 -> if (onMainTabs) {
-                    activeSectionState.value = TopSection.LIBRARY
+                    if (showUserProfileState.value) {
+                        showUserProfileState.value = false
+                        activeSectionState.value = TopSection.SETTINGS
+                    } else if (activeSectionState.value == TopSection.SETTINGS) {
+                        activeSectionState.value = TopSection.LIBRARY
+                    } else {
+                        showUserProfileState.value = true
+                    }
                     return true
                 }
                 KeyEvent.KEYCODE_BUTTON_R1 -> if (onMainTabs) {
-                    activeSectionState.value = TopSection.SETTINGS
+                    if (showUserProfileState.value) {
+                        showUserProfileState.value = false
+                        activeSectionState.value = TopSection.LIBRARY
+                    } else if (activeSectionState.value == TopSection.LIBRARY) {
+                        activeSectionState.value = TopSection.SETTINGS
+                    } else {
+                        showUserProfileState.value = true
+                    }
                     return true
                 }
                 KeyEvent.KEYCODE_BUTTON_B -> {

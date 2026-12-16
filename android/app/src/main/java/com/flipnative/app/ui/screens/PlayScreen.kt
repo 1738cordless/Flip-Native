@@ -1,7 +1,6 @@
 package com.flipnative.app.ui.screens
 
 import android.graphics.BitmapFactory
-import android.opengl.GLSurfaceView
 import android.view.MotionEvent
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.AnimatedVisibility
@@ -92,6 +91,7 @@ import com.flipnative.app.engine.DsScreenRenderer
 import com.flipnative.app.engine.FlipNativeBridge
 import com.flipnative.app.engine.FlipSessionController
 import com.flipnative.app.engine.GamepadMapper
+import com.flipnative.app.engine.GlTextureHost
 import com.flipnative.app.engine.SingleDisplayRole
 import com.flipnative.app.model.AppSettings
 import com.flipnative.app.model.BatteryPerfMode
@@ -106,6 +106,8 @@ import com.flipnative.app.ui.components.flipControllerConfirm
 import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.theme.*
 import kotlinx.coroutines.delay
+
+private data class HomeTile(val icon: ImageVector, val title: String, val subtitle: String, val page: MenuPage)
 
 private enum class MenuPage(val title: String) {
     HOME("In-Game Menu"),
@@ -176,21 +178,12 @@ fun PlayScreen(
             outputScale = currentProfile.outputScale
         }
     }
-    var glViewRef by remember { mutableStateOf<GLSurfaceView?>(null) }
-
-    LaunchedEffect(screensSwapped) {
-        renderer.screensSwapped = screensSwapped
-        glViewRef?.requestRender()
-    }
-    LaunchedEffect(layoutMode) {
-        renderer.layoutMode = layoutMode
-        glViewRef?.requestRender()
-    }
+    LaunchedEffect(screensSwapped) { renderer.screensSwapped = screensSwapped }
+    LaunchedEffect(layoutMode) { renderer.layoutMode = layoutMode }
     LaunchedEffect(currentProfile.integerScaling, currentProfile.keepAspectRatio, currentProfile.outputScale) {
         renderer.integerScaling = currentProfile.integerScaling
         renderer.keepAspectRatio = currentProfile.keepAspectRatio
         renderer.outputScale = currentProfile.outputScale
-        glViewRef?.requestRender()
     }
     LaunchedEffect(Unit) {
         while (true) {
@@ -261,34 +254,26 @@ fun PlayScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        // Fullscreen OpenGL ES 3.0 Game Viewport — continuous presentation, never starves on a missed callback
+        // Fullscreen GLES 3.0 viewport rendered through TextureView so it is always visible
+        // in-order beneath Compose overlays (no SurfaceView z-order black screen).
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
-                GLSurfaceView(ctx).apply {
-                    setEGLContextClientVersion(3)
-                    setRenderer(renderer)
-                    setBackgroundColor(android.graphics.Color.BLACK)
-                    preserveEGLContextOnPause = true
-                    renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-                    glViewRef = this
+                GlTextureHost(ctx, renderer).apply {
                     setOnTouchListener { _, event ->
                         if (menuOpen) return@setOnTouchListener false
                         when (event.actionMasked) {
                             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                                 val pt = renderer.mapTouchToDs(event.x, event.y)
-                                if (pt != null) {
-                                    FlipNativeBridge.nativeTouchScreen(pt.first, pt.second)
-                                }
+                                if (pt != null) FlipNativeBridge.nativeTouchScreen(pt.first, pt.second)
                             }
-                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                                FlipNativeBridge.nativeReleaseScreen()
-                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> FlipNativeBridge.nativeReleaseScreen()
                         }
                         true
                     }
                 }
-            }
+            },
+            onRelease = { (it as? GlTextureHost)?.stopRenderThread() }
         )
 
         if (!currentProfile.hideAllUi && currentProfile.showPerfHud && !menuOpen) {
@@ -435,7 +420,6 @@ fun PlayScreen(
                                         val glsl = resolveShaderSource(updated)
                                         renderer.setFragmentShaderSource(glsl)
                                         onShaderUpdated(glsl)
-                                        glViewRef?.requestRender()
                                     }
                                 )
 
@@ -492,79 +476,116 @@ private fun QuickMenuHeader(
     onScreenshot: () -> Unit
 ) {
     var backFocused by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp)
-    ) {
-        if (page != MenuPage.HOME) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .flipFocusOutline(focused = backFocused, cornerRadius = 10.dp, unfocusedColor = Color.Transparent)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(FlipBg)
-                    .border(1.dp, FlipBorderStrong, RoundedCornerShape(10.dp))
-                    .onFocusChanged { backFocused = it.isFocused }
-                    .flipControllerClick(onClickLabel = "Back to menu") { onBack() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = FlipText, modifier = Modifier.size(16.dp))
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(FlipBg)
-                    .border(1.dp, FlipBorder, RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (game.icon != null) {
-                    Image(
-                        bitmap = game.icon.asImageBitmap(),
-                        contentDescription = null,
-                        filterQuality = FilterQuality.None,
-                        modifier = Modifier.fillMaxSize().padding(4.dp)
-                    )
-                } else {
-                    Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(18.dp))
+    var shotFocused by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            if (page != MenuPage.HOME) {
+                TopIconAction(icon = Icons.AutoMirrored.Filled.ArrowBack, label = "Back to menu", size = 42, onClick = onBack)
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(FlipBg)
+                        .border(1.dp, FlipBorderStrong, RoundedCornerShape(13.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (game.icon != null) {
+                        Image(
+                            bitmap = game.icon.asImageBitmap(),
+                            contentDescription = null,
+                            filterQuality = FilterQuality.None,
+                            modifier = Modifier.fillMaxSize().padding(5.dp)
+                        )
+                    } else {
+                        Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(26.dp))
+                    }
                 }
             }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = if (page == MenuPage.HOME) game.cleanTitle else page.title,
+                    color = FlipText,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (page == MenuPage.HOME) "${game.gameCode} • ${game.system}" else game.cleanTitle,
+                    color = FlipTextMuted,
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            TopIconAction(icon = Icons.Default.Close, label = "Close menu", size = 40, onClick = onResume)
         }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = if (page == MenuPage.HOME) game.cleanTitle else page.title,
-                color = FlipText,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = if (page == MenuPage.HOME) "${game.gameCode} • ${game.system}" else game.cleanTitle,
-                color = FlipTextMuted,
-                fontSize = 9.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        TopMenuAction(
-            label = "Resume",
-            icon = Icons.Default.PlayArrow,
-            primary = true,
-            focusRequester = if (page == MenuPage.HOME) focusRequester else null,
-            onClick = onResume
-        )
         if (page == MenuPage.HOME) {
-            TopMenuAction(
-                label = "Close",
-                icon = Icons.AutoMirrored.Filled.ExitToApp,
-                danger = true,
-                onClick = onExit
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .flipFocusOutline(focused = shotFocused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(FlipBg)
+                        .border(1.dp, FlipBorderStrong, RoundedCornerShape(12.dp))
+                        .onFocusChanged { shotFocused = it.isFocused }
+                        .flipControllerClick(onClickLabel = "Screenshot") { onScreenshot() }
+                        .padding(horizontal = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(17.dp))
+                    Text("Screenshot", color = FlipText, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+                TopMenuAction(
+                    label = "Resume",
+                    icon = Icons.Default.PlayArrow,
+                    primary = true,
+                    height = 44,
+                    fontSize = 12f,
+                    focusRequester = focusRequester,
+                    modifier = Modifier.weight(1.15f),
+                    onClick = onResume
+                )
+                TopMenuAction(
+                    label = "Close",
+                    icon = Icons.AutoMirrored.Filled.ExitToApp,
+                    danger = true,
+                    height = 44,
+                    fontSize = 12f,
+                    modifier = Modifier.weight(1f),
+                    onClick = onExit
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TopMenuAction(
+                    label = "Resume",
+                    icon = Icons.Default.PlayArrow,
+                    primary = true,
+                    height = 40,
+                    fontSize = 11f,
+                    focusRequester = focusRequester,
+                    modifier = Modifier.weight(1f),
+                    onClick = onResume
+                )
+            }
         }
-        TopIconAction(icon = Icons.Default.Close, label = "Close menu", onClick = onResume)
     }
 }
 
@@ -577,26 +598,83 @@ private fun QuickMenuHome(
     onScreenshot: () -> Unit,
     onShareLogs: () -> Unit
 ) {
-    MenuNavRow(Icons.Default.Save, "Save States", "${savedCount} of 8 slots used • ${if (profile.autoSaveOnExit) "Auto-save on exit" else "Manual saves"}", onClick = { onOpenPage(MenuPage.SAVES) })
-    MenuNavRow(Icons.Default.ScreenshotMonitor, "Video & Shaders", profile.shaderProfile.replace('_', ' ') + (if (profile.integerScaling) " • Integer scale" else ""), onClick = { onOpenPage(MenuPage.VIDEO) })
-    MenuNavRow(Icons.Default.GridOn, "Screen Layout", profile.defaultLayout.label, onClick = { onOpenPage(MenuPage.LAYOUT) })
-    MenuNavRow(Icons.Default.VolumeUp, "Audio & System", "Mic: ${profile.micSource} • FF ${if (profile.fastForwardSpeedCap > 1) "${profile.fastForwardSpeedCap}x" else "Max"}", onClick = { onOpenPage(MenuPage.AUDIO) })
-    MenuNavRow(Icons.Default.Gamepad, "Controls & Buttons", "Per-game mapping • Vibration ${if (profile.vibrationEnabled) "on" else "off"}", onClick = { onOpenPage(MenuPage.CONTROLS) })
-    MenuNavRow(Icons.Default.BugReport, "Cheats", if (profile.cheatsEnabled) "Enabled • ${profile.cheatText.lines().count { it.isNotBlank() }} lines" else "Action Replay codes", onClick = { onOpenPage(MenuPage.CHEATS) })
+    val tiles = listOf(
+        HomeTile(Icons.Default.Save, "Save States", "${savedCount} of 8 used", MenuPage.SAVES),
+        HomeTile(Icons.Default.ScreenshotMonitor, "Video & Shaders", profile.shaderProfile.replace('_', ' '), MenuPage.VIDEO),
+        HomeTile(Icons.Default.GridOn, "Screen Layout", profile.defaultLayout.label, MenuPage.LAYOUT),
+        HomeTile(Icons.Default.VolumeUp, "Audio & System", "Mic ${profile.micSource} • FF ${if (profile.fastForwardSpeedCap > 1) "${profile.fastForwardSpeedCap}x" else "Max"}", MenuPage.AUDIO),
+        HomeTile(Icons.Default.Gamepad, "Controls & Buttons", "Mapping • Vibration ${if (profile.vibrationEnabled) "on" else "off"}", MenuPage.CONTROLS),
+        HomeTile(Icons.Default.BugReport, "Cheats", if (profile.cheatsEnabled) "Enabled • ${profile.cheatText.lines().count { it.isNotBlank() }} lines" else "Action Replay codes", MenuPage.CHEATS)
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+        for (row in 0 until 3) {
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+                for (col in 0 until 2) {
+                    val tile = tiles[row * 2 + col]
+                    MenuNavTile(
+                        icon = tile.icon,
+                        title = tile.title,
+                        subtitle = tile.subtitle,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenPage(tile.page) }
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(38.dp)
+                .flipFocusOutline(focused = false, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
+                .clip(RoundedCornerShape(11.dp))
+                .background(FlipBg)
+                .border(1.dp, FlipBorder, RoundedCornerShape(11.dp))
+                .flipControllerClick(onClickLabel = "Share diagnostics logs") { onShareLogs() }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Icon(Icons.Default.Share, contentDescription = null, tint = FlipTextMuted, modifier = Modifier.size(14.dp))
+            Text("Share Diagnostics Logs", color = FlipTextMuted, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        ActionTile(
-            icon = Icons.Default.PhotoCamera,
-            label = "Screenshot",
-            modifier = Modifier.weight(1f),
-            onClick = onScreenshot
-        )
-        ActionTile(
-            icon = Icons.Default.Share,
-            label = "Share Logs",
-            modifier = Modifier.weight(1f),
-            onClick = onShareLogs
-        )
+@Composable
+private fun MenuNavTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        modifier = modifier
+            .height(88.dp)
+            .flipFocusOutline(focused = focused, cornerRadius = 15.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(15.dp))
+            .background(if (focused) FlipPrimary.copy(alpha = 0.08f) else FlipSurfaceElevated)
+            .border(1.dp, if (focused) FlipPrimary.copy(alpha = 0.55f) else FlipBorder, RoundedCornerShape(15.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .flipControllerClick(onClickLabel = title) { onClick() }
+            .padding(11.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(FlipBg)
+                .border(1.dp, FlipBorder, RoundedCornerShape(9.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(16.dp))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, color = FlipText, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = FlipTextMuted, fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -1189,7 +1267,10 @@ private fun TopMenuAction(
     icon: ImageVector,
     primary: Boolean = false,
     danger: Boolean = false,
+    height: Int = 36,
+    fontSize: Float = 10f,
     focusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -1204,39 +1285,40 @@ private fun TopMenuAction(
         else -> FlipText
     }
     Row(
-        modifier = Modifier
-            .height(34.dp)
+        modifier = modifier
+            .height(height.dp)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .flipFocusOutline(focused = focused, cornerRadius = 10.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(10.dp))
+            .flipFocusOutline(focused = focused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(12.dp))
             .background(bgColor)
-            .border(1.dp, if (primary) FlipPrimary else if (danger) FlipRed else FlipBorderStrong, RoundedCornerShape(10.dp))
+            .border(1.dp, if (primary) FlipPrimary else if (danger) FlipRed else FlipBorderStrong, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }
             .flipControllerClick(onClickLabel = label) { onClick() }
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
+        horizontalArrangement = Arrangement.Center
     ) {
-        Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(12.dp))
-        Text(label, color = contentColor, fontSize = 9.5.sp, fontWeight = FontWeight.Black, letterSpacing = 0.2.sp, maxLines = 1)
+        Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size((fontSize + 3f).dp))
+        Spacer(Modifier.width(5.dp))
+        Text(label, color = contentColor, fontSize = fontSize.sp, fontWeight = FontWeight.Black, letterSpacing = 0.2.sp, maxLines = 1)
     }
 }
 
 @Composable
-private fun TopIconAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun TopIconAction(icon: ImageVector, label: String, size: Int = 34, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
-            .size(34.dp)
-            .flipFocusOutline(focused = focused, cornerRadius = 10.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(10.dp))
+            .size(size.dp)
+            .flipFocusOutline(focused = focused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(12.dp))
             .background(FlipBg)
-            .border(1.dp, FlipBorderStrong, RoundedCornerShape(10.dp))
+            .border(1.dp, FlipBorderStrong, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }
             .flipControllerClick(onClickLabel = label) { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = label, tint = FlipText, modifier = Modifier.size(16.dp))
+        Icon(icon, contentDescription = label, tint = FlipText, modifier = Modifier.size((size * 0.42f).dp))
     }
 }
 

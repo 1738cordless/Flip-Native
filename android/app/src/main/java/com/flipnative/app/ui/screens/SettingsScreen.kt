@@ -410,6 +410,12 @@ fun SettingsScreen(
                             checked = settings.dualScreenAutoDetect
                         ) { onUpdateSettings(settings.copy(dualScreenAutoDetect = it)) }
                         HorizontalDivider(color = c.border)
+                        SettingsToggleRow(
+                            title = "Use User-Provided BIOS & Firmware",
+                            subtitle = "Off: FreeBIOS + built-in firmware. On: use your own legally dumped BIOS/firmware files from your DSi folder. Flip Native never ships Nintendo BIOS, firmware or NAND files — you must provide your own.",
+                            checked = settings.useUserBiosFirmware
+                        ) { onUpdateSettings(settings.copy(useUserBiosFirmware = it)) }
+                        HorizontalDivider(color = c.border)
                         FocusedOutlinedButton(
                             text = "Run Setup Page Again",
                             modifier = Modifier.fillMaxWidth()
