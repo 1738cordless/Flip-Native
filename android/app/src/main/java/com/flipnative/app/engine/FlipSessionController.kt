@@ -166,6 +166,10 @@ class FlipSessionController {
                 if (paused.get()) {
                     LockSupport.parkNanos(16_000_000L)
                     nextDeadline = System.nanoTime()
+                    // Keep the telemetry window fresh across pause gaps so the first frame
+                    // after resume never reports a near-zero FPS sample.
+                    fpsWindowStart = System.nanoTime()
+                    frameCount = 0
                     continue
                 }
 

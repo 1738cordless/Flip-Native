@@ -145,7 +145,7 @@ class MainActivity : ComponentActivity() {
     private var popupOpenState = mutableStateOf(false)
     private val navRepeatTask = object : Runnable {
         override fun run() {
-            if (navKeyCode == 0 || !isUiNavActive()) { stopNav(); return }
+            if (navKeyCode == 0 || !isUiNavActive() || (!navKeyHeld && navAxisKey == 0)) { stopNav(); return }
             // Pulse UP+DOWN with repeatCount 0 so every repeat is one clean discrete step.
             sendNavKeyEvent(KeyEvent.ACTION_UP, navKeyCode, 0)
             sendNavKeyEvent(KeyEvent.ACTION_DOWN, navKeyCode, 0)
@@ -1303,6 +1303,7 @@ class MainActivity : ComponentActivity() {
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
                     (event.keyCode == KeyEvent.KEYCODE_BUTTON_B || event.keyCode == KeyEvent.KEYCODE_BACK)
                 ) {
+                    stopNav()
                     if (menuPageState.value != "HOME") {
                         menuPageState.value = "HOME"
                     } else {
@@ -1365,6 +1366,7 @@ class MainActivity : ComponentActivity() {
                 KeyEvent.KEYCODE_BUTTON_L1 -> if (profilePickerActiveState.value && showUserProfileState.value) {
                     return super.dispatchKeyEvent(event)
                 } else if (onMainTabs) {
+                    stopNav()
                     if (showUserProfileState.value) {
                         showUserProfileState.value = false
                         activeSectionState.value = TopSection.SETTINGS
@@ -1378,6 +1380,7 @@ class MainActivity : ComponentActivity() {
                 KeyEvent.KEYCODE_BUTTON_R1 -> if (profilePickerActiveState.value && showUserProfileState.value) {
                     return super.dispatchKeyEvent(event)
                 } else if (onMainTabs) {
+                    stopNav()
                     if (showUserProfileState.value) {
                         showUserProfileState.value = false
                         activeSectionState.value = TopSection.LIBRARY
@@ -1390,6 +1393,7 @@ class MainActivity : ComponentActivity() {
                 }
                 KeyEvent.KEYCODE_BUTTON_B -> {
                     if (launchingGameState.value != null) return true
+                    stopNav()
                     onBackPressedDispatcher.onBackPressed()
                     return true
                 }
@@ -1399,6 +1403,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        val fromGamepad = (ev.source and (InputDevice.SOURCE_JOYSTICK or InputDevice.SOURCE_GAMEPAD)) != 0
+        if (!fromGamepad) return super.dispatchGenericMotionEvent(ev)
         val hatX = ev.getAxisValue(MotionEvent.AXIS_HAT_X)
         val hatY = ev.getAxisValue(MotionEvent.AXIS_HAT_Y)
         val stickX = ev.getAxisValue(MotionEvent.AXIS_X)
@@ -1417,7 +1423,11 @@ class MainActivity : ComponentActivity() {
         // so a deflected stick never skips or machine-guns through the focus grid.
         if (isUiNavActive()) {
             val mag = kotlin.math.hypot(x.toDouble(), y.toDouble()).toFloat()
-            if (mag > 0.10f) lastStickMotionAt = android.os.SystemClock.uptimeMillis()
+            // Only stamp the stick-suppression window when the stick is genuinely engaged;
+            // resting drift must never block physical D-pad presses.
+            if (mag >= NAV_STICK_ARM_THRESHOLD || navStickDirection != 0) {
+                lastStickMotionAt = android.os.SystemClock.uptimeMillis()
+            }
             val handled = handleUiStick(x, y)
             // Consume joystick motion completely while UI navigation is active so Android/
             // Compose can never translate the same stick deflection into extra D-pad steps.
@@ -1545,7 +1555,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) enableImmersiveFullscreen()
+        if (hasFocus) {
+            enableImmersiveFullscreen()
+        } else {
+            stopNav()
+        }
     }
 
     private fun enableImmersiveFullscreen() {

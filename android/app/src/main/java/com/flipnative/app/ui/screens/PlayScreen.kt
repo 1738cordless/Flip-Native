@@ -69,7 +69,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -92,6 +91,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,6 +101,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.flipnative.app.BuildConfig
+import com.flipnative.app.data.BenchmarkHistory
+import com.flipnative.app.data.BenchmarkSnapshot
 import com.flipnative.app.engine.DsButton
 import com.flipnative.app.engine.DsScreenRenderer
 import com.flipnative.app.engine.FlipNativeBridge
@@ -244,7 +246,7 @@ fun PlayScreen(
 
     LaunchedEffect(menuOpen, page) {
         if (menuOpen) {
-            delay(60)
+            delay(280)
             runCatching { menuFirstFocus.requestFocus() }
         }
     }
@@ -1643,8 +1645,13 @@ private fun aotCoveragePercent(aot: IntArray): Double {
     return if (total > 0) hinted * 100.0 / total else 0.0
 }
 
-private fun targetFrameMsFor(frameLimitFps: Int): Double =
-    if (frameLimitFps <= 0 || frameLimitFps == 60) 16.715 else 1000.0 / frameLimitFps
+private fun effectiveFrameLimitFps(frameLimitFps: Int): Int =
+    if (frameLimitFps <= 0) 60 else frameLimitFps.coerceIn(30, 120)
+
+private fun targetFrameMsFor(frameLimitFps: Int): Double {
+    val effective = effectiveFrameLimitFps(frameLimitFps)
+    return if (effective == 60) 16.715 else 1000.0 / effective
+}
 
 private fun benchmarkGrade(score: Int): String = when {
     score >= 85 -> "EXCELLENT"
@@ -1672,7 +1679,7 @@ private fun computeBenchmarkMetrics(
     aotAfter: IntArray,
     capacityMah: Int
 ): BenchmarkMetrics {
-    val targetFpsInt = if (profile.frameLimitFps > 0) profile.frameLimitFps else 60
+    val targetFpsInt = effectiveFrameLimitFps(profile.frameLimitFps)
     val targetFps = targetFpsInt.toFloat()
     val targetFrameMs = targetFrameMsFor(profile.frameLimitFps)
     val utilizationRaw = if (targetFrameMs > 0.0) avgFrameMs / targetFrameMs else 0.0
@@ -1745,7 +1752,8 @@ private fun buildBenchmarkReport(
     maxFrameMs: Double,
     aotBefore: IntArray,
     aotAfter: IntArray,
-    metrics: BenchmarkMetrics
+    metrics: BenchmarkMetrics,
+    baseline: BenchmarkSnapshot? = null
 ): String = buildString {
     val bootSource = if (game.isBuilt) "NATIVE BUILD" else "DIRECT ROM"
     val coverageBefore = aotCoveragePercent(aotBefore)
@@ -1829,6 +1837,44 @@ private fun buildBenchmarkReport(
             "This run: boot source $bootSource, hint coverage ${fmtDec(coverageAfter, 1)}%."
     )
     appendLine()
+    appendLine("--- Baseline comparison ---")
+    if (baseline == null) {
+        appendLine("No saved baseline for game code ${game.gameCode} at time of report generation.")
+    } else {
+        val stamp = runCatching {
+            java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(java.util.Date(baseline.timestamp))
+        }.getOrDefault("unknown time")
+        val dAvgFps = avgFps - baseline.avgFps
+        val dMinFps = minFps - baseline.minFps
+        val dAvgFrameMs = avgFrameMs - baseline.avgFrameMs
+        val dBatteryHours = if (baseline.estimatedBatteryHours > 0.0 && metrics.estimatedBatteryHours > 0.0) {
+            metrics.estimatedBatteryHours - baseline.estimatedBatteryHours
+        } else null
+        val dOverall = metrics.overallScore - baseline.overallScore
+        appendLine("Baseline saved: $stamp (app ${baseline.appVersion.ifBlank { "unknown" }})")
+        appendLine("Baseline run: ${baseline.bootSource.ifBlank { "unknown" }} boot, capacity ${baseline.capacityMah} mAh, hint coverage ${fmtDec(baseline.hintCoveragePct, 2)}%")
+        appendLine(
+            "Delta average FPS: ${fmtSigned(dAvgFps.toDouble(), 2)} (baseline ${fmtDec(baseline.avgFps.toDouble(), 2)} -> now ${fmtDec(avgFps.toDouble(), 2)})"
+        )
+        appendLine(
+            "Delta min FPS: ${fmtSigned(dMinFps.toDouble(), 2)} (baseline ${fmtDec(baseline.minFps.toDouble(), 2)} -> now ${fmtDec(minFps.toDouble(), 2)})"
+        )
+        appendLine(
+            "Delta average frame time: ${fmtSigned(dAvgFrameMs, 3)} ms (baseline ${fmtDec(baseline.avgFrameMs, 3)} ms -> now ${fmtDec(avgFrameMs, 3)} ms)"
+        )
+        appendLine(
+            "Delta estimated battery life: " + if (dBatteryHours != null) {
+                "${fmtSigned(dBatteryHours, 2)} h (baseline ${fmtDec(baseline.estimatedBatteryHours, 2)} h -> now ${fmtDec(metrics.estimatedBatteryHours, 2)} h) — MODEL ESTIMATE"
+            } else {
+                "n/a (baseline or current battery estimate unavailable)"
+            }
+        )
+        appendLine(
+            "Delta overall score: ${fmtSigned(dOverall.toDouble(), 0)} (baseline ${baseline.overallScore} -> now ${metrics.overallScore})"
+        )
+        appendLine("Delta convention: positive = current run higher than baseline; lower frame time is better, higher FPS / battery / score is better.")
+    }
+    appendLine()
     appendLine("--- Core architecture & caveats ---")
     appendLine("Flip Native is currently an ARM64 JIT core with AOT hint coverage. It is not yet a static recompiler: guest ARM9/ARM7 code is translated to ARM64 at runtime, and AOT hints only seed and accelerate the JIT block cache.")
     appendLine("Battery life and power draw figures are MODEL ESTIMATES from the transparent formula above, not hardware measurements. Real drain also depends on screen brightness, audio, wireless radios, thermals and battery age.")
@@ -1852,6 +1898,11 @@ private fun BenchmarkPage(
     var liveFrameMs by remember { mutableStateOf(0.0) }
     var result by remember { mutableStateOf<BenchmarkResult?>(null) }
     var capacityMah by remember { mutableIntStateOf(BENCH_DEFAULT_CAPACITY_MAH) }
+    val context = LocalContext.current
+    var baseline by remember(game.gameCode) {
+        mutableStateOf(BenchmarkHistory.loadBaseline(context, game.gameCode))
+    }
+    var baselineNote by remember { mutableStateOf<String?>(null) }
     val menuOpenNow = rememberUpdatedState(menuOpen)
 
     DisposableEffect(Unit) {
@@ -1890,7 +1941,9 @@ private fun BenchmarkPage(
                     } else {
                         "Measuring — ${fmtDec(t.fps.toDouble())} FPS / ${fmtDec(t.frameMs, 2)} ms"
                     }
-                    // Skip fast-forward / paused samples (including the second-0 warmup window)
+                    // Skip the warmup window and fast-forward / paused samples so the first
+                    // frame after unpausing cannot poison min FPS / stability scores.
+                    if (elapsedMs < 1_500L) continue
                     if (t.fastForward || t.paused) continue
                     if (t.fps <= 0f || t.frameMs <= 0.0) continue
                     fpsSamples.add(t.fps)
@@ -2005,9 +2058,9 @@ private fun BenchmarkPage(
                 },
                 icon = Icons.Default.Speed,
                 primary = true,
-                enabled = !running,
+                enabled = true,
                 modifier = Modifier.fillMaxWidth()
-            ) { startBenchmark() }
+            ) { if (!running) startBenchmark() }
             Text(
                 "ASSUMED BATTERY CAPACITY — MODEL INPUT",
                 color = FlipTextDim,
@@ -2049,7 +2102,8 @@ private fun BenchmarkPage(
                 maxFrameMs = r.maxFrameMs,
                 aotBefore = r.aotBefore,
                 aotAfter = r.aotAfter,
-                metrics = m
+                metrics = m,
+                baseline = baseline
             )
             val coveragePct = aotCoveragePercent(r.aotAfter)
 
@@ -2072,6 +2126,119 @@ private fun BenchmarkPage(
                 BenchmarkStatRow("Hint coverage", "${fmtDec(coveragePct, 1)}% (${r.aotAfter.getOrElse(0) { 0 }} / ${r.aotAfter.getOrElse(1) { 0 }} blocks)")
                 BenchmarkStatRow("Valid registered hints", "${r.aotAfter.getOrElse(2) { 0 }}")
                 BenchmarkStatRow("AOT hints (game)", "ARM9 ${game.arm9AotBlocks} / ARM7 ${game.arm7AotBlocks}")
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                MenuActionButton(
+                    label = if (baseline != null) "UPDATE BASELINE" else "SAVE AS BASELINE",
+                    icon = Icons.Default.Save,
+                    primary = true,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    val snapshot = BenchmarkSnapshot(
+                        timestamp = System.currentTimeMillis(),
+                        appVersion = BuildConfig.VERSION_NAME,
+                        gameTitle = game.cleanTitle,
+                        gameCode = game.gameCode,
+                        bootSource = if (game.isBuilt) "NATIVE BUILD" else "DIRECT ROM",
+                        avgFps = r.avgFps,
+                        minFps = r.minFps,
+                        maxFps = r.maxFps,
+                        avgFrameMs = r.avgFrameMs,
+                        maxFrameMs = r.maxFrameMs,
+                        estimatedPowerW = m.estimatedPowerW,
+                        estimatedBatteryHours = m.estimatedBatteryHours,
+                        capacityMah = m.capacityMah,
+                        hintCoveragePct = coveragePct,
+                        overallScore = m.overallScore
+                    )
+                    BenchmarkHistory.saveBaseline(context, snapshot)
+                    baseline = snapshot
+                    baselineNote = "Baseline saved for ${game.gameCode}"
+                }
+                if (baseline != null) {
+                    MenuActionButton(
+                        label = "CLEAR BASELINE",
+                        icon = Icons.Default.Delete,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        BenchmarkHistory.clearBaseline(context, game.gameCode)
+                        baseline = null
+                        baselineNote = "Baseline cleared for ${game.gameCode}"
+                    }
+                }
+            }
+            if (baselineNote != null) {
+                Text(baselineNote ?: "", color = FlipTextMuted, fontSize = 9.sp, maxLines = 1)
+            }
+
+            baseline?.let { b ->
+                val dAvgFps = (r.avgFps - b.avgFps).toDouble()
+                val dMinFps = (r.minFps - b.minFps).toDouble()
+                val dAvgFrameMs = r.avgFrameMs - b.avgFrameMs
+                val dBatteryHours = if (b.estimatedBatteryHours > 0.0 && m.estimatedBatteryHours > 0.0) {
+                    m.estimatedBatteryHours - b.estimatedBatteryHours
+                } else null
+                val dOverall = (m.overallScore - b.overallScore).toDouble()
+                val savedStamp = remember(b.timestamp) {
+                    runCatching {
+                        java.text.SimpleDateFormat("MMM d, HH:mm", Locale.US).format(java.util.Date(b.timestamp))
+                    }.getOrDefault("earlier")
+                }
+                MenuSectionBox("Comparison vs Baseline") {
+                    Text(
+                        "Baseline: $savedStamp • ${b.bootSource.ifBlank { "UNKNOWN" }} • v${b.appVersion.ifBlank { "?" }} • ${b.capacityMah} mAh",
+                        color = FlipTextMuted,
+                        fontSize = 8.5.sp,
+                        lineHeight = 11.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    BenchmarkDeltaRow(
+                        label = "Avg FPS",
+                        delta = dAvgFps,
+                        deltaText = "${fmtSigned(dAvgFps, 2)} FPS",
+                        baselineText = "${fmtDec(b.avgFps.toDouble(), 2)} FPS",
+                        betterWhenHigher = true
+                    )
+                    BenchmarkDeltaRow(
+                        label = "Min FPS",
+                        delta = dMinFps,
+                        deltaText = "${fmtSigned(dMinFps, 2)} FPS",
+                        baselineText = "${fmtDec(b.minFps.toDouble(), 2)} FPS",
+                        betterWhenHigher = true
+                    )
+                    BenchmarkDeltaRow(
+                        label = "Avg frame time",
+                        delta = dAvgFrameMs,
+                        deltaText = "${fmtSigned(dAvgFrameMs, 2)} ms",
+                        baselineText = "${fmtDec(b.avgFrameMs, 2)} ms",
+                        betterWhenHigher = false
+                    )
+                    BenchmarkDeltaRow(
+                        label = "Estimated battery life",
+                        delta = dBatteryHours,
+                        deltaText = if (dBatteryHours != null) "${fmtSigned(dBatteryHours, 2)} h" else "n/a",
+                        baselineText = if (b.estimatedBatteryHours > 0.0) fmtBatteryLife(b.estimatedBatteryHours) else "—",
+                        betterWhenHigher = true
+                    )
+                    BenchmarkDeltaRow(
+                        label = "Overall score",
+                        delta = dOverall,
+                        deltaText = "${fmtSigned(dOverall, 0)} pts",
+                        baselineText = "${b.overallScore} / 100",
+                        betterWhenHigher = true
+                    )
+                    Text(
+                        "+ means this run is higher than baseline. Lower frame time is better; higher FPS, battery life and score are better.",
+                        color = FlipTextDim,
+                        fontSize = 8.sp,
+                        lineHeight = 10.5.sp
+                    )
+                }
             }
 
             MenuSectionBox("Flip Native Scorecard") {
@@ -2190,6 +2357,32 @@ private fun BenchmarkStatRow(label: String, value: String) {
             modifier = Modifier.weight(1f)
         )
         Text(value, color = FlipText, fontSize = 10.sp, fontWeight = FontWeight.Black, maxLines = 1)
+    }
+}
+
+@Composable
+private fun BenchmarkDeltaRow(
+    label: String,
+    delta: Double?,
+    deltaText: String,
+    baselineText: String,
+    betterWhenHigher: Boolean
+) {
+    val deltaColor = when {
+        delta == null || kotlin.math.abs(delta) < 0.005 -> FlipTextMuted
+        (delta > 0.0) == betterWhenHigher -> FlipPrimary
+        else -> FlipRed
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 6.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(label, color = FlipTextMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Baseline $baselineText", color = FlipTextDim, fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(deltaText, color = deltaColor, fontSize = 10.sp, fontWeight = FontWeight.Black, maxLines = 1)
     }
 }
 

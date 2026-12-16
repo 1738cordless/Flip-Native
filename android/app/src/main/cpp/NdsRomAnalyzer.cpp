@@ -599,12 +599,245 @@ InstrFlow DecodeThumb32(uint32_t pc, uint16_t hw1, uint16_t hw2) {
     return f;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Phase 4a: static-codegen eligibility classification
+// ---------------------------------------------------------------------------------------------
+// Classifies single decoded instructions against the first static-recompiler subset
+// (ARMv4T/ARMv5TE + 16-bit Thumb-1). A basic block is eligible for stage 1 native codegen only
+// when every instruction it contains is eligible; any out-of-subset instruction makes the
+// whole block ineligible. These predicates are decode-only and have no effect on FLIPAOT3
+// block extraction itself.
+//
+// ARM subset (cond != 0xF unless noted; cond == 0xF allows only the unconditional SVC/SWI):
+//   * MOV/MVN/ADD/ADC/SUB/SBC/RSB/AND/ORR/EOR/BIC/CMP/CMN/TST/TEQ with an immediate operand or an
+//     unshifted register operand (no shift immediate, no register-shift, no RSC). r15 operands
+//     and PC writes are excluded.
+//   * B, BL, BX Rm, BLX Rm (register form only; BLX immediate is a mode switch and is excluded).
+//   * LDR/STR/LDRB/STRB immediate offset, pre- or post-indexed, with or without writeback
+//     (plain PC-relative loads allowed; register-offset forms excluded).
+//   * LDRH/STRH immediate offset pre/post-indexed (LDRSB/LDRSH/LDRD/STRD excluded).
+//   * LDM/STM/PUSH/POP with a non-empty register list, no r15 base, no PC in the list and no
+//     user-mode/PSR '^' form.
+//   * MUL (MLA and the long multiplies are excluded) and SWI/SVC.
+//
+// Thumb-1 subset (16-bit encodings only; any 32-bit Thumb-2 instruction is ineligible):
+//   * LSL/LSR/ASR, ADD/SUB (register, 3-bit immediate and 8-bit immediate forms, plus
+//     ADD/SUB SP,#imm), MOV/CMP/ADD/SUB immediate8.
+//   * Register ALU forms AND/EOR/LSL/LSR/ASR/CMP/ORR only (ADC/SBC/ROR/TST/NEG/CMN/MUL/BIC/MVN
+//     register forms are excluded in this first stage).
+//   * High-register ADD/CMP/MOV with no r15 operand, BX/BLX Rm (Rm != r15).
+//   * LDR/STR/LDRB/STRB/LDRH/STRH in the PC-relative, SP-relative, immediate-offset and
+//     register-offset Thumb-1 forms, PUSH/POP with a non-empty list and no PC in POP,
+//     B<cond>, B, SWI, and ADD/SUB SP,#imm7.
+//   * Excluded: UDF, load-address (ADR / ADD Rd,SP,#imm), LDMIA/STMIA (format 15), long-branch
+//     BL and all Thumb-2 (32-bit) encodings.
+bool IsArmInstrStaticEligible(uint32_t instr) {
+    const uint32_t cond = (instr >> 28) & 0xFu;
+    const uint32_t op = (instr >> 24) & 0xFu;
+    const uint32_t bits27_26 = (instr >> 26) & 0x3u;
+    const uint32_t bits27_25 = (instr >> 25) & 0x7u;
+    const uint32_t rd = (instr >> 12) & 0xFu;
+    const uint32_t rn = (instr >> 16) & 0xFu;
+    const uint32_t rm = instr & 0xFu;
+
+    if (cond == 0xFu) {
+        // Unconditional space: only SVC/SWI is in the subset. BLX (immediate) switches to
+        // Thumb state and PLD/undefined encodings are not part of stage 1.
+        return op == 0xFu;
+    }
+
+    // B / BL (conditional and unconditional) and SWI/SVC.
+    if (op == 0xAu || op == 0xBu) return true;
+    if (op == 0xFu) return true;
+
+    // BX Rm / BLX Rm (register forms): 0x012FFF1x / 0x012FFF3x.
+    if ((instr & 0x0FFFFFF0u) == 0x012FFF10u || (instr & 0x0FFFFFF0u) == 0x012FFF30u) {
+        return rm != 0xFu; // BX pc is unpredictable
+    }
+
+    if (bits27_25 == 0x3u) {
+        // Register-offset single data transfer (bits27:26 = 01, bit25 = 1) and the undefined
+        // space inside it. Register-offset addressing is outside the stage-1 subset.
+        return false;
+    }
+
+    if (bits27_26 == 0x0u && bits27_25 == 0x0u) {
+        // Multiply space, extra load/store, and register-operand data processing share
+        // bits27:25 = 000. A simple unshifted-register DP instruction has bits11:4 == 0000 (the
+        // shift-by-immediate bit4 = 0, no register shift). Multiply and extra load/store have
+        // bit7 = bit4 = 1, so the two groups are disjoint.
+        if ((instr & 0x00000FF0u) == 0x00000000u) {
+            const uint32_t opcode = (instr >> 21) & 0xFu;
+            const bool sBit = (instr & 0x00100000u) != 0u;
+            if (opcode == 0x7u) return false; // RSC not in the subset
+            const bool testOp = (opcode >= 8u && opcode <= 11u);
+            if (testOp && !sBit) return false; // S=0 in 8..11 is MRS/MSR/BX/misc space
+            if (!testOp && rd == 0xFu) return false; // PC writes excluded
+            const bool usesRn = !(opcode == 0xDu || opcode == 0xFu); // MOV/MVN ignore Rn
+            if (usesRn && rn == 0xFu) return false;
+            if (rm == 0xFu) return false;
+            return true;
+        }
+        if ((instr & 0x00000090u) == 0x00000090u) {
+            const uint32_t subOp = (instr >> 5) & 0x3u; // bits6:5
+            if (subOp == 0x0u) {
+                // Multiply space (bits27:22 = 000000). Only MUL: bits27:21 = 0000000 and
+                // bits7:4 = 1001 (MLA, UMULL/UMLAL/SMULL/SMLAL and SWP are excluded).
+                if ((instr & 0x0FE000F0u) != 0x00000090u) return false;
+                const uint32_t rs = (instr >> 8) & 0xFu;
+                return rd != 0xFu && rm != 0xFu && rs != 0xFu;
+            }
+            if (subOp != 0x1u) return false; // 10 = LDRSB/LDRSH, 11 = LDRD/STRD
+            // LDRH / STRH: bit22 = 1 (immediate offset), pre- or post-indexed.
+            if ((instr & 0x00400000u) == 0u) return false; // I=0: register offset
+            const bool preIndex = (instr & 0x01000000u) != 0u; // P
+            const bool writeback = (instr & 0x00200000u) != 0u; // W
+            if (!preIndex && writeback) return false; // unpredictable encoding
+            if (rd == 0xFu) return false;
+            if (!preIndex && rn == 0xFu) return false; // post-index with r15 base is unpredictable
+            return true;
+        }
+        // Shifted-register data processing (immediate shift or register shift): excluded.
+        return false;
+    }
+
+    if (bits27_26 == 0x0u) {
+        // Data processing with immediate operand (bit25 = 1): always a "simple" operand.
+        const uint32_t opcode = (instr >> 21) & 0xFu;
+        const bool sBit = (instr & 0x00100000u) != 0u;
+        if (opcode == 0x7u) return false; // RSC not in the subset
+        const bool testOp = (opcode >= 8u && opcode <= 11u);
+        if (testOp && !sBit) return false;
+        if (!testOp && rd == 0xFu) return false;
+        const bool usesRn = !(opcode == 0xDu || opcode == 0xFu);
+        if (usesRn && rn == 0xFu) return false;
+        return true;
+    }
+
+    if (bits27_26 == 0x1u) {
+        // Single data transfer with immediate offset: bits27:25 = 010 (LDR/STR/LDRB/STRB).
+        if (bits27_25 != 0x2u) return false;
+        const bool isLoad = (instr & 0x00100000u) != 0u; // L
+        const bool preIndex = (instr & 0x01000000u) != 0u; // P
+        const bool writeback = (instr & 0x00200000u) != 0u; // W
+        if (rd == 0xFu) return false; // PC loads / unpredictable PC stores
+        if (!preIndex && writeback) return false; // unpredictable post-index writeback
+        if (rn == 0xFu) {
+            // r15 base is only valid as a plain PC-relative load (P=1, W=0).
+            if (!preIndex || writeback || !isLoad) return false;
+        }
+        return true;
+    }
+
+    if (bits27_25 == 0x4u) {
+        // LDM / STM / PUSH / POP (block data transfer).
+        const uint32_t regList = instr & 0xFFFFu;
+        const bool writeback = (instr & 0x00200000u) != 0u; // W
+        if ((instr & 0x00400000u) != 0u) return false; // '^' PSR/user-mode transfer
+        if (regList == 0u) return false;
+        if ((regList & 0x8000u) != 0u) return false; // PC in register list
+        if (rn == 0xFu) return false;
+        if (writeback && (regList & (1u << rn)) != 0u) return false; // base in list: unpredictable
+        return true;
+    }
+
+    // Coprocessor space (bits27:25 = 110/111), undefined/coprocessor ops and anything else.
+    return false;
+}
+
+bool IsThumb16InstrStaticEligible(uint16_t hw) {
+    // Format 1 (shift by immediate: LSL/LSR/ASR) and format 2 (ADD/SUB register/imm3).
+    if ((hw & 0xE000u) == 0x0000u) return true;
+
+    // Format 3: MOV / CMP / ADD / SUB with 8-bit immediate.
+    if ((hw & 0xE000u) == 0x2000u) return true;
+
+    // Format 4: ALU operations (010000 op Rm Rd). Only AND, EOR, LSL, LSR, ASR, CMP, ORR.
+    if ((hw & 0xFC00u) == 0x4000u) {
+        const uint32_t aluOp = (hw >> 6) & 0xFu;
+        return aluOp == 0x0u || // AND
+               aluOp == 0x1u || // EOR
+               aluOp == 0x2u || // LSL
+               aluOp == 0x3u || // LSR
+               aluOp == 0x4u || // ASR
+               aluOp == 0xAu || // CMP
+               aluOp == 0xCu;   // ORR
+    }
+
+    // Format 5: high-register operations and BX/BLX (010001 op H1 H2 Rm Rd).
+    if ((hw & 0xFC00u) == 0x4400u) {
+        const uint32_t hiOp = (hw >> 8) & 0x3u;
+        if (hiOp == 0x3u) {
+            // BX Rm (bit7 = 0) / BLX Rm (bit7 = 1); bits2:0 must be zero.
+            if ((hw & 0x0007u) != 0u) return false;
+            const uint32_t reg = (hw >> 3) & 0xFu;
+            return reg != 0xFu;
+        }
+        // ADD (0) / CMP (1) / MOV (2) with a high-register operand; r15 excluded.
+        const uint32_t rdHi = ((hw >> 4) & 0x8u) | (hw & 0x7u);
+        const uint32_t rmHi = (hw >> 3) & 0xFu;
+        return rdHi != 0xFu && rmHi != 0xFu;
+    }
+
+    // Format 6: PC-relative load (LDR Rd, [PC, #imm8*4]).
+    if ((hw & 0xF800u) == 0x4800u) return true;
+
+    // Format 7: load/store with register offset (STR/STRB/LDR/LDRB).
+    if ((hw & 0xF200u) == 0x5000u) return true;
+
+    // Format 8: halfword/signed register offset. Only STRH (H=0,S=0) and LDRH (H=1,S=0):
+    // bit10 (S) = 0 and bit9 = 1.
+    if ((hw & 0xF600u) == 0x5200u) return true;
+
+    // Format 9: load/store with immediate offset (STR/STRB/LDR/LDRB).
+    if ((hw & 0xE000u) == 0x6000u) return true;
+
+    // Format 10: load/store halfword with immediate offset (STRH/LDRH).
+    if ((hw & 0xF000u) == 0x8000u) return true;
+
+    // Format 11: SP-relative load/store (STR/LDR [SP, #imm8*4]).
+    if ((hw & 0xF000u) == 0x9000u) return true;
+
+    // Format 13: add offset to SP (ADD/SUB SP, #imm7*4). Format 12 (load address) is excluded.
+    if ((hw & 0xFF00u) == 0xB000u) return true;
+
+    // Format 14: PUSH/POP; non-empty register list. POP {..., pc} is a return that stage 1
+    // does not codegen yet, so PC in the POP list is excluded (PUSH stores LR in bit8).
+    if ((hw & 0xF600u) == 0xB400u) {
+        const uint32_t regList = hw & 0xFFu;
+        if (regList == 0u) return false;
+        const bool isPop = (hw & 0x0800u) != 0u; // bit11: 0 = PUSH, 1 = POP
+        if (isPop && (hw & 0x0100u) != 0u) return false;
+        return true;
+    }
+
+    // Format 16 (B<cond>), 17 (SWI) and 18 (unconditional B).
+    if ((hw & 0xF000u) == 0xD000u) {
+        const uint32_t cond = (hw >> 8) & 0xFu;
+        if (cond == 0xEu) return false; // UDF
+        return true;                    // B<cond> (cond 0x0-0xD) or SWI (cond 0xF)
+    }
+    if ((hw & 0xF800u) == 0xE000u) return true; // unconditional B
+
+    // Format 15 (LDMIA/STMIA) is excluded; the 0xE800-0xFFFF range covers the long-branch BL
+    // pair and 32-bit Thumb-2 prefixes, which are ineligible by definition.
+    return false;
+}
+
+struct StaticEligibilityStats {
+    uint32_t totalBlocks = 0;
+    uint32_t eligibleBlocks = 0;
+    uint64_t eligibleBytes = 0;
+};
+
 std::vector<AotBlockEntry> BuildBasicBlocks(const std::vector<uint8_t>& code,
                                             uint32_t baseAddr,
                                             uint32_t skipBytes,
                                             const std::map<uint32_t, uint32_t>& seeds,
-                                            uint32_t maxBlocks) {
+                                            uint32_t maxBlocks,
+                                            StaticEligibilityStats* outStats = nullptr) {
     std::vector<AotBlockEntry> blocks;
+    if (outStats) *outStats = StaticEligibilityStats{};
     const uint32_t codeSize = static_cast<uint32_t>(code.size());
     if (codeSize == 0 || maxBlocks == 0) return blocks;
 
@@ -645,6 +878,7 @@ std::vector<AotBlockEntry> BuildBasicBlocks(const std::vector<uint8_t>& code,
         bool terminated = false;
         bool haveFallthrough = false;
         uint32_t fallthroughAddr = 0;
+        bool blockEligible = true; // Phase 4a: whole-block static-codegen eligibility
 
         auto handleFlow = [&](const InstrFlow& fl) {
             if (!fl.terminator) return false;
@@ -670,8 +904,10 @@ std::vector<AotBlockEntry> BuildBasicBlocks(const std::vector<uint8_t>& code,
                     if (off + 4u > code.size() || bytesDone + 4u > kMaxBlockBytes) break;
                     const uint16_t hw2 = ReadU16(&code[off + 2u]);
                     fl = DecodeThumb32(pc, hw1, hw2);
+                    blockEligible = false; // 32-bit Thumb-2 is never in the stage-1 subset
                 } else {
                     fl = DecodeThumb16(pc, hw1);
+                    if (!IsThumb16InstrStaticEligible(hw1)) blockEligible = false;
                 }
                 pc += fl.size;
                 ++instrCount;
@@ -680,6 +916,7 @@ std::vector<AotBlockEntry> BuildBasicBlocks(const std::vector<uint8_t>& code,
                 if (off + 4u > code.size()) break;
                 const uint32_t instr = ReadU32(&code[off]);
                 const InstrFlow fl = DecodeArm(pc, instr);
+                if (!IsArmInstrStaticEligible(instr)) blockEligible = false;
                 pc += 4u;
                 ++instrCount;
                 if (handleFlow(fl)) break;
@@ -698,6 +935,13 @@ std::vector<AotBlockEntry> BuildBasicBlocks(const std::vector<uint8_t>& code,
         const uint32_t size = pc - blockStart;
         if (size > 0) {
             blocks.push_back(AotBlockEntry{blockStart, size, thumb ? 1u : 0u});
+            if (outStats) {
+                outStats->totalBlocks++;
+                if (blockEligible) {
+                    outStats->eligibleBlocks++;
+                    outStats->eligibleBytes += size;
+                }
+            }
         }
     }
 
@@ -868,12 +1112,37 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
     }
 
     // Phase 3: decode-driven basic-block CFG extraction from the seed sets (per-CPU worklist).
+    StaticEligibilityStats arm9Stats;
+    StaticEligibilityStats arm7Stats;
     std::vector<AotBlockEntry> arm9Blocks =
-        BuildBasicBlocks(arm9Code, arm9Base, arm9SkipBytes, arm9Seeds, 20000u);
+        BuildBasicBlocks(arm9Code, arm9Base, arm9SkipBytes, arm9Seeds, 20000u, &arm9Stats);
     std::vector<AotBlockEntry> arm7Blocks =
-        BuildBasicBlocks(arm7Code, arm7Base, 0u, arm7Seeds, 12000u);
+        BuildBasicBlocks(arm7Code, arm7Base, 0u, arm7Seeds, 12000u, &arm7Stats);
     res.arm9BlockCount = static_cast<uint32_t>(arm9Blocks.size());
     res.arm7BlockCount = static_cast<uint32_t>(arm7Blocks.size());
+
+    // Phase 4a: static-codegen eligibility profile. A block is eligible only when every
+    // decoded instruction inside it belongs to the stage-1 ARMv4T/Thumb-1 subset. These
+    // counts are reported in the manifest and log only; the FLIPAOT3 block records are
+    // byte-for-byte unchanged.
+    res.arm9StaticTotalBlocks = arm9Stats.totalBlocks;
+    res.arm9StaticEligibleBlocks = arm9Stats.eligibleBlocks;
+    res.arm9StaticEligibleBytes = arm9Stats.eligibleBytes;
+    res.arm7StaticTotalBlocks = arm7Stats.totalBlocks;
+    res.arm7StaticEligibleBlocks = arm7Stats.eligibleBlocks;
+    res.arm7StaticEligibleBytes = arm7Stats.eligibleBytes;
+    const uint32_t staticTotalBlocks = arm9Stats.totalBlocks + arm7Stats.totalBlocks;
+    const uint32_t staticEligibleBlocks = arm9Stats.eligibleBlocks + arm7Stats.eligibleBlocks;
+    const uint64_t staticEligibleBytes = arm9Stats.eligibleBytes + arm7Stats.eligibleBytes;
+    FlipLogger::Log(LogSeverity::Info, "FlipBuilder",
+                    "Static eligibility (Phase 4a): ARM9 %u/%u blocks (%llu bytes), "
+                    "ARM7 %u/%u blocks (%llu bytes), total %u/%u blocks (%llu bytes)",
+                    arm9Stats.eligibleBlocks, arm9Stats.totalBlocks,
+                    static_cast<unsigned long long>(arm9Stats.eligibleBytes),
+                    arm7Stats.eligibleBlocks, arm7Stats.totalBlocks,
+                    static_cast<unsigned long long>(arm7Stats.eligibleBytes),
+                    staticEligibleBlocks, staticTotalBlocks,
+                    static_cast<unsigned long long>(staticEligibleBytes));
 
     // 3. Stream ROM payload into the destination (SAF folder or local build dir) while computing CRC32
     std::string packedRomPath = safMode ? std::string() : (buildDir + "/game.fnrom");
@@ -1001,6 +1270,15 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
            << "  \"arm7AotBlocks\": " << res.arm7BlockCount << ",\n"
            << "  \"aotFormat\": 3,\n"
            << "  \"aotScanner\": 4,\n"
+           << "  \"staticEligibleBlocks\": " << staticEligibleBlocks << ",\n"
+           << "  \"staticTotalBlocks\": " << staticTotalBlocks << ",\n"
+           << "  \"staticEligibleBytes\": " << staticEligibleBytes << ",\n"
+           << "  \"arm9StaticEligibleBlocks\": " << res.arm9StaticEligibleBlocks << ",\n"
+           << "  \"arm9StaticTotalBlocks\": " << res.arm9StaticTotalBlocks << ",\n"
+           << "  \"arm9StaticEligibleBytes\": " << res.arm9StaticEligibleBytes << ",\n"
+           << "  \"arm7StaticEligibleBlocks\": " << res.arm7StaticEligibleBlocks << ",\n"
+           << "  \"arm7StaticTotalBlocks\": " << res.arm7StaticTotalBlocks << ",\n"
+           << "  \"arm7StaticEligibleBytes\": " << res.arm7StaticEligibleBytes << ",\n"
            << "  \"payloadFile\": \"game.fnrom\",\n"
            << "  \"payloadBytes\": " << copiedBytes << ",\n"
            << "  \"shaderProfile\": \"" << EscapeJson(shaderProfileId) << "\",\n"
