@@ -1,7 +1,9 @@
 package com.flipnative.app.ui.screens
 
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -66,12 +68,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -97,6 +107,14 @@ private enum class PopupCategory(val title: String) {
     STORAGE("Storage & Saves"),
     CONFIG("Game Config")
 }
+
+// One radius scale for the whole popup so card, tiles, panels and controls feel like a set.
+private val CardRadius = 24.dp
+private val TileRadius = 16.dp
+private val PanelRadius = 16.dp
+private val ControlRadius = 12.dp
+private val BadgeRadius = 10.dp
+private val ChipRadius = 8.dp
 
 /**
  * Per-game menu built as a bento of categories:
@@ -137,9 +155,21 @@ fun FloatingGamePopup(
     val homeFocus = remember { FocusRequester() }
     val pageFocus = remember { FocusRequester() }
     val buildPrimaryFocus = remember { FocusRequester() }
+    val buildTileFocus = remember { FocusRequester() }
+    val storageTileFocus = remember { FocusRequester() }
+    val configTileFocus = remember { FocusRequester() }
+    // Which subpage was last open, so going back to HOME lands on the tile that opened it
+    var returnFocusPage by remember { mutableStateOf(PopupCategory.HOME) }
     val isDsi = game.system.contains("DSi", ignoreCase = true)
     val sizeMb = (game.sizeBytes / (1024L * 1024L)).coerceAtLeast(1L)
     val aotBlocks = game.arm9AotBlocks + game.arm7AotBlocks
+
+    fun openPage(target: PopupCategory) {
+        if (page != target) {
+            returnFocusPage = page
+            page = target
+        }
+    }
 
     BackHandler {
         if (!building) {
@@ -147,22 +177,32 @@ fun FloatingGamePopup(
         }
     }
 
-    LaunchedEffect(page) {
+    // Single source of truth for controller focus: picks a valid, currently-composed target for
+    // the page we are on (and for the build state) so focus is never dropped or left outside the card.
+    LaunchedEffect(page, building) {
         confirmKey = null
-        delay(50)
-        runCatching { if (page == PopupCategory.HOME) homeFocus.requestFocus() else pageFocus.requestFocus() }
-    }
-    LaunchedEffect(building) {
-        if (!building) {
-            delay(80)
-            runCatching {
-                if (page == PopupCategory.BUILD) buildPrimaryFocus.requestFocus()
-                else if (page == PopupCategory.HOME) homeFocus.requestFocus()
+        delay(60)
+        val target = when {
+            building && page == PopupCategory.HOME -> buildTileFocus
+            building -> pageFocus
+            page == PopupCategory.HOME -> when (returnFocusPage) {
+                PopupCategory.BUILD -> buildTileFocus
+                PopupCategory.STORAGE -> storageTileFocus
+                PopupCategory.CONFIG -> configTileFocus
+                else -> homeFocus
             }
+            page == PopupCategory.BUILD -> buildPrimaryFocus
+            else -> pageFocus
         }
+        runCatching { target.requestFocus() }
     }
     LaunchedEffect(page, justBuilt) {
-        if (page == PopupCategory.STORAGE) saveInfo = getStorageInfo()
+        if (page == PopupCategory.STORAGE) {
+            saveInfo = getStorageInfo()
+            // A delete can remove the button that had focus; fall back to the header back button.
+            delay(60)
+            runCatching { pageFocus.requestFocus() }
+        }
     }
     LaunchedEffect(confirmKey) {
         if (confirmKey != null) {
@@ -198,7 +238,19 @@ fun FloatingGamePopup(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(c.bg.copy(alpha = 0.86f))
+            .background(c.bg.copy(alpha = 0.88f))
+            // L1/R1 belong to the app-wide tab switcher; while the popup owns the screen they
+            // must never leak into focus traversal or page changes from inside the card.
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown &&
+                    (ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_BUTTON_L1 ||
+                        ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_BUTTON_R1)
+                ) {
+                    true
+                } else {
+                    false
+                }
+            }
             .pointerInput(building) {
                 detectTapGestures { if (!building) onDismiss() }
             },
@@ -214,14 +266,14 @@ fun FloatingGamePopup(
                     .padding(horizontal = 16.dp, vertical = 10.dp)
                     .fillMaxWidth()
                     .widthIn(max = 620.dp)
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(CardRadius))
                     .background(c.surface)
-                    .border(1.dp, c.borderStrong, RoundedCornerShape(24.dp))
+                    .border(1.dp, c.borderStrong.copy(alpha = 0.7f), RoundedCornerShape(CardRadius))
                     .pointerInput(Unit) { detectTapGestures { } }
                     .animateContentSize()
                     .verticalScroll(rememberScrollState())
                     .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 if (page == PopupCategory.HOME) {
                     // Top row: spinning cartridge on the left, primary Play/Build category on the right
@@ -230,41 +282,36 @@ fun FloatingGamePopup(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Real 3D cartridge model: template shell + our authentic front cover
-                        Box(
-                            modifier = Modifier.width(148.dp).height(156.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Cartridge3D(
-                                game = game,
-                                backgroundColor = c.surface,
-                                spin = !reduceMotion,
-                                spinPeriodMs = 16000L,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                        // Real 3D cartridge model over a soft accent glow + contact shadow
+                        CartridgeHero(
+                            game = game,
+                            reduceMotion = reduceMotion,
+                            surface = c.surface
+                        )
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 game.cleanTitle,
                                 color = c.text,
                                 fontWeight = FontWeight.Black,
                                 fontSize = 18.sp,
-                                lineHeight = 21.sp,
+                                lineHeight = 20.sp,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 "${game.publisher} • ${game.releaseYear} • ${game.gameCode}",
                                 color = c.textMuted,
-                                fontSize = 10.5.sp,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.2.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 PopupChip(if (justBuilt) "NATIVE BUILD" else if (directLaunch) "DIRECT ROM" else "ROM", emphasized = justBuilt)
+                                PopupChip("$sizeMb MB")
                             }
                             PrimaryActionPill(
                                 title = when {
@@ -304,14 +351,16 @@ fun FloatingGamePopup(
                                 justBuilt -> "Built • ready to play"
                                 else -> "Not built yet"
                             },
+                            focusRequester = buildTileFocus,
                             modifier = Modifier.weight(1f)
-                        ) { page = PopupCategory.BUILD }
+                        ) { openPage(PopupCategory.BUILD) }
                         CategoryTile(
                             icon = Icons.Default.Storage,
                             title = "Storage",
                             subtitle = "$sizeMb MB • ${saveInfo.second} states",
+                            focusRequester = storageTileFocus,
                             modifier = Modifier.weight(1f)
-                        ) { page = PopupCategory.STORAGE }
+                        ) { openPage(PopupCategory.STORAGE) }
                     }
                     // Two under those
                     Row(
@@ -322,12 +371,17 @@ fun FloatingGamePopup(
                             icon = Icons.Default.Tune,
                             title = "Game Config",
                             subtitle = "Shaders, display & input",
+                            focusRequester = configTileFocus,
                             modifier = Modifier.weight(1f)
-                        ) { page = PopupCategory.CONFIG }
+                        ) { openPage(PopupCategory.CONFIG) }
                         CategoryTile(
                             icon = Icons.Default.FlashOn,
                             title = "Direct ROM",
-                            subtitle = if (directLaunch) "On — skips native build" else "Off — builds natively first",
+                            subtitle = when {
+                                alwaysDirectLaunch -> "Locked on in Settings"
+                                directLaunch -> "On — skips native build"
+                                else -> "Off — builds natively first"
+                            },
                             highlighted = directLaunch,
                             modifier = Modifier.weight(1f)
                         ) {
@@ -343,7 +397,7 @@ fun FloatingGamePopup(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "A OPEN  •  B BACK",
+                            "A SELECT  •  B CLOSE",
                             color = c.textDim,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Black,
@@ -355,6 +409,7 @@ fun FloatingGamePopup(
                         title = page.title,
                         gameTitle = game.cleanTitle,
                         focusRequester = pageFocus,
+                        closeEnabled = !building,
                         onBack = { page = PopupCategory.HOME },
                         onClose = { if (!building) onDismiss() }
                     )
@@ -441,6 +496,62 @@ fun FloatingGamePopup(
 }
 
 @Composable
+private fun CartridgeHero(
+    game: GameEntry,
+    reduceMotion: Boolean,
+    surface: Color
+) {
+    val c = FlipColors.current
+    Box(
+        modifier = Modifier
+            .size(width = 164.dp, height = 156.dp)
+            // Two cheap gradient fills behind the TextureView: an accent wash that bleeds around the
+            // opaque cartridge view, plus a soft dark pool that grounds it. The view itself stays
+            // flat-filled with the card surface, so there is no visible rectangle seam.
+            .drawBehind {
+                val glowAlpha = if (c.isDark) 0.34f else 0.16f
+                drawRoundRect(
+                    brush = Brush.radialGradient(
+                        0f to c.primary.copy(alpha = glowAlpha),
+                        0.55f to c.primary.copy(alpha = glowAlpha * 0.70f),
+                        0.85f to c.primary.copy(alpha = glowAlpha * 0.30f),
+                        1f to Color.Transparent,
+                        center = Offset(size.width * 0.5f, size.height * 0.44f),
+                        radius = size.minDimension * 0.55f
+                    ),
+                    size = size,
+                    cornerRadius = CornerRadius(30.dp.toPx(), 30.dp.toPx())
+                )
+                // Grounding pool: circle centered so it reaches zero exactly at the bottom edge,
+                // which keeps the falloff soft on every side (no hard cut at the box boundary).
+                val groundRadius = size.width * 0.27f
+                drawRect(
+                    brush = Brush.radialGradient(
+                        0f to Color.Black.copy(alpha = if (c.isDark) 0.50f else 0.20f),
+                        0.55f to Color.Black.copy(alpha = if (c.isDark) 0.28f else 0.11f),
+                        1f to Color.Transparent,
+                        center = Offset(size.width * 0.5f, size.height - groundRadius),
+                        radius = groundRadius
+                    ),
+                    size = size
+                )
+            },
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Cartridge3D(
+            game = game,
+            backgroundColor = surface,
+            spin = !reduceMotion,
+            spinPeriodMs = 16000L,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .width(138.dp)
+                .height(142.dp)
+        )
+    }
+}
+
+@Composable
 private fun PrimaryActionPill(
     title: String,
     icon: ImageVector,
@@ -450,26 +561,31 @@ private fun PrimaryActionPill(
 ) {
     val c = FlipColors.current
     var focused by remember { mutableStateOf(false) }
+    val bg by animateColorAsState(
+        targetValue = if (enabled) c.primary else c.surfaceVariant,
+        animationSpec = tween(140),
+        label = "pillBg"
+    )
     // Focus ring sits 3dp outside the filled pill so it stays clearly visible on every palette
     Box(
         modifier = Modifier
             .padding(3.dp)
-            .flipFocusOutline(focused = focused, cornerRadius = 14.dp, unfocusedColor = Color.Transparent)
+            .flipFocusOutline(focused = focused, cornerRadius = ControlRadius + 3.dp, unfocusedColor = Color.Transparent)
     ) {
         Row(
             modifier = Modifier
                 .focusRequester(focusRequester)
-                .heightIn(min = 38.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(if (enabled) c.primary else c.surfaceVariant)
+                .heightIn(min = 40.dp)
+                .clip(RoundedCornerShape(ControlRadius))
+                .background(bg)
                 .onFocusChanged { focused = it.isFocused && enabled }
                 .flipControllerClick(enabled = enabled, onClickLabel = title) { onClick() }
-                .padding(horizontal = 12.dp, vertical = 7.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(icon, contentDescription = null, tint = if (enabled) c.onPrimary else c.textMuted, modifier = Modifier.size(15.dp))
-            Text(title, color = if (enabled) c.onPrimary else c.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp, maxLines = 1)
+            Text(title, color = if (enabled) c.onPrimary else c.textMuted, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp, maxLines = 1)
         }
     }
 }
@@ -486,22 +602,22 @@ private fun BuildPrimaryAction(
     Box(
         modifier = Modifier
             .padding(3.dp)
-            .flipFocusOutline(focused = focused, cornerRadius = 14.dp, unfocusedColor = Color.Transparent)
+            .flipFocusOutline(focused = focused, cornerRadius = ControlRadius + 3.dp, unfocusedColor = Color.Transparent)
     ) {
         Row(
             modifier = Modifier
                 .focusRequester(focusRequester)
-                .heightIn(min = 38.dp)
-                .clip(RoundedCornerShape(11.dp))
+                .heightIn(min = 40.dp)
+                .clip(RoundedCornerShape(ControlRadius))
                 .background(c.primary)
                 .onFocusChanged { focused = it.isFocused }
                 .flipControllerClick(onClickLabel = title) { onClick() }
-                .padding(horizontal = 12.dp, vertical = 7.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(icon, contentDescription = null, tint = c.onPrimary, modifier = Modifier.size(15.dp))
-            Text(title, color = c.onPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp, maxLines = 1)
+            Text(title, color = c.onPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp, maxLines = 1)
         }
     }
 }
@@ -513,35 +629,85 @@ private fun CategoryTile(
     subtitle: String,
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
+    focusRequester: FocusRequester? = null,
     onClick: () -> Unit
 ) {
     val c = FlipColors.current
     var focused by remember { mutableStateOf(false) }
+    val active = focused || highlighted
+    val shape = RoundedCornerShape(TileRadius)
+    val tileBg by animateColorAsState(
+        targetValue = when {
+            focused -> lerp(c.surfaceElevated, c.primary, 0.10f)
+            highlighted -> lerp(c.surfaceElevated, c.primary, 0.07f)
+            else -> c.surfaceElevated
+        },
+        animationSpec = tween(140),
+        label = "tileBg"
+    )
+    val tileEdge by animateColorAsState(
+        targetValue = when {
+            focused -> c.primary.copy(alpha = 0.55f)
+            highlighted -> c.primary.copy(alpha = 0.34f)
+            else -> c.border
+        },
+        animationSpec = tween(140),
+        label = "tileEdge"
+    )
     Row(
         modifier = modifier
-            .heightIn(min = 66.dp)
-            .flipFocusOutline(focused = focused, cornerRadius = 16.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (highlighted) c.primary.copy(alpha = 0.08f) else c.surfaceElevated)
-            .border(1.dp, if (highlighted) c.primary.copy(alpha = 0.35f) else c.border, RoundedCornerShape(16.dp))
+            .heightIn(min = 62.dp)
+            .flipFocusOutline(focused = focused, cornerRadius = TileRadius, unfocusedColor = Color.Transparent)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .clip(shape)
+            .background(tileBg)
+            // Soft accent wash sweeping in from the badge side when selected or focused
+            .then(
+                if (active) {
+                    Modifier.background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                c.primary.copy(alpha = if (focused) 0.14f else 0.09f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .border(1.dp, tileEdge, shape)
             .onFocusChanged { focused = it.isFocused }
             .flipControllerClick(onClickLabel = title) { onClick() }
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(28.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(c.surface),
+                .size(30.dp)
+                .clip(RoundedCornerShape(BadgeRadius))
+                .background(if (active) c.primary.copy(alpha = 0.16f) else c.surface)
+                .border(
+                    1.dp,
+                    if (active) c.primary.copy(alpha = 0.30f) else c.border.copy(alpha = 0.8f),
+                    RoundedCornerShape(BadgeRadius)
+                ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = if (highlighted) c.primary else c.textMuted, modifier = Modifier.size(16.dp))
+            Icon(icon, contentDescription = null, tint = if (active) c.primary else c.textMuted, modifier = Modifier.size(16.dp))
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(title, color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = c.textMuted, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 13.sp)
+            Text(title, color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = c.textMuted, fontSize = 9.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 12.sp)
+        }
+        if (highlighted) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(c.primary)
+            )
         }
     }
 }
@@ -551,6 +717,7 @@ private fun PopupPageHeader(
     title: String,
     gameTitle: String,
     focusRequester: FocusRequester,
+    closeEnabled: Boolean = true,
     onBack: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -565,33 +732,33 @@ private fun PopupPageHeader(
             modifier = Modifier
                 .size(36.dp)
                 .focusRequester(focusRequester)
-                 .flipFocusOutline(focused = backFocused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
-                .clip(RoundedCornerShape(12.dp))
+                .flipFocusOutline(focused = backFocused, cornerRadius = ControlRadius, unfocusedColor = Color.Transparent)
+                .clip(RoundedCornerShape(ControlRadius))
                 .background(c.surfaceElevated)
-                .border(1.dp, c.borderStrong, RoundedCornerShape(12.dp))
+                .border(1.dp, c.borderStrong.copy(alpha = 0.75f), RoundedCornerShape(ControlRadius))
                 .onFocusChanged { backFocused = it.isFocused }
                 .flipControllerClick(onClickLabel = "Back to game menu") { onBack() },
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = c.text, modifier = Modifier.size(16.dp))
         }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Black)
-            Text(gameTitle, color = c.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Black, letterSpacing = 0.1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(gameTitle, color = c.textMuted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         var closeFocused by remember { mutableStateOf(false) }
         Box(
             modifier = Modifier
-                .size(34.dp)
-                .flipFocusOutline(focused = closeFocused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
-                .clip(RoundedCornerShape(12.dp))
+                .size(36.dp)
+                .flipFocusOutline(focused = closeFocused && closeEnabled, cornerRadius = ControlRadius, unfocusedColor = Color.Transparent)
+                .clip(RoundedCornerShape(ControlRadius))
                 .background(c.surfaceElevated)
-                .border(1.dp, c.border, RoundedCornerShape(12.dp))
+                .border(1.dp, c.border, RoundedCornerShape(ControlRadius))
                 .onFocusChanged { closeFocused = it.isFocused }
-                .flipControllerClick(onClickLabel = "Close menu") { onClose() },
+                .flipControllerClick(enabled = closeEnabled, onClickLabel = "Close menu") { onClose() },
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Default.Close, contentDescription = "Close", tint = c.text, modifier = Modifier.size(15.dp))
+            Icon(Icons.Default.Close, contentDescription = "Close", tint = if (closeEnabled) c.text else c.textDim, modifier = Modifier.size(15.dp))
         }
     }
 }
@@ -620,11 +787,11 @@ private fun BuildPageContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(PanelRadius))
             .background(c.surfaceElevated)
-            .border(1.dp, c.border, RoundedCornerShape(16.dp))
-            .padding(13.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp)
+            .border(1.dp, c.border, RoundedCornerShape(PanelRadius))
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.weight(1f)) { PopupMeta("STATUS", if (justBuilt) "BUILT" else "NOT BUILT") }
@@ -634,17 +801,24 @@ private fun BuildPageContent(
         }
         if (!justBuilt && !game.sourceUri.isNullOrBlank()) {
             var checkFocused by remember { mutableStateOf(false) }
+            val checkShape = RoundedCornerShape(ControlRadius)
+            val checkBg by animateColorAsState(
+                targetValue = if (checkFocused) lerp(c.surfaceElevated, c.primary, 0.09f) else Color.Transparent,
+                animationSpec = tween(140),
+                label = "checkBg"
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .flipFocusOutline(focused = checkFocused, cornerRadius = 10.dp, unfocusedColor = Color.Transparent)
-                    .clip(RoundedCornerShape(10.dp))
+                    .flipFocusOutline(focused = checkFocused, cornerRadius = ControlRadius, unfocusedColor = Color.Transparent)
+                    .clip(checkShape)
+                    .background(checkBg)
                     .onFocusChanged { checkFocused = it.isFocused }
                     .flipControllerClick(onClickLabel = "Remove original nds after build") { onToggleRemoveOriginal(!removeOriginal) }
             ) {
                 Checkbox(checked = removeOriginal, onCheckedChange = null)
-                Text("Remove original .nds after verified build", color = c.textMuted, fontSize = 11.sp)
+                Text("Remove original .nds after verified build", color = c.textMuted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -714,11 +888,11 @@ private fun StoragePageContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(PanelRadius))
             .background(c.surfaceElevated)
-            .border(1.dp, c.border, RoundedCornerShape(16.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .border(1.dp, c.border, RoundedCornerShape(PanelRadius))
+            .padding(horizontal = 13.dp, vertical = 11.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         StorageRow("Cartridge payload", "$sizeMb MB")
         StorageRow("Native build", if (justBuilt) "Ready in ${game.buildFolderName}/" else "Not built")
@@ -762,8 +936,8 @@ private fun StoragePageContent(
 private fun StorageRow(label: String, value: String) {
     val c = FlipColors.current
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = c.textMuted, fontSize = 11.sp, modifier = Modifier.weight(1f))
-        Text(value, color = c.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.35f), textAlign = TextAlign.End)
+        Text(label, color = c.textMuted, fontSize = 10.5.sp, modifier = Modifier.weight(1f))
+        Text(value, color = c.text, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.35f), textAlign = TextAlign.End)
     }
 }
 
@@ -822,22 +996,34 @@ private fun PopupToggleRow(
 ) {
     val c = FlipColors.current
     var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(ControlRadius)
+    val active = focused && enabled
+    val rowBg by animateColorAsState(
+        targetValue = if (active) lerp(c.surfaceElevated, c.primary, 0.09f) else c.surfaceElevated,
+        animationSpec = tween(140),
+        label = "toggleRowBg"
+    )
+    val rowEdge by animateColorAsState(
+        targetValue = if (active) c.primary.copy(alpha = 0.5f) else c.border,
+        animationSpec = tween(140),
+        label = "toggleRowEdge"
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .flipFocusOutline(focused = focused && enabled, cornerRadius = 13.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(13.dp))
-            .background(c.surfaceElevated)
-            .border(1.dp, c.border, RoundedCornerShape(13.dp))
+            .flipFocusOutline(focused = active, cornerRadius = ControlRadius, unfocusedColor = Color.Transparent)
+            .clip(shape)
+            .background(rowBg)
+            .border(1.dp, rowEdge, shape)
             .onFocusChanged { focused = it.isFocused }
             .flipControllerClick(enabled = enabled, onClickLabel = title) { onChange(!checked) }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-            Text(title, color = if (enabled) c.text else c.textDim, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = if (enabled) c.textMuted else c.textDim, fontSize = 10.sp)
+        Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, color = if (enabled) c.text else c.textDim, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = if (enabled) c.textMuted else c.textDim, fontSize = 9.5.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(
             modifier = Modifier
@@ -868,13 +1054,33 @@ private fun SmallActionButton(
 ) {
     val c = FlipColors.current
     var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(ControlRadius)
+    val accent = if (destructive) c.danger else c.primary
+    val btnBg by animateColorAsState(
+        targetValue = when {
+            focused && destructive -> lerp(c.surfaceElevated, c.danger, 0.12f)
+            focused -> lerp(c.surfaceElevated, c.primary, 0.10f)
+            else -> c.surfaceElevated
+        },
+        animationSpec = tween(140),
+        label = "btnBg"
+    )
+    val btnEdge by animateColorAsState(
+        targetValue = when {
+            focused -> accent.copy(alpha = if (destructive) 0.85f else 0.55f)
+            destructive -> c.danger.copy(alpha = 0.55f)
+            else -> c.borderStrong.copy(alpha = 0.75f)
+        },
+        animationSpec = tween(140),
+        label = "btnEdge"
+    )
     Row(
         modifier = modifier
             .heightIn(min = 38.dp)
-            .flipFocusOutline(focused = focused, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(11.dp))
-            .background(c.surfaceElevated)
-            .border(1.dp, if (destructive) c.danger.copy(alpha = 0.65f) else c.borderStrong, RoundedCornerShape(11.dp))
+            .flipFocusOutline(focused = focused, cornerRadius = ControlRadius, unfocusedColor = Color.Transparent)
+            .clip(shape)
+            .background(btnBg)
+            .border(1.dp, btnEdge, shape)
             .onFocusChanged { focused = it.isFocused }
             .flipControllerClick(onClickLabel = label) { onClick() }
             .padding(horizontal = 10.dp),
@@ -898,12 +1104,13 @@ private fun SmallActionButton(
 @Composable
 private fun PopupChip(text: String, emphasized: Boolean = false) {
     val c = FlipColors.current
+    val shape = RoundedCornerShape(ChipRadius)
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(shape)
             .background(if (emphasized) c.primary.copy(alpha = 0.14f) else c.surfaceElevated)
-            .border(1.dp, if (emphasized) c.primary.copy(alpha = 0.45f) else c.border, RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .border(1.dp, if (emphasized) c.primary.copy(alpha = 0.45f) else c.border, shape)
+            .padding(horizontal = 8.dp, vertical = 3.5.dp)
     ) {
         Text(text, color = if (emphasized) c.primary else c.textMuted, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp, maxLines = 1)
     }
@@ -912,9 +1119,9 @@ private fun PopupChip(text: String, emphasized: Boolean = false) {
 @Composable
 private fun PopupMeta(label: String, value: String) {
     val c = FlipColors.current
-    Column {
-        Text(label, color = c.textDim, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
-        Text(value, color = c.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(label, color = c.textDim, fontSize = 8.5.sp, fontWeight = FontWeight.Black, letterSpacing = 0.7.sp, maxLines = 1)
+        Text(value, color = c.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

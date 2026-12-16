@@ -54,7 +54,9 @@ enum class ThemePreset(val id: String, val label: String, val blurb: String) {
     MONOCHROME("monochrome", "Monochrome", "Pure black & white studio contrast"),
     ICE_BLUE("ice_blue", "Ice Blue", "Frozen glacier blues with crisp frost accents"),
     MIDNIGHT("midnight", "Midnight", "Deep indigo night sky with soft violet light"),
-    AURORA("aurora", "Aurora", "Polar teal with a warm emerald spark");
+    AURORA("aurora", "Aurora", "Polar teal with a warm emerald spark"),
+    EMBER("ember", "Ember", "Warm charcoal with glowing amber light"),
+    ORCHID("orchid", "Orchid", "Deep plum with luminous orchid highlights");
 
     companion object {
         fun fromId(id: String?): ThemePreset = entries.firstOrNull { it.id == id } ?: MONOCHROME
@@ -176,16 +178,80 @@ private val AuroraLight = FlipPalette(
     cartridgeCoverFallbackBottom = Color(0xFF0A2A2A)
 )
 
+// Ember: warm charcoal and glowing amber accents
+private val EmberDark = FlipPalette(
+    bg = Color(0xFF0E0907), surface = Color(0xFF17100C), surfaceElevated = Color(0xFF221712),
+    surfaceVariant = Color(0xFF2E1F18), border = Color(0xFF3A261C), borderStrong = Color(0xFF8A5A3C),
+    unsupportedBg = Color(0xFF090605), unsupportedBorder = Color(0xFF1D130E),
+    primary = Color(0xFFFFB070), onPrimary = Color(0xFF2A1404), text = Color(0xFFFFF5ED),
+    textMuted = Color(0xFFD2B5A3), textDim = Color(0xFF9E7E6A), danger = Color(0xFFFF6B6B), isDark = true,
+    cartridgeShellTop = Color(0xFF4A3930), cartridgeShellBottom = Color(0xFF1C120D), cartridgeShellEdge = Color(0xFF7C5A45),
+    cartridgeLabel = Color(0xFFFFF3E8), cartridgeLabelBorder = Color(0xFFF2D4BB), cartridgeText = Color(0xFF2A1404),
+    cartridgeTextDim = Color(0xFF8A6A55), cartridgeRimText = Color(0xFFD7B29A), cartridgeBadge = Color(0xFFFFB070),
+    cartridgeUnsupportedShellTop = Color(0xFF2A1E17), cartridgeUnsupportedShellBottom = Color(0xFF120B08),
+    cartridgeUnsupportedLabel = Color(0xFF33241B), cartridgeCoverFallbackTop = Color(0xFF8A4E2B),
+    cartridgeCoverFallbackBottom = Color(0xFF3A1F10)
+)
+
+private val EmberLight = FlipPalette(
+    bg = Color(0xFFFFF7F1), surface = Color(0xFFFFFFFF), surfaceElevated = Color(0xFFFBECE0),
+    surfaceVariant = Color(0xFFF4DDCC), border = Color(0xFFEBCDB8), borderStrong = Color(0xFFC8875C),
+    unsupportedBg = Color(0xFF1C120D), unsupportedBorder = Color(0xFF3A281E),
+    primary = Color(0xFFC05A1E), onPrimary = Color(0xFFFFFFFF), text = Color(0xFF2A160B),
+    textMuted = Color(0xFF75513D), textDim = Color(0xFF8B6752), danger = Color(0xFFC63A3A), isDark = false,
+    cartridgeShellTop = Color(0xFF4A3930), cartridgeShellBottom = Color(0xFF1C120D), cartridgeShellEdge = Color(0xFF7C5A45),
+    cartridgeLabel = Color(0xFFFFF3E8), cartridgeLabelBorder = Color(0xFFF2D4BB), cartridgeText = Color(0xFF2A1404),
+    cartridgeTextDim = Color(0xFF8A6A55), cartridgeRimText = Color(0xFFD7B29A), cartridgeBadge = Color(0xFFC05A1E),
+    cartridgeUnsupportedShellTop = Color(0xFF2A1E17), cartridgeUnsupportedShellBottom = Color(0xFF120B08),
+    cartridgeUnsupportedLabel = Color(0xFF33241B), cartridgeCoverFallbackTop = Color(0xFF8A4E2B),
+    cartridgeCoverFallbackBottom = Color(0xFF3A1F10)
+)
+
+// Orchid: deep plum with luminous orchid accents
+private val OrchidDark = FlipPalette(
+    bg = Color(0xFF0B0711), surface = Color(0xFF130D1D), surfaceElevated = Color(0xFF1D142B),
+    surfaceVariant = Color(0xFF291C3C), border = Color(0xFF35264E), borderStrong = Color(0xFF8163B8),
+    unsupportedBg = Color(0xFF07040B), unsupportedBorder = Color(0xFF1A1029),
+    primary = Color(0xFFD9B8FF), onPrimary = Color(0xFF22103A), text = Color(0xFFF8F1FF),
+    textMuted = Color(0xFFC3AEDC), textDim = Color(0xFF8E78AA), danger = Color(0xFFFF6B8B), isDark = true,
+    cartridgeShellTop = Color(0xFF40355A), cartridgeShellBottom = Color(0xFF181026), cartridgeShellEdge = Color(0xFF7A63A8),
+    cartridgeLabel = Color(0xFFF7F0FF), cartridgeLabelBorder = Color(0xFFDCC8F4), cartridgeText = Color(0xFF22103A),
+    cartridgeTextDim = Color(0xFF7A6398), cartridgeRimText = Color(0xFFC6AEE8), cartridgeBadge = Color(0xFFD9B8FF),
+    cartridgeUnsupportedShellTop = Color(0xFF241934), cartridgeUnsupportedShellBottom = Color(0xFF100A19),
+    cartridgeUnsupportedLabel = Color(0xFF2D2042), cartridgeCoverFallbackTop = Color(0xFF63489A),
+    cartridgeCoverFallbackBottom = Color(0xFF2A1B45)
+)
+
+private val OrchidLight = FlipPalette(
+    bg = Color(0xFFF8F3FF), surface = Color(0xFFFFFFFF), surfaceElevated = Color(0xFFEFE5FB),
+    surfaceVariant = Color(0xFFE6D8F7), border = Color(0xFFD9C8EF), borderStrong = Color(0xFFA585D4),
+    unsupportedBg = Color(0xFF181026), unsupportedBorder = Color(0xFF352451),
+    primary = Color(0xFF6D3FB0), onPrimary = Color(0xFFFFFFFF), text = Color(0xFF1A1028),
+    textMuted = Color(0xFF5C4A78), textDim = Color(0xFF7A678F), danger = Color(0xFFC9345A), isDark = false,
+    cartridgeShellTop = Color(0xFF40355A), cartridgeShellBottom = Color(0xFF181026), cartridgeShellEdge = Color(0xFF7A63A8),
+    cartridgeLabel = Color(0xFFF7F0FF), cartridgeLabelBorder = Color(0xFFDCC8F4), cartridgeText = Color(0xFF22103A),
+    cartridgeTextDim = Color(0xFF7A6398), cartridgeRimText = Color(0xFFC6AEE8), cartridgeBadge = Color(0xFF6D3FB0),
+    cartridgeUnsupportedShellTop = Color(0xFF241934), cartridgeUnsupportedShellBottom = Color(0xFF100A19),
+    cartridgeUnsupportedLabel = Color(0xFF2D2042), cartridgeCoverFallbackTop = Color(0xFF63489A),
+    cartridgeCoverFallbackBottom = Color(0xFF2A1B45)
+)
+
 val DarkFlipPalette = MonoDark
 val LightFlipPalette = MonoLight
 
-fun paletteFor(preset: ThemePreset, dark: Boolean, highContrast: Boolean = false): FlipPalette {
-    val base = when (preset) {
+fun paletteFor(preset: ThemePreset, dark: Boolean, highContrast: Boolean = false, oledBlack: Boolean = false): FlipPalette {
+    val raw = when (preset) {
         ThemePreset.MONOCHROME -> if (dark) MonoDark else MonoLight
         ThemePreset.ICE_BLUE -> if (dark) IceDark else IceLight
         ThemePreset.MIDNIGHT -> if (dark) MidnightDark else MidnightLight
         ThemePreset.AURORA -> if (dark) AuroraDark else AuroraLight
+        ThemePreset.EMBER -> if (dark) EmberDark else EmberLight
+        ThemePreset.ORCHID -> if (dark) OrchidDark else OrchidLight
     }
+    val base = if (dark && oledBlack) raw.copy(
+        bg = Color(0xFF000000), surface = Color(0xFF070708), surfaceElevated = Color(0xFF101013),
+        unsupportedBg = Color(0xFF000000)
+    ) else raw
     return if (!highContrast) base else base.copy(
         border = base.borderStrong.copy(alpha = 0.75f),
         borderStrong = base.primary.copy(alpha = 0.85f),
@@ -253,9 +319,10 @@ fun FlipNativeTheme(
     themePreset: ThemePreset = ThemePreset.MONOCHROME,
     highContrastBorders: Boolean = false,
     reduceMotion: Boolean = false,
+    oledBlack: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val palette = paletteFor(themePreset, darkTheme, highContrastBorders)
+    val palette = paletteFor(themePreset, darkTheme, highContrastBorders, oledBlack)
     val colorScheme = if (darkTheme) {
         darkColorScheme(
             primary = palette.primary, onPrimary = palette.onPrimary, secondary = palette.textMuted,

@@ -18,6 +18,7 @@ class SettingsRepository(context: Context) {
         themePreset = prefs.getString("theme_preset", "monochrome") ?: "monochrome",
         highContrastBorders = prefs.getBoolean("high_contrast_borders", false),
         reduceMotion = prefs.getBoolean("reduce_motion", false),
+        oledBlack = prefs.getBoolean("oled_black", false),
         showRecentShelf = prefs.getBoolean("show_recent_shelf", true),
         recentGames = prefs.getString("recent_games", "")?.split("|")?.filter { it.isNotBlank() } ?: emptyList(),
         alwaysDirectLaunch = prefs.getBoolean("always_direct_launch", false),
@@ -64,6 +65,7 @@ class SettingsRepository(context: Context) {
             .putString("theme_preset", s.themePreset)
             .putBoolean("high_contrast_borders", s.highContrastBorders)
             .putBoolean("reduce_motion", s.reduceMotion)
+            .putBoolean("oled_black", s.oledBlack)
             .putBoolean("show_recent_shelf", s.showRecentShelf)
             .putString("recent_games", s.recentGames.joinToString("|"))
             .putBoolean("always_direct_launch", s.alwaysDirectLaunch)

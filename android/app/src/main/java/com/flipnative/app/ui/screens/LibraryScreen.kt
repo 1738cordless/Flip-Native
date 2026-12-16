@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
@@ -86,6 +87,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
@@ -149,6 +151,7 @@ fun LibraryScreen(
     onDeleteSavesFor: (GameEntry) -> Unit = {},
     onDeleteNdsFor: (GameEntry) -> Unit = {},
     onUpdateGameProfile: (GameEntry, com.flipnative.app.model.GameProfile) -> Unit = { _, _ -> },
+    onPopupActiveChanged: (Boolean) -> Unit = {},
     gameStorageInfo: (GameEntry) -> Pair<Long, Int> = { 0L to 0 }
 ) {
     val c = FlipColors.current
@@ -156,6 +159,10 @@ fun LibraryScreen(
     var searchActive by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(LibraryFilter.ALL) }
     var popupGame by remember { mutableStateOf<GameEntry?>(null) }
+    androidx.compose.runtime.LaunchedEffect(popupGame != null) { onPopupActiveChanged(popupGame != null) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { onPopupActiveChanged(false) }
+    }
     var unsupportedGame by remember { mutableStateOf<GameEntry?>(null) }
     var manageMode by remember { mutableStateOf(false) }
     val selectedIds = remember { mutableStateListOf<String>() }
@@ -871,61 +878,221 @@ private fun LibraryNoMatchesState(onClear: () -> Unit) {
     }
 }
 
+private fun mixShelfColors(a: Color, b: Color, t: Float): Color = Color(
+    red = a.red + (b.red - a.red) * t,
+    green = a.green + (b.green - a.green) * t,
+    blue = a.blue + (b.blue - a.blue) * t,
+    alpha = a.alpha + (b.alpha - a.alpha) * t
+)
+
 /**
- * A single library cartridge. The DS cartridge silhouette IS the cover: genuine label
- * layout with the ROM icon, clean title, wordmark, and swirl outline hugging the chamfered shape.
+ * Cinematic "Continue Playing" strip: taller gradient cards with a crisp cartridge cover on a
+ * soft accent glow, a clean two-line title, BUILT/ROM status and a tappable CONTINUE pill.
  */
 @Composable
 private fun RecentShelf(entries: List<GameEntry>, onPick: (GameEntry) -> Unit) {
     val c = FlipColors.current
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 9.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("JUMP BACK IN", color = c.textMuted, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 1.1.sp)
-            Text("RECENTLY PLAYED", color = c.textDim, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(12.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Brush.verticalGradient(listOf(c.primary, c.primary.copy(alpha = 0.35f))))
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                text = "JUMP BACK IN",
+                color = c.text,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 1.2.sp,
+                maxLines = 1
+            )
+            Spacer(Modifier.width(7.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(c.primary.copy(alpha = 0.14f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "${entries.size} RECENT",
+                    color = c.primary,
+                    fontSize = 7.5.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.6.sp,
+                    maxLines = 1
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "PICK UP WHERE YOU LEFT OFF",
+                color = c.textDim,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+                maxLines = 1
+            )
         }
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(4.dp))
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(entries, key = { it.id }) { game ->
-                var focused by remember { mutableStateOf(false) }
-                val shelfBg by animateColorAsState(if (focused) c.surfaceElevated else c.surface, tween(160), label = "shelfFocusBg")
-                val shelfEdge by animateColorAsState(if (focused) c.primary.copy(alpha = 0.6f) else c.border, tween(160), label = "shelfFocusEdge")
-                Row(
-                    modifier = Modifier
-                        .width(164.dp)
-                        .height(56.dp)
-                        .flipFocusOutline(focused = focused, cornerRadius = 14.dp, unfocusedColor = Color.Transparent)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(shelfBg)
-                        .border(1.dp, shelfEdge, RoundedCornerShape(14.dp))
-                        .onFocusChanged { focused = it.isFocused }
-                        .flipControllerConfirm { onPick(game) }
-                        .focusable()
-                        .clickable(onClickLabel = "Continue ${game.cleanTitle}") { onPick(game) }
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(modifier = Modifier.width(34.dp), contentAlignment = Alignment.Center) {
-                        DsCartridgeCover(
-                            game = game,
-                            focused = false,
-                            unsupported = false,
-                            modifier = Modifier.width(34.dp)
+                RecentShelfCard(game = game, onPick = { onPick(game) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentShelfCard(game: GameEntry, onPick: () -> Unit) {
+    val c = FlipColors.current
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(16.dp)
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.03f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        label = "recentCardScale"
+    )
+    val glowStrength by animateFloatAsState(
+        targetValue = if (focused) 1f else 0.5f,
+        animationSpec = tween(180),
+        label = "recentCardGlow"
+    )
+    val cardTop by animateColorAsState(
+        targetValue = if (focused) mixShelfColors(c.surfaceElevated, c.primary, 0.12f) else c.surfaceElevated,
+        animationSpec = tween(170),
+        label = "recentCardTop"
+    )
+    val cardBottom by animateColorAsState(
+        targetValue = if (focused) mixShelfColors(c.surface, c.primary, 0.2f) else c.surface,
+        animationSpec = tween(170),
+        label = "recentCardBottom"
+    )
+    val edge by animateColorAsState(
+        targetValue = if (focused) c.primary.copy(alpha = 0.72f) else c.borderStrong.copy(alpha = 0.5f),
+        animationSpec = tween(170),
+        label = "recentCardEdge"
+    )
+    Box(
+        modifier = Modifier
+            .width(212.dp)
+            .height(78.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .flipFocusOutline(focused = focused, cornerRadius = 16.dp, unfocusedColor = Color.Transparent)
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(cardTop, cardBottom)))
+            .border(1.dp, edge, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .flipControllerConfirm { onPick() }
+            .focusable()
+            .clickable(onClickLabel = "Continue ${game.cleanTitle}") { onPick() }
+    ) {
+        // Soft accent wash sweeping in from the cover side.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            c.primary.copy(alpha = 0.18f * glowStrength),
+                            c.primary.copy(alpha = 0.04f * glowStrength),
+                            Color.Transparent
                         )
-                    }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(game.cleanTitle, color = c.text, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 12.sp)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.size(5.dp).clip(RoundedCornerShape(2.5.dp)).background(if (game.isBuilt) c.primary else c.textMuted))
-                            Text(if (game.isBuilt) "BUILT" else "ROM", color = c.textMuted, fontSize = 8.5.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
-                        }
+                    )
+                )
+        )
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = 52.dp, height = 62.dp)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                c.primary.copy(alpha = 0.34f * glowStrength),
+                                c.primary.copy(alpha = 0.08f * glowStrength),
+                                Color.Transparent
+                            )
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                DsCartridgeCover(
+                    game = game,
+                    focused = false,
+                    unsupported = false,
+                    modifier = Modifier.width(45.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = game.cleanTitle,
+                    color = c.text,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 13.5.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(RoundedCornerShape(2.5.dp))
+                            .background(if (game.isBuilt) c.primary else c.textMuted)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (game.isBuilt) "BUILT" else "ROM",
+                        color = if (game.isBuilt) c.textMuted else c.textDim,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.6.sp,
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(c.primary.copy(alpha = 0.94f))
+                            .padding(start = 6.dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = c.onPrimary,
+                            modifier = Modifier.size(10.dp)
+                        )
+                        Text(
+                            text = "CONTINUE",
+                            color = c.onPrimary,
+                            fontSize = 7.5.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 0.5.sp,
+                            maxLines = 1
+                        )
                     }
                 }
             }

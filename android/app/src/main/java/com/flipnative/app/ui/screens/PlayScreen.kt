@@ -15,10 +15,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,6 +87,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -338,6 +342,7 @@ fun PlayScreen(
         }
 
         // Quick Menu Overlay — page based sections
+        val compactMenu = LocalConfiguration.current.screenHeightDp < 480
         AnimatedVisibility(
             visible = menuOpen,
             enter = fadeIn(tween(180)),
@@ -363,7 +368,7 @@ fun PlayScreen(
                 ) {
                     Column(
                         modifier = Modifier
-                            .padding(horizontal = 12.dp, vertical = 24.dp)
+                            .padding(horizontal = 12.dp, vertical = if (compactMenu) 8.dp else 24.dp)
                             .fillMaxWidth()
                             .widthIn(max = 480.dp)
                             .clip(RoundedCornerShape(24.dp))
@@ -374,8 +379,8 @@ fun PlayScreen(
                                 indication = null,
                                 onClick = {}
                             )
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(if (compactMenu) 10.dp else 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (compactMenu) 7.dp else 10.dp)
                     ) {
                         QuickMenuHeader(
                             game = game,
@@ -394,7 +399,7 @@ fun PlayScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(if (compactMenu) 7.dp else 10.dp)
                         ) {
                             if (actionNote != null) {
                                 Row(
@@ -520,22 +525,27 @@ private fun QuickMenuHeader(
     onScreenshot: () -> Unit
 ) {
     val c = FlipColors.current
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+    val compact = LocalConfiguration.current.screenHeightDp < 480
+    val actionSize = if (compact) 38 else 44
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 9.dp)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)
         ) {
             if (page != MenuPage.HOME) {
-                TopIconAction(icon = Icons.AutoMirrored.Filled.ArrowBack, label = "Back to menu", size = 44, onClick = onBack)
+                TopIconAction(icon = Icons.AutoMirrored.Filled.ArrowBack, label = "Back to menu", size = actionSize, onClick = onBack)
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(page.title, color = c.text, fontWeight = FontWeight.Black, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(game.cleanTitle, color = c.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(page.title, color = c.text, fontWeight = FontWeight.Black, fontSize = if (compact) 15.sp else 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(game.cleanTitle, color = c.textMuted, fontSize = if (compact) 10.sp else 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             } else {
                 Box(
                     modifier = Modifier
-                        .size(62.dp)
+                        .size(if (compact) 42.dp else 62.dp)
                         .clip(RoundedCornerShape(15.dp))
                         .background(c.surfaceElevated)
                         .border(1.dp, c.borderStrong, RoundedCornerShape(15.dp)),
@@ -546,25 +556,25 @@ private fun QuickMenuHeader(
                             bitmap = game.icon.asImageBitmap(),
                             contentDescription = null,
                             filterQuality = FilterQuality.None,
-                            modifier = Modifier.fillMaxSize().padding(6.dp)
+                            modifier = Modifier.fillMaxSize().padding(if (compact) 4.dp else 6.dp)
                         )
                     } else {
-                        Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = c.primary, modifier = Modifier.size(28.dp))
+                        Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = c.primary, modifier = Modifier.size(if (compact) 20.dp else 28.dp))
                     }
                 }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 2.dp)) {
                     Text(
                         text = game.cleanTitle,
                         color = c.text,
                         fontWeight = FontWeight.Black,
-                        fontSize = 18.sp,
-                        maxLines = 2,
+                        fontSize = if (compact) 15.sp else 18.sp,
+                        maxLines = if (compact) 1 else 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${game.gameCode} • ${game.system}",
                         color = c.textMuted,
-                        fontSize = 11.sp,
+                        fontSize = if (compact) 10.sp else 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -575,13 +585,13 @@ private fun QuickMenuHeader(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 7.dp)
         ) {
             TopMenuAction(
                 label = "Resume",
                 icon = Icons.Default.PlayArrow,
                 primary = true,
-                height = 44,
+                height = actionSize,
                 fontSize = 12f,
                 focusRequester = focusRequester,
                 modifier = Modifier.weight(1.25f),
@@ -591,7 +601,7 @@ private fun QuickMenuHeader(
                 label = "Exit",
                 icon = Icons.AutoMirrored.Filled.ExitToApp,
                 danger = true,
-                height = 44,
+                height = actionSize,
                 fontSize = 12f,
                 modifier = Modifier.weight(1f),
                 onClick = onExit
@@ -599,11 +609,11 @@ private fun QuickMenuHeader(
             TopIconAction(
                 icon = Icons.Default.PhotoCamera,
                 label = "Screenshot",
-                size = 44,
+                size = actionSize,
                 highlighted = true,
                 onClick = onScreenshot
             )
-            TopIconAction(icon = Icons.Default.Close, label = "Close menu", size = 44, onClick = onResume)
+            TopIconAction(icon = Icons.Default.Close, label = "Close menu", size = actionSize, onClick = onResume)
         }
     }
 }
@@ -625,15 +635,20 @@ private fun QuickMenuHome(
         HomeTile(Icons.Default.Gamepad, "Controls & Buttons", "Mapping • Vibration ${if (profile.vibrationEnabled) "on" else "off"}", MenuPage.CONTROLS),
         HomeTile(Icons.Default.BugReport, "Cheats", if (profile.cheatsEnabled) "Enabled • ${profile.cheatText.lines().count { it.isNotBlank() }} lines" else "Action Replay codes", MenuPage.CHEATS)
     )
-    Column(verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+    val compact = LocalConfiguration.current.screenHeightDp < 480
+    val tileHeight = if (compact) 56 else 88
+    val rowGap = if (compact) 6.dp else 9.dp
+    var shareLogsFocused by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(rowGap), modifier = Modifier.fillMaxWidth()) {
         for (row in 0 until 3) {
-            Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 9.dp), modifier = Modifier.fillMaxWidth()) {
                 for (col in 0 until 2) {
                     val tile = tiles[row * 2 + col]
                     MenuNavTile(
                         icon = tile.icon,
                         title = tile.title,
                         subtitle = tile.subtitle,
+                        height = tileHeight,
                         modifier = Modifier.weight(1f),
                         onClick = { onOpenPage(tile.page) }
                     )
@@ -643,11 +658,13 @@ private fun QuickMenuHome(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(38.dp)
-                .flipFocusOutline(focused = false, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
+                .height(if (compact) 32.dp else 38.dp)
+                .flipFocusOutline(focused = shareLogsFocused, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
                 .clip(RoundedCornerShape(11.dp))
                 .background(FlipBg)
-                .border(1.dp, FlipBorder, RoundedCornerShape(11.dp))
+                .border(1.dp, if (shareLogsFocused) FlipPrimary.copy(alpha = 0.55f) else FlipBorder, RoundedCornerShape(11.dp))
+                .onFocusChanged { shareLogsFocused = it.isFocused }
+                .bringFocusedIntoView(shareLogsFocused)
                 .flipControllerClick(onClickLabel = "Share diagnostics logs") { onShareLogs() }
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -659,40 +676,75 @@ private fun QuickMenuHome(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.bringFocusedIntoView(focused: Boolean): Modifier {
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(focused) {
+        if (focused) {
+            runCatching { requester.bringIntoView() }
+        }
+    }
+    return this.bringIntoViewRequester(requester)
+}
+
 @Composable
 private fun MenuNavTile(
     icon: ImageVector,
     title: String,
     subtitle: String,
+    height: Int = 88,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    Column(
-        modifier = modifier
-            .height(88.dp)
-            .flipFocusOutline(focused = focused, cornerRadius = 15.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(15.dp))
-            .background(if (focused) FlipPrimary.copy(alpha = 0.08f) else FlipSurfaceElevated)
-            .border(1.dp, if (focused) FlipPrimary.copy(alpha = 0.55f) else FlipBorder, RoundedCornerShape(15.dp))
-            .onFocusChanged { focused = it.isFocused }
-            .flipControllerClick(onClickLabel = title) { onClick() }
-            .padding(11.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(FlipBg)
-                .border(1.dp, FlipBorder, RoundedCornerShape(9.dp)),
-            contentAlignment = Alignment.Center
+    val compact = LocalConfiguration.current.screenHeightDp < 480
+    val base = modifier
+        .height(height.dp)
+        .flipFocusOutline(focused = focused, cornerRadius = 15.dp, unfocusedColor = Color.Transparent)
+        .clip(RoundedCornerShape(15.dp))
+        .background(if (focused) FlipPrimary.copy(alpha = 0.08f) else FlipSurfaceElevated)
+        .border(1.dp, if (focused) FlipPrimary.copy(alpha = 0.55f) else FlipBorder, RoundedCornerShape(15.dp))
+        .onFocusChanged { focused = it.isFocused }
+        .bringFocusedIntoView(focused)
+        .flipControllerClick(onClickLabel = title) { onClick() }
+    if (compact) {
+        Row(
+            modifier = base.padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(16.dp))
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(FlipBg)
+                    .border(1.dp, FlipBorder, RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(14.dp))
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(title, color = FlipText, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = FlipTextMuted, fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(title, color = FlipText, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = FlipTextMuted, fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    } else {
+        Column(modifier = base.padding(11.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(FlipBg)
+                    .border(1.dp, FlipBorder, RoundedCornerShape(9.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(16.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(title, color = FlipText, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = FlipTextMuted, fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -728,9 +780,10 @@ private fun SaveStatesPage(
     }
 
     // 8 blocks: two clean rows of four
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val compact = LocalConfiguration.current.screenHeightDp < 480
+    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp)) {
         for (row in 0 until 2) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp), modifier = Modifier.fillMaxWidth()) {
                 for (col in 0 until 4) {
                     val slot = row * 4 + col + 1
                     SaveSlotBlock(
@@ -739,6 +792,7 @@ private fun SaveStatesPage(
                         thumbnail = slotThumbs[slot],
                         timestamp = slotTimes[slot] ?: 0L,
                         selected = selectedSlot == slot,
+                        compact = compact,
                         modifier = Modifier.weight(1f),
                         onClick = { onSelectSlot(slot) }
                     )
@@ -1109,6 +1163,7 @@ private fun SaveSlotBlock(
     thumbnail: ImageBitmap?,
     timestamp: Long,
     selected: Boolean,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -1124,14 +1179,15 @@ private fun SaveSlotBlock(
                 RoundedCornerShape(11.dp)
             )
             .onFocusChanged { focused = it.isFocused }
+            .bringFocusedIntoView(focused)
             .flipControllerClick(onClickLabel = "Select Slot $slot") { onClick() }
-            .padding(5.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(if (compact) 3.dp else 5.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(4f / 3f)
+                .then(if (compact) Modifier.height(32.dp) else Modifier.aspectRatio(4f / 3f))
                 .clip(RoundedCornerShape(7.dp))
                 .background(FlipBg),
             contentAlignment = Alignment.Center
@@ -1148,13 +1204,13 @@ private fun SaveSlotBlock(
                     Text(
                         text = slot.toString(),
                         color = if (saved) FlipPrimary else FlipTextMuted,
-                        fontSize = 18.sp,
+                        fontSize = if (compact) 13.sp else 18.sp,
                         fontWeight = FontWeight.Black
                     )
                     Text(
                         text = if (saved) "SAVED" else "EMPTY",
                         color = if (saved) FlipTextMuted else FlipTextMuted,
-                        fontSize = 8.5.sp,
+                        fontSize = if (compact) 7.sp else 8.5.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.4.sp
                     )
@@ -1194,6 +1250,7 @@ private fun MenuNavRow(
             .background(FlipSurfaceElevated)
             .border(1.dp, FlipBorder, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }
+            .bringFocusedIntoView(focused)
             .flipControllerClick(onClickLabel = title) { onClick() }
             .padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1234,6 +1291,7 @@ private fun MenuChoiceRow(
             .background(if (selected) FlipPrimary.copy(alpha = 0.14f) else FlipSurfaceElevated)
             .border(1.dp, if (selected) FlipPrimary.copy(alpha = 0.75f) else FlipBorder, RoundedCornerShape(10.dp))
             .onFocusChanged { focused = it.isFocused }
+            .bringFocusedIntoView(focused)
             .flipControllerClick(onClickLabel = label) { onClick() }
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1282,6 +1340,7 @@ private fun MenuChoiceChip(label: String, selected: Boolean, modifier: Modifier 
             .background(if (selected) FlipPrimary else FlipSurfaceElevated)
             .border(1.dp, if (selected) FlipPrimary else FlipBorder, RoundedCornerShape(9.dp))
             .onFocusChanged { focused = it.isFocused }
+            .bringFocusedIntoView(focused)
             .flipControllerClick(onClickLabel = label) { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -1328,6 +1387,7 @@ private fun TopMenuAction(
             .background(bgColor)
             .border(1.dp, if (primary) c.primary else if (danger) c.danger else c.borderStrong, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }
+            .bringFocusedIntoView(focused)
             .flipControllerClick(onClickLabel = label) { onClick() }
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1351,6 +1411,7 @@ private fun TopIconAction(icon: ImageVector, label: String, size: Int = 34, high
             .background(if (highlighted) c.surfaceElevated else c.surface)
             .border(1.dp, if (highlighted) c.primary.copy(alpha = 0.7f) else c.borderStrong, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }
+            .bringFocusedIntoView(focused)
             .flipControllerClick(onClickLabel = label) { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -1374,6 +1435,7 @@ private fun ActionTile(
             .background(FlipBg)
             .border(1.dp, FlipBorder, RoundedCornerShape(11.dp))
             .onFocusChanged { focused = it.isFocused }
+            .bringFocusedIntoView(focused)
             .flipControllerClick(onClickLabel = label) { onClick() }
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1416,6 +1478,7 @@ private fun MenuActionButton(
                 RoundedCornerShape(11.dp)
             )
             .onFocusChanged { focused = it.isFocused }
+            .bringFocusedIntoView(focused)
             .flipControllerClick(enabled = enabled, onClickLabel = label) { onClick() }
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1480,6 +1543,7 @@ private fun CleanToggleRow(
             .clip(RoundedCornerShape(10.dp))
             .background(Color.Transparent)
             .onFocusChanged { focused = it.isFocused }
+            .bringFocusedIntoView(focused)
             .flipControllerClick(enabled = enabled, onClickLabel = title) { onChange(!checked) }
             .padding(vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,

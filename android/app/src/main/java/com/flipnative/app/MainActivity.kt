@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
     private var navStickDirection = 0
     private var lastRawNavAt = 0L
     private var profilePickerActiveState = mutableStateOf(false)
+    private var popupOpenState = mutableStateOf(false)
     private val navRepeatTask = object : Runnable {
         override fun run() {
             if (navKeyCode == 0 || !isUiNavActive()) { stopNav(); return }
@@ -466,7 +467,8 @@ class MainActivity : ComponentActivity() {
                 darkTheme = settings.darkTheme,
                 themePreset = com.flipnative.app.ui.theme.ThemePreset.fromId(settings.themePreset),
                 highContrastBorders = settings.highContrastBorders,
-                reduceMotion = settings.reduceMotion
+                reduceMotion = settings.reduceMotion,
+                oledBlack = settings.oledBlack
             ) {
                 val c = FlipColors.current
                 val snackbarHostState = remember { SnackbarHostState() }
@@ -784,6 +786,7 @@ class MainActivity : ComponentActivity() {
                                                 if (item.id == g.id || item.gameCode.equals(g.gameCode, ignoreCase = true)) item.copy(profile = prof) else item
                                             }
                                         },
+                                        onPopupActiveChanged = { popupOpenState.value = it },
                                         gameStorageInfo = { g -> libraryRepo.saveSizesForGame(g) }
                                     )
                                     TopSection.SETTINGS -> SettingsScreen(
@@ -1298,6 +1301,7 @@ class MainActivity : ComponentActivity() {
                 !showButtonMappingState.value &&
                 profileTargetState.value == null &&
                 launchingGameState.value == null &&
+                !popupOpenState.value &&
                 appSettingsState.value.setupVersion >= SettingsRepository.CURRENT_SETUP_VERSION
             when (event.keyCode) {
                 KeyEvent.KEYCODE_BUTTON_L1 -> if (profilePickerActiveState.value && showUserProfileState.value) {

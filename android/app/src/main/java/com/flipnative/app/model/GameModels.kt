@@ -118,6 +118,7 @@ data class AppSettings(
     val themePreset: String = "monochrome",
     val highContrastBorders: Boolean = false,
     val reduceMotion: Boolean = false,
+    val oledBlack: Boolean = false,
     val showRecentShelf: Boolean = true,
     val recentGames: List<String> = emptyList(),
     val alwaysDirectLaunch: Boolean = false,
