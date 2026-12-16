@@ -130,21 +130,25 @@ class MainActivity : ComponentActivity() {
     private var navKeyCode = 0
     private var navKeyHeld = false
     private var navAxisKey = 0
-    private val NAV_INITIAL_DELAY_MS = 420L
-    private val NAV_REPEAT_MS = 150L
-    private val NAV_STICK_ARM_MS = 560L
-    private val NAV_STICK_REPEAT_MS = 215L
-    private val NAV_STICK_ARM_THRESHOLD = 0.66f
-    private val NAV_STICK_RELEASE_THRESHOLD = 0.28f
+    private val NAV_INITIAL_DELAY_MS = 440L
+    private val NAV_REPEAT_MS = 160L
+    private val NAV_STICK_ARM_MS = 520L
+    private val NAV_STICK_REPEAT_MS = 190L
+    private val NAV_STICK_ARM_THRESHOLD = 0.72f
+    private val NAV_STICK_RELEASE_THRESHOLD = 0.30f
+    private val NAV_STICK_ARM_FRAMES = 3
     private var navStickArmFrames = 0
     private var navStickDirection = 0
     private var lastRawNavAt = 0L
+    private var lastStickMotionAt = 0L
     private var profilePickerActiveState = mutableStateOf(false)
     private var popupOpenState = mutableStateOf(false)
     private val navRepeatTask = object : Runnable {
         override fun run() {
             if (navKeyCode == 0 || !isUiNavActive()) { stopNav(); return }
-            sendNavKeyEvent(KeyEvent.ACTION_DOWN, navKeyCode, 1)
+            // Pulse UP+DOWN with repeatCount 0 so every repeat is one clean discrete step.
+            sendNavKeyEvent(KeyEvent.ACTION_UP, navKeyCode, 0)
+            sendNavKeyEvent(KeyEvent.ACTION_DOWN, navKeyCode, 0)
             val interval = when {
                 navAxisKey != 0 -> if (activeGameState.value != null) 270L else NAV_STICK_REPEAT_MS
                 activeGameState.value != null -> 190L
@@ -1242,16 +1246,26 @@ class MainActivity : ComponentActivity() {
             return true
         }
 
-        // UI navigation: let Compose receive the real first D-pad press natively (100% reliable
-        // focus movement across every screen), but swallow OS auto-repeat events so holding
-        // D-pad never flies down a list. Analog stick still feeds controlled repeat steps.
+        // UI navigation: one deliberate synthetic step per D-pad press (and one per arming
+        // threshold on the analog stick), then a slow controlled repeat only while held.
+        // All raw D-pad key events are consumed here so OS auto-repeat or stick-to-D-pad
+        // translation can never machine-gun the focus across 3-4 tiles at once.
         if (isUiNavActive() && isNavDpadKey(event.keyCode)) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                val nowMs = android.os.SystemClock.uptimeMillis()
-                val minGap = if (activeGameState.value != null) 110L else 45L
-                if (nowMs - lastRawNavAt < minGap) return true
-                lastRawNavAt = nowMs
-                return super.dispatchKeyEvent(event)
+            val nowMs = android.os.SystemClock.uptimeMillis()
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (event.repeatCount == 0) {
+                    // Suppress DPAD events synthesised by the analog stick or its debounce tail.
+                    if (navStickDirection != 0) return true
+                    if (nowMs - lastStickMotionAt < 140L) return true
+                    if (navKeyHeld && navKeyCode == event.keyCode) return true
+                    lastRawNavAt = nowMs
+                    onNavKeyDown(event.keyCode)
+                }
+                return true
+            }
+            if (event.action == KeyEvent.ACTION_UP) {
+                onNavKeyUp(event.keyCode)
+                return true
             }
             return true
         }
@@ -1401,8 +1415,14 @@ class MainActivity : ComponentActivity() {
         // engine with a high arming threshold, neutral-release hysteresis and slow repeat
         // so a deflected stick never skips or machine-guns through the focus grid.
         if (isUiNavActive()) {
+            val mag = kotlin.math.hypot(x.toDouble(), y.toDouble()).toFloat()
+            if (mag > 0.10f) lastStickMotionAt = android.os.SystemClock.uptimeMillis()
             val handled = handleUiStick(x, y)
-            if (handled) return true
+            // Consume joystick motion completely while UI navigation is active so Android/
+            // Compose can never translate the same stick deflection into extra D-pad steps.
+            val fromJoystick = (ev.source and InputDevice.SOURCE_JOYSTICK) != 0 ||
+                (ev.source and InputDevice.SOURCE_GAMEPAD) != 0
+            if (handled || fromJoystick) return true
         }
         return super.dispatchGenericMotionEvent(ev)
     }
@@ -1440,14 +1460,21 @@ class MainActivity : ComponentActivity() {
      */
     private fun handleUiStick(x: Float, y: Float): Boolean {
         val mag = kotlin.math.hypot(x.toDouble(), y.toDouble()).toFloat()
+        // A physical D-pad press in progress owns navigation; ignore stick noise until it is released.
+        if (navKeyHeld && navStickDirection == 0) return true
         if (navStickDirection == 0) {
             if (mag < NAV_STICK_ARM_THRESHOLD) {
                 navStickArmFrames = 0
-                return navKeyCode != 0 && navAxisKey != 0
+                return true
             }
-            if (navStickArmFrames < 2) {
+            // Require a few consecutive deflected frames: one clean push = exactly one step.
+            if (navStickArmFrames < NAV_STICK_ARM_FRAMES) {
                 navStickArmFrames++
-                return navKeyCode != 0 && navAxisKey != 0
+                return true
+            }
+            if (navKeyCode != 0) {
+                // A key from another source is still held; wait for a neutral stick.
+                return true
             }
             val key = stickKeyFor(x, y)
             navStickDirection = key
@@ -1455,17 +1482,17 @@ class MainActivity : ComponentActivity() {
             beginNav(key)
             return true
         }
-        // Locked direction: keep repeating until the stick is brought back near center
+        // Direction is locked until the stick comes back near centre. Holding produces the
+        // slow repeat from navRepeatTask; releasing immediately sends the matching key-up.
         if (mag < NAV_STICK_RELEASE_THRESHOLD) {
-            val wasAxisNav = navKeyCode == navStickDirection
+            val prev = navStickDirection
             navStickDirection = 0
             navStickArmFrames = 0
-            if (!navKeyHeld) {
-                stopNav()
-            } else if (wasAxisNav && !navKeyHeld) {
-                stopNav()
+            if (navAxisKey == prev) {
+                navAxisKey = 0
+                if (!navKeyHeld) stopNav()
             }
-            return false
+            return true
         }
         return true
     }

@@ -454,8 +454,8 @@ fun SettingsScreen(
                                         ) { onUpdateSettings(settings.copy(reduceMotion = it)) }
                                         HorizontalDivider(color = c.border)
                                         SettingsToggleRow(
-                                            title = "Recently Played Shelf",
-                                            subtitle = "Show the Jump Back In row above the library",
+                                            title = "Jump Back In Picks",
+                                            subtitle = "Pin your two most recent games first with a continue icon",
                                             checked = settings.showRecentShelf
                                         ) { onUpdateSettings(settings.copy(showRecentShelf = it)) }
                                     }

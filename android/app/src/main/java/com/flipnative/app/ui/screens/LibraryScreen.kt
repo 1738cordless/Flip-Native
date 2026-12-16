@@ -504,21 +504,20 @@ fun LibraryScreen(
                             if (!manageMode && index < jumpBackCount) {
                                 Box(
                                     modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .padding(top = 2.dp)
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 3.dp, end = 3.dp)
                                         .zIndex(2f)
+                                        .size(20.dp)
                                         .clip(RoundedCornerShape(50))
-                                        .background(c.primary.copy(alpha = 0.94f))
-                                        .border(1.dp, c.onPrimary.copy(alpha = 0.18f), RoundedCornerShape(50))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .background(c.primary.copy(alpha = 0.95f))
+                                        .border(1.dp, c.onPrimary.copy(alpha = 0.22f), RoundedCornerShape(50)),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        "JUMP BACK IN",
-                                        color = c.onPrimary,
-                                        fontSize = 7.sp,
-                                        fontWeight = FontWeight.Black,
-                                        letterSpacing = 0.5.sp,
-                                        maxLines = 1
+                                    Icon(
+                                        imageVector = Icons.Default.PlayArrow,
+                                        contentDescription = "Jump back in",
+                                        tint = c.onPrimary,
+                                        modifier = Modifier.size(12.dp)
                                     )
                                 }
                             }
