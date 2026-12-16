@@ -23,9 +23,17 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -70,6 +78,7 @@ import com.flipnative.app.ui.components.ErrorLogDialog
 import com.flipnative.app.ui.components.ErrorPrompt
 import com.flipnative.app.ui.components.SystemStatusReadout
 import com.flipnative.app.ui.components.UpdateSheet
+import com.flipnative.app.ui.components.flipControllerConfirm
 import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.screens.*
 import com.flipnative.app.ui.theme.*
@@ -123,12 +132,23 @@ class MainActivity : ComponentActivity() {
     private var navAxisKey = 0
     private val NAV_INITIAL_DELAY_MS = 420L
     private val NAV_REPEAT_MS = 150L
+    private val NAV_STICK_ARM_MS = 560L
+    private val NAV_STICK_REPEAT_MS = 215L
+    private val NAV_STICK_ARM_THRESHOLD = 0.66f
+    private val NAV_STICK_RELEASE_THRESHOLD = 0.28f
+    private var navStickArmFrames = 0
+    private var navStickDirection = 0
     private var lastRawNavAt = 0L
+    private var profilePickerActiveState = mutableStateOf(false)
     private val navRepeatTask = object : Runnable {
         override fun run() {
             if (navKeyCode == 0 || !isUiNavActive()) { stopNav(); return }
             sendNavKeyEvent(KeyEvent.ACTION_DOWN, navKeyCode, 1)
-            val interval = if (activeGameState.value != null) 190L else NAV_REPEAT_MS
+            val interval = when {
+                navAxisKey != 0 -> if (activeGameState.value != null) 270L else NAV_STICK_REPEAT_MS
+                activeGameState.value != null -> 190L
+                else -> NAV_REPEAT_MS
+            }
             navHandler.postDelayed(this, interval)
         }
     }
@@ -476,16 +496,18 @@ class MainActivity : ComponentActivity() {
                     activeGame?.id,
                     profileTarget?.id,
                     showBuildLibraryState.value,
-                    showButtonMappingState.value
+                    showButtonMappingState.value,
+                    showUserProfileState.value
                 ) {
                     val showMainTabs = settings.setupVersion >= SettingsRepository.CURRENT_SETUP_VERSION &&
                         launchingGame == null &&
                         activeGame == null &&
                         profileTarget == null &&
                         !showBuildLibraryState.value &&
-                        !showButtonMappingState.value
+                        !showButtonMappingState.value &&
+                        !showUserProfileState.value
                     if (showMainTabs) {
-                        delay(50)
+                        delay(90)
                         runCatching {
                             if (currentSection == TopSection.LIBRARY) {
                                 libraryTabFocus.requestFocus()
@@ -576,6 +598,7 @@ class MainActivity : ComponentActivity() {
                         onPickAvatar = { avatarPicker.launch("image/*") },
                         onExportUser = { backupExportLauncher.launch("FlipNative-UserBackup.zip") },
                         onImportUser = { backupImportLauncher.launch(arrayOf("application/zip", "*/*")) },
+                        onPickerActiveChanged = { profilePickerActiveState.value = it },
                         onBack = { showUserProfileState.value = false }
                     )
                 } else if (profileTarget != null) {
@@ -690,7 +713,7 @@ class MainActivity : ComponentActivity() {
                         Box(Modifier.fillMaxSize().padding(innerPadding)) {
                             AnimatedContent(
                                 targetState = activeSection,
-                                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                                transitionSpec = { (fadeIn(tween(190)) + slideInHorizontally(tween(220)) { it / 18 }) togetherWith fadeOut(tween(130)) },
                                 label = "topSectionTransition"
                             ) { section ->
                                 when (section) {
@@ -756,7 +779,10 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onUpdateGameProfile = { g, prof ->
                                             profileRepo.saveUserOverride(prof)
-                                            rescanLibrary()
+                                            // Update in place: a full rescan would flash the library grid behind the popup
+                                            gamesState.value = gamesState.value.map { item ->
+                                                if (item.id == g.id || item.gameCode.equals(g.gameCode, ignoreCase = true)) item.copy(profile = prof) else item
+                                            }
                                         },
                                         gameStorageInfo = { g -> libraryRepo.saveSizesForGame(g) }
                                     )
@@ -1270,9 +1296,13 @@ class MainActivity : ComponentActivity() {
             // Full Controller Navigation in UI: L1/R1 switch Library <-> Settings (main tabs only), B goes Back
             val onMainTabs = !showBuildLibraryState.value &&
                 !showButtonMappingState.value &&
-                profileTargetState.value == null
+                profileTargetState.value == null &&
+                launchingGameState.value == null &&
+                appSettingsState.value.setupVersion >= SettingsRepository.CURRENT_SETUP_VERSION
             when (event.keyCode) {
-                KeyEvent.KEYCODE_BUTTON_L1 -> if (onMainTabs) {
+                KeyEvent.KEYCODE_BUTTON_L1 -> if (profilePickerActiveState.value && showUserProfileState.value) {
+                    return super.dispatchKeyEvent(event)
+                } else if (onMainTabs) {
                     if (showUserProfileState.value) {
                         showUserProfileState.value = false
                         activeSectionState.value = TopSection.SETTINGS
@@ -1283,7 +1313,9 @@ class MainActivity : ComponentActivity() {
                     }
                     return true
                 }
-                KeyEvent.KEYCODE_BUTTON_R1 -> if (onMainTabs) {
+                KeyEvent.KEYCODE_BUTTON_R1 -> if (profilePickerActiveState.value && showUserProfileState.value) {
+                    return super.dispatchKeyEvent(event)
+                } else if (onMainTabs) {
                     if (showUserProfileState.value) {
                         showUserProfileState.value = false
                         activeSectionState.value = TopSection.LIBRARY
@@ -1295,6 +1327,7 @@ class MainActivity : ComponentActivity() {
                     return true
                 }
                 KeyEvent.KEYCODE_BUTTON_B -> {
+                    if (launchingGameState.value != null) return true
                     onBackPressedDispatcher.onBackPressed()
                     return true
                 }
@@ -1311,24 +1344,18 @@ class MainActivity : ComponentActivity() {
         val x = if (kotlin.math.abs(hatX) > 0.2f) hatX else stickX
         val y = if (kotlin.math.abs(hatY) > 0.2f) hatY else stickY
 
-        // Gameplay: translate D-pad/stick into melonDS key input
+        // Gameplay: translate D-pad/stick into hardware keypad input
         if (activeGameState.value != null && !quickMenuOpenState.value) {
             gamepadMapper.setGamepadAxisDpad(x, y)
             return true
         }
 
-        // UI / in-game quick menu: analog hat or left stick glides focus with the same smooth repeat engine
+        // UI / in-game quick menu: left stick / hat uses a deliberate, damped navigation
+        // engine with a high arming threshold, neutral-release hysteresis and slow repeat
+        // so a deflected stick never skips or machine-guns through the focus grid.
         if (isUiNavActive()) {
-            val key = navAxisDirection(x, y)
-            if (key != navAxisKey) {
-                navAxisKey = key
-                if (key != 0) {
-                    if (navKeyCode != key || !navKeyHeld) beginNav(key)
-                } else if (!navKeyHeld) {
-                    stopNav()
-                }
-            }
-            if (key != 0 || navKeyCode != 0) return true
+            val handled = handleUiStick(x, y)
+            if (handled) return true
         }
         return super.dispatchGenericMotionEvent(ev)
     }
@@ -1349,23 +1376,51 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun navAxisDirection(x: Float, y: Float): Int {
-        val threshold = if (navAxisKey != 0) 0.34f else 0.55f
+    private fun stickKeyFor(x: Float, y: Float): Int {
         val absX = kotlin.math.abs(x)
         val absY = kotlin.math.abs(y)
-        return if (absX >= absY) {
-            when {
-                x > threshold -> KeyEvent.KEYCODE_DPAD_RIGHT
-                x < -threshold -> KeyEvent.KEYCODE_DPAD_LEFT
-                else -> 0
-            }
-        } else {
-            when {
-                y > threshold -> KeyEvent.KEYCODE_DPAD_DOWN
-                y < -threshold -> KeyEvent.KEYCODE_DPAD_UP
-                else -> 0
-            }
+        if (absX >= absY) {
+            return if (x > 0f) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
         }
+        return if (y > 0f) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP
+    }
+
+    /**
+     * Deliberate stick navigation:
+     *  - direction must be pushed past 0.66 for 2 consecutive frames before the first step
+     *  - once moving, the direction stays locked until the stick returns near center (<0.28)
+     *  - no diagonal axis flicker, no repeated first-steps, and slow repeat pacing
+     */
+    private fun handleUiStick(x: Float, y: Float): Boolean {
+        val mag = kotlin.math.hypot(x.toDouble(), y.toDouble()).toFloat()
+        if (navStickDirection == 0) {
+            if (mag < NAV_STICK_ARM_THRESHOLD) {
+                navStickArmFrames = 0
+                return navKeyCode != 0 && navAxisKey != 0
+            }
+            if (navStickArmFrames < 2) {
+                navStickArmFrames++
+                return navKeyCode != 0 && navAxisKey != 0
+            }
+            val key = stickKeyFor(x, y)
+            navStickDirection = key
+            navAxisKey = key
+            beginNav(key)
+            return true
+        }
+        // Locked direction: keep repeating until the stick is brought back near center
+        if (mag < NAV_STICK_RELEASE_THRESHOLD) {
+            val wasAxisNav = navKeyCode == navStickDirection
+            navStickDirection = 0
+            navStickArmFrames = 0
+            if (!navKeyHeld) {
+                stopNav()
+            } else if (wasAxisNav && !navKeyHeld) {
+                stopNav()
+            }
+            return false
+        }
+        return true
     }
 
     private fun sendNavKeyEvent(action: Int, keyCode: Int, repeatCount: Int) {
@@ -1381,7 +1436,8 @@ class MainActivity : ComponentActivity() {
         }
         navKeyCode = keyCode
         sendNavKeyEvent(KeyEvent.ACTION_DOWN, keyCode, 0)
-        navHandler.postDelayed(navRepeatTask, NAV_INITIAL_DELAY_MS)
+        val initialDelay = if (navAxisKey != 0) NAV_STICK_ARM_MS else NAV_INITIAL_DELAY_MS
+        navHandler.postDelayed(navRepeatTask, initialDelay)
     }
 
     private fun onNavKeyDown(keyCode: Int) {
@@ -1407,6 +1463,8 @@ class MainActivity : ComponentActivity() {
         navKeyCode = 0
         navKeyHeld = false
         navAxisKey = 0
+        navStickDirection = 0
+        navStickArmFrames = 0
         if (previous != 0) sendNavKeyEvent(KeyEvent.ACTION_UP, previous, 0)
     }
 
@@ -1448,20 +1506,27 @@ private fun TopNavPill(
 ) {
     val c = FlipColors.current
     var focused by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val bg by animateColorAsState(if (selected) c.primary else c.surface, tween(190), label = "navPillBg")
+    val fg by animateColorAsState(if (selected) c.onPrimary else c.textMuted, tween(190), label = "navPillFg")
+    val pressScale by animateFloatAsState(if (pressed) 0.96f else 1f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium), label = "navPillScale")
     Row(
         modifier = modifier
+            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
             .flipFocusOutline(focused = focused, cornerRadius = 10.dp, unfocusedColor = if (selected) c.primary else c.border)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) c.primary else c.surface)
+            .background(bg)
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .clickable { onClick() }
-            .padding(horizontal = 11.dp, vertical = 6.dp),
+            .flipControllerConfirm { onClick() }
+            .focusable(interactionSource = interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Icon(icon, contentDescription = label, tint = if (selected) c.onPrimary else c.textMuted, modifier = Modifier.size(15.dp))
-        Text(label, color = if (selected) c.onPrimary else c.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(15.dp))
+        Text(label, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
 

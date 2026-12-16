@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.*
@@ -16,8 +17,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flipnative.app.BuildConfig
@@ -87,8 +91,8 @@ fun UpdateSheet(
                 .padding(top = 6.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = c.primary, modifier = Modifier.size(24.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                SheetIconBadge(icon = Icons.Default.SystemUpdate, tint = c.primary)
                 Column(Modifier.weight(1f)) {
                     Text(
                         if (release?.isNewer == true) "Update Available" else "Flip Native Updater",
@@ -120,12 +124,49 @@ fun UpdateSheet(
                     Text("Checking GitHub releases & tags...", color = c.textMuted, fontSize = 13.sp)
                 }
             } else if (errorMsg != null) {
-                Text(errorMsg!!, color = c.danger, fontSize = 13.sp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(c.danger.copy(alpha = 0.08f))
+                        .border(1.dp, c.danger.copy(alpha = 0.32f), RoundedCornerShape(16.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SheetIconBadge(
+                            icon = Icons.Default.ErrorOutline,
+                            tint = c.danger,
+                            containerColor = c.danger.copy(alpha = 0.14f),
+                            borderColor = c.danger.copy(alpha = 0.32f)
+                        )
+                        Text(
+                            "Update Failed",
+                            color = c.text,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Text(
+                        errorMsg!!,
+                        color = c.textMuted,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                }
                 OutlinedButton(
                     onClick = { runCheck() },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                ) { Text("Retry") }
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Retry", fontWeight = FontWeight.Bold)
+                }
             } else {
                 val rel = release
                 if (rel != null && rel.isNewer) {
@@ -135,22 +176,36 @@ fun UpdateSheet(
                             .clip(RoundedCornerShape(16.dp))
                             .background(c.bg)
                             .border(1.dp, c.border, RoundedCornerShape(16.dp))
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SheetIconBadge(icon = Icons.Default.Download, tint = c.primary)
+                            Text(
+                                "v${BuildConfig.VERSION_NAME} → ${rel.tagName}",
+                                color = c.text,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                         Text(
-                            "v${BuildConfig.VERSION_NAME}  →  ${rel.tagName}",
-                            color = c.text,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
+                            rel.releaseNotes,
+                            color = c.textMuted,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            maxLines = 6,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Text(rel.releaseNotes, color = c.textMuted, fontSize = 12.sp, maxLines = 6)
                     }
 
                     if (rel.pendingBuild) {
                         OutlinedButton(
                             onClick = { runCheck() },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            modifier = Modifier.fillMaxWidth().height(50.dp),
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -230,16 +285,44 @@ fun UpdateSheet(
                             .border(1.dp, c.border, RoundedCornerShape(16.dp))
                             .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = c.primary)
-                        Column {
+                        SheetIconBadge(icon = Icons.Default.CheckCircle, tint = c.primary)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text("Up to Date", color = c.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            Text("Flip Native v${BuildConfig.VERSION_NAME} is the latest build.", color = c.textMuted, fontSize = 12.sp)
+                            Text(
+                                "Flip Native v${BuildConfig.VERSION_NAME} is the latest build.",
+                                color = c.textMuted,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp
+                            )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** 36dp rounded icon container shared by the sheet header and status cards. */
+@Composable
+private fun SheetIconBadge(
+    icon: ImageVector,
+    tint: Color,
+    containerColor: Color = tint.copy(alpha = 0.12f),
+    borderColor: Color = tint.copy(alpha = 0.28f)
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(containerColor)
+            .border(1.dp, borderColor, RoundedCornerShape(11.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
     }
 }

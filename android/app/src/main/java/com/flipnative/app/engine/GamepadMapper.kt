@@ -4,7 +4,7 @@ import android.view.KeyEvent
 import com.flipnative.app.model.AppSettings
 
 /**
- * Nintendo DS hardware keypad bit positions (active-low in melonDS: 0 = pressed, 1 = released).
+ * Nintendo DS hardware keypad bit positions (active-low: 0 = pressed, 1 = released).
  * Bit 0=A, 1=B, 2=Select, 3=Start, 4=Right, 5=Left, 6=Up, 7=Down, 8=R, 9=L, 10=X, 11=Y
  */
 enum class DsButton(val bit: Int, val label: String) {
@@ -31,7 +31,7 @@ enum class HotkeyAction {
 }
 
 class GamepadMapper {
-    // Active-high pressed bitset internally; converted to active-low 12-bit mask for melonDS
+    // Active-high pressed bitset internally; converted to active-low 12-bit mask for the core
     private var touchPressedBits = 0
     private var gamepadPressedBits = 0
     private var profileOverrides: Map<Int, DsButton> = emptyMap()
@@ -156,7 +156,7 @@ class GamepadMapper {
             return true
         }
 
-        // Standard Nintendo/Android handheld button mapping (melonDS style)
+        // Standard Nintendo/Android handheld button mapping
         val mapped = when (keyCode) {
             KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_Z -> DsButton.B
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_X -> DsButton.A
@@ -194,7 +194,7 @@ class GamepadMapper {
 
     private fun pushMask() {
         val combinedPressed = touchPressedBits or gamepadPressedBits
-        // melonDS SetKeyMask expects active-low bits (0 = pressed, 1 = not pressed)
+        // Core SetKeyMask expects active-low bits (0 = pressed, 1 = not pressed)
         val activeLowMask = (0xFFF xor (combinedPressed and 0xFFF))
         FlipNativeBridge.nativeSetKeyMask(activeLowMask)
     }

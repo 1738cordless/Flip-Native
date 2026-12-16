@@ -432,7 +432,7 @@ fun LibraryScreen(
             }
 
             when {
-                isScanning -> LibraryLoadingState()
+                games.isEmpty() && isScanning -> LibraryLoadingState()
 
                 games.isEmpty() -> LibraryEmptyState(onPickRomFolder = onPickRomFolder)
 
@@ -770,40 +770,22 @@ fun LibraryScreen(
 @Composable
 private fun LibraryLoadingState() {
     val c = FlipColors.current
-    val reduceMotion = LocalFlipReduceMotion.current
-    val transition = rememberInfiniteTransition(label = "librarySkeleton")
-    val pulse by transition.animateFloat(
-        initialValue = 0.36f,
-        targetValue = 0.72f,
-        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "librarySkeletonPulse"
-    )
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-                modifier = Modifier.alpha(if (reduceMotion) 0.45f else pulse)
-            ) {
-                repeat(5) { EmptyDsCartridgeGlyph(width = 76.dp) }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CircularProgressIndicator(color = c.primary, strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
-                Text(
-                    "SCANNING YOUR LIBRARY",
-                    color = c.textMuted,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.4.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            CircularProgressIndicator(
+                color = c.primary,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(18.dp)
+            )
             Text(
-                "Reading cartridges and builds…",
-                color = c.textDim,
-                fontSize = 11.sp,
-                letterSpacing = 0.2.sp
+                "LOADING LIBRARY",
+                color = c.textMuted,
+                fontSize = 10.sp,
+                letterSpacing = 1.4.sp,
+                fontWeight = FontWeight.Bold
             )
         }
     }
@@ -972,27 +954,27 @@ private fun LibraryCartridge(
     LaunchedEffect(active) { onActiveChanged(active) }
     val scale by animateFloatAsState(
         targetValue = if (active) 1.065f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
         label = "cartridgeFocusScale"
     )
     val lift by animateFloatAsState(
         targetValue = if (active) -10f else 0f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
         label = "cartridgeLift"
     )
     val tiltX by animateFloatAsState(
         targetValue = if (active) 11f else 0f,
-        animationSpec = tween(200),
+        animationSpec = tween(230),
         label = "cartridgeTiltX"
     )
     val tiltY by animateFloatAsState(
         targetValue = if (active) 4f * tiltSide else 0f,
-        animationSpec = tween(200),
+        animationSpec = tween(230),
         label = "cartridgeTiltY"
     )
     val roll by animateFloatAsState(
         targetValue = if (active) 1.2f * tiltSide else 0f,
-        animationSpec = tween(200),
+        animationSpec = tween(230),
         label = "cartridgeRoll"
     )
     val shadow by animateFloatAsState(

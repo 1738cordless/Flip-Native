@@ -127,6 +127,7 @@ fun FloatingGamePopup(
     var building by remember(game.id) { mutableStateOf(false) }
     var buildProgress by remember(game.id) { mutableStateOf<BuildProgress?>(null) }
     var justBuilt by remember(game.id) { mutableStateOf(game.isBuilt) }
+    var profile by remember(game.id) { mutableStateOf(game.profile) }
     var directLaunch by remember(game.id) { mutableStateOf(alwaysDirectLaunch || game.profile.directLaunchFromRom) }
     var shadersOn by remember(game.id) { mutableStateOf(game.profile.shadersEnabled) }
     var integerScaling by remember(game.id) { mutableStateOf(game.profile.integerScaling) }
@@ -152,9 +153,12 @@ fun FloatingGamePopup(
         runCatching { if (page == PopupCategory.HOME) homeFocus.requestFocus() else pageFocus.requestFocus() }
     }
     LaunchedEffect(building) {
-        if (!building && page == PopupCategory.BUILD) {
+        if (!building) {
             delay(80)
-            runCatching { buildPrimaryFocus.requestFocus() }
+            runCatching {
+                if (page == PopupCategory.BUILD) buildPrimaryFocus.requestFocus()
+                else if (page == PopupCategory.HOME) homeFocus.requestFocus()
+            }
         }
     }
     LaunchedEffect(page, justBuilt) {
@@ -329,7 +333,7 @@ fun FloatingGamePopup(
                         ) {
                             if (!alwaysDirectLaunch) {
                                 directLaunch = !directLaunch
-                                onUpdateProfile(game.profile.copy(directLaunchFromRom = directLaunch))
+                                profile = profile.copy(directLaunchFromRom = directLaunch); onUpdateProfile(profile)
                             }
                         }
                     }
@@ -411,15 +415,18 @@ fun FloatingGamePopup(
                                 alwaysDirectLaunch = alwaysDirectLaunch,
                                 onToggleDirect = { enabled ->
                                     directLaunch = enabled
-                                    onUpdateProfile(game.profile.copy(directLaunchFromRom = enabled))
+                                    profile = profile.copy(directLaunchFromRom = enabled)
+                                    onUpdateProfile(profile)
                                 },
                                 onToggleShaders = { enabled ->
                                     shadersOn = enabled
-                                    onUpdateProfile(game.profile.copy(shadersEnabled = enabled))
+                                    profile = profile.copy(shadersEnabled = enabled)
+                                    onUpdateProfile(profile)
                                 },
                                 onToggleInteger = { enabled ->
                                     integerScaling = enabled
-                                    onUpdateProfile(game.profile.copy(integerScaling = enabled))
+                                    profile = profile.copy(integerScaling = enabled)
+                                    onUpdateProfile(profile)
                                 },
                                 onOpenFullConfig = onOpenProfile
                             )

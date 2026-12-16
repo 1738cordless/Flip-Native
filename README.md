@@ -7,7 +7,7 @@
 </p>
 
 <p>
-  <img alt="Release" src="https://img.shields.io/badge/release-0.1.31--alpha-FFFFFF?style=for-the-badge">
+  <img alt="Release" src="https://img.shields.io/badge/release-0.1.32--alpha-FFFFFF?style=for-the-badge">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android%208.0%2B%20(ARM64)-34D399?style=for-the-badge">
   <img alt="Systems" src="https://img.shields.io/badge/systems-DS%20%7C%20DSi--Enhanced-818CF8?style=for-the-badge">
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=for-the-badge">
@@ -23,7 +23,7 @@
 </div>
 
 > [!NOTE]
-> **Flip Native `0.1.31-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
+> **Flip Native `0.1.32-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
 
 ## Contents
 
@@ -57,11 +57,12 @@ Powered by an ARM64 JIT native C++ core, pre-warmed OpenGL ES 3.0 shader profile
 - **v0.1.29 — Real 3D Spinning Cartridge** — The bento game-menu cartridge is now an actual 3D model rendered on-device with OpenGL ES 3.0 through a TextureView EGL host: authentic DS shell, bevel, thickness, back shell with contacts, gentle lighting and a slow full 360° spin. The front face is replaced at runtime with each game's existing 517×564 cartridge cover (rounded shell silhouette, or a clean generated label for unknown titles), inset inside the 3D bevel so it never floats or clips. Uses the LittleNGVFX template credited in README.
 - **v0.1.30 — Clean 3D Cartridge & Refined Game Menu** — 3D cartridge now uses the template's own single shell silhouette with the game label mapped inside its real front window (no overlaid cover, doubled edges or stacked curves), back-face culling for clean side/back views, an expanded label quad tucked under the frame/header (no parallax hairline seam, footer fully visible), neutralised shell header print (no white sliver at near-edge angles), and true 3×3 box-filter supersampled anti-aliasing with mipmapped textures. Game menu refined: compact 38dp Build/Play pill with visible controller focus ring and working A-confirm, cleaner bento tiles, unified copy, tighter spacing, single status chip, tinted emphasis, card-styled config toggles, modal-safe scrim, and hardened EGL/FBO/cover-upload lifecycle.
 - **v0.1.31 — Solid One-Piece 3D Cartridge & App-Wide UI Overhaul** — 3D cartridge rebuilt as a watertight, beveled solid body (front cover cap, template back shell, continuous side walls and bevels) so sides are never hollow, missing or stacked. Seven audit subagents informed a broad UI pass: higher-contrast dim text across all palettes, app-wide themed snackbar visible on every screen, library empty/loading/no-match polish with ghost cartridges and controller-focusable CTAs, aligned header rails, animated recent-shelf focus, readable Settings controls and theme cards, flexible profile icon tiles, cleaner Profile caption, 4:3 save-state thumbnails with guided empty state and overwrite labeling, clearer Exit vs Close, Touch control pressed states with larger keys, clearer keyboard selection, and Build Library/dialog focus fixes.
+- **v0.1.32 — Precise Stick Navigation, Profile Studio v2 & Focus Polish** — Cartridge spin now always starts front-facing each time the menu opens; Direct ROM toggles update profiles in place without flashing the library; launch shows a clean loading line instead of placeholder cartridges; profile main page redesigned (gradient hero, identity stats, cleaner backup card, hint removed); picture picker grid uses exact fitted square tiles (no overlap/clipping) and L1/R1 page switching; controller focus restores automatically on returning from Profile and modals never leak L1/R1; damped joystick navigation with high arming threshold, neutral-center lock and slower repeat; smoother cartridge springs, animated nav pills and slide-fade tab transitions; dialog/update-sheet polish; visible core branding removed from README/comments.
 - **Single Build in Your Chosen Builds Folder** — When a Builds folder is selected in Settings, native compilation streams `game.fnrom`, `aot_index.bin` and `build_manifest.json` directly into that folder only (one build, no duplicate in app storage), the library discovers builds from that folder, and games launch straight from its payload via a SAF file descriptor (no cache copy). App storage is used only as a fallback if the selected folder is unavailable.
 - **OLED-black Game Canvas** — Every single-screen layout (Stacked, Side-by-Side, Hybrid, Book, Single Focus) renders over pure `#000000` OLED black, including dual-screen Presentation displays.
 - **Controller-Friendly In-Game Menu** — The quick menu is fully navigable with D-pad/stick and A/B, opens on the first save slot, and features four clean Save State slots with live SAVED/EMPTY status at the top, inline save/load feedback, Resume on the left and equal-size Exit Game right beside it, and clear Mic Blow / Close Lid explanations.
 - **Fast Forward Hold or Toggle** — App-wide setting in Settings → Controller & Input: hold the bound button to fast-forward (default) or press to toggle on/off.
-- **melonDS-Style Controls & QoL** — Instant **Swap Screens** button & remappable gamepad hotkey, **Cycle Layout**, **Fast Forward**, **Mic Blow**, **DS Lid Close/Open**, **Quick Save/Load**, and auto-hiding touch controls that disappear when a controller is recognized.
+- **Refined Controls & QoL** — Instant **Swap Screens** button & remappable gamepad hotkey, **Cycle Layout**, **Fast Forward**, **Mic Blow**, **DS Lid Close/Open**, **Quick Save/Load**, and auto-hiding touch controls that disappear when a controller is recognized.
 - **Per-Game & Pre-Compiled Shader Profiles** — Ships with **46 tuned game profiles** and **9 GLSL ES 3.00 shaders** (`native_sharp`, `oled_crisp`, `hd_3d_clean`, `lcd_grid`, `crt_handheld`, plus RetroArch-inspired `sharp_lcd`, `crt_geom`, `lcd_dotmatrix`, and `crt_arcade`) tuned for OLED/LCD handhelds and smart battery pacing.
 - **1:1 DS Cartridge Scans** — All 46 profiled games use authentic Nintendo DS cartridge front scans (LaunchBox Games Database community "Cart - Front" collection) with the real plastic shell, NINTENDO DS header, full cover art, ESRB rating badge, red Nintendo logo, gold Official Nintendo Seal, and printed NTR/TWL region code exactly as on the physical card, at exact 517×564 proportions across the library, popup, build library and launch screens. Games without a bundled scan fall back to the DS shell with a clean `NO COVER` label; optional overrides load from `files/covers/<GAME_CODE>.png`.
 - **Continuous Focus Swirl** — One app-wide animation clock drives the duo-tone swirl and breathing outline across cartridges, buttons, toggles, and menus. The outline draws outside the clip with a persistent base and comet highlight, so it stays visible even on selected white/black pills in light and dark themes; switching tabs moves focus and the outline to the tab you switched to, and the animation never resets while navigating.
@@ -107,7 +108,7 @@ Powered by an ARM64 JIT native C++ core, pre-warmed OpenGL ES 3.0 shader profile
 
 <!-- FLIPNATIVE begin: Supported games table generated from profiles/games.tsv -->
 
-Flip Native **0.1.31-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
+Flip Native **0.1.32-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
 
 | Game | Game Code | System | Shader Profile | Default Layout | Battery Profile | Status |
 |---|---|---|---|---|---|---|
@@ -186,7 +187,7 @@ Requirements: JDK 17, Android SDK 35, Android NDK 28 (or 26), CMake 3.22.1.
 
 ## Credits & License
 
-- Built on the open-source [melonDS](https://github.com/melonDS-emu/melonDS) C++ core (GPL-3.0).
+- Built on an open-source C++ Nintendo DS emulation core (GPL-3.0) with Flip Native's own ARM64 JIT integration, build compiler, shell, renderer and UI.
 - Built around clean, profile-driven workflows and a console-like library experience.
 - Licensed under **GPL-3.0-or-later**. See [LICENSE](LICENSE).
 

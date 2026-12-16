@@ -376,6 +376,7 @@ private class CartridgeGlRenderer(private val appContext: Context) {
     private var uResolveSampleCount = 0
     private var resolveVao = 0
     private var maxFboDim = 2048
+    private var spinStartMs: Long? = null
     private var fbo = 0
     private var fboColorTex = 0
     private var fboDepth = 0
@@ -483,6 +484,7 @@ private class CartridgeGlRenderer(private val appContext: Context) {
         if (resolveVao != 0) runCatching { GLES30.glDeleteVertexArrays(1, intArrayOf(resolveVao), 0) }
         resolveVao = 0
         uploadedCoverKey = null
+        spinStartMs = null
         glReady = false
     }
 
@@ -594,6 +596,7 @@ private class CartridgeGlRenderer(private val appContext: Context) {
             coverTex = newTex
             if (old != 0) runCatching { GLES30.glDeleteTextures(1, intArrayOf(old), 0) }
             uploadedCoverKey = spec.key
+            spinStartMs = null
         }
     }
 
@@ -672,7 +675,9 @@ private class CartridgeGlRenderer(private val appContext: Context) {
         Matrix.setLookAtM(view, 0, 0f, 0.55f, 9.35f, 0f, 0.02f, 0f, 0f, 1f, 0f)
 
         val angle = if (spin) {
-            ((timeMs % periodMs).toFloat() / periodMs.toFloat()) * 360f - 16f
+            if (spinStartMs == null) spinStartMs = timeMs
+            val elapsed = (timeMs - (spinStartMs ?: timeMs)).coerceAtLeast(0L)
+            ((elapsed % periodMs).toFloat() / periodMs.toFloat()) * 360f - 16f
         } else -22f
         Matrix.setIdentityM(model, 0)
         Matrix.rotateM(model, 0, angle, 0f, 1f, 0f)
