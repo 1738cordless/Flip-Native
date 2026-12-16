@@ -42,6 +42,7 @@ class FlipSessionController {
 
     private val frameListeners = CopyOnWriteArrayList<() -> Unit>()
     private val audioEngine = AudioEngine()
+    @Volatile private var frameSequence: Long = 0L
     private var workerThread: Thread? = null
 
     fun addFrameListener(listener: () -> Unit) {
@@ -56,6 +57,7 @@ class FlipSessionController {
     fun isRunning(): Boolean = running.get()
     fun isPaused(): Boolean = paused.get()
     fun isFastForward(): Boolean = fastForward.get()
+    fun currentFrameSequence(): Long = frameSequence
 
     fun setPaused(p: Boolean) {
         paused.set(p)
@@ -142,6 +144,7 @@ class FlipSessionController {
         }
 
         audioEngine.start()
+        frameSequence = 0L
         running.set(true)
         paused.set(false)
         fastForward.set(false)
@@ -186,7 +189,8 @@ class FlipSessionController {
                         botFront = botBack
                         botBack = tmpBot
                     }
-                    // Wake GLSurfaceViews on demand (RENDERMODE_WHEN_DIRTY)
+                    frameSequence++
+                    // Wake the TextureView GL host only when a genuinely new frame exists
                     for (listener in frameListeners) {
                         listener()
                     }

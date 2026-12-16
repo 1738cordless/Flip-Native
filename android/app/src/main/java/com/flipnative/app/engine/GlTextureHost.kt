@@ -26,6 +26,7 @@ class GlTextureHost(
     @Volatile private var pendingW = 1
     @Volatile private var pendingH = 1
     @Volatile private var resizePending = false
+    private val wakeLock = Object()
 
     init {
         isOpaque = true
@@ -40,6 +41,7 @@ class GlTextureHost(
         pendingW = width.coerceAtLeast(1)
         pendingH = height.coerceAtLeast(1)
         resizePending = true
+        synchronized(wakeLock) { wakeLock.notifyAll() }
     }
 
     override fun onSurfaceTextureDestroyed(surfaceTexture: android.graphics.SurfaceTexture): Boolean {
@@ -51,6 +53,7 @@ class GlTextureHost(
 
     fun stopRenderThread() {
         running = false
+        synchronized(wakeLock) { wakeLock.notifyAll() }
         val t = renderThread
         renderThread = null
         runCatching { t?.join(600) }
@@ -102,19 +105,41 @@ class GlTextureHost(
                 renderer.onSurfaceCreated(null, null)
                 renderer.onSurfaceChanged(null, pendingW, pendingH)
                 resizePending = false
-                var resizeLogged = false
-                while (running) {
-                    if (resizePending) {
-                        resizePending = false
-                        renderer.onSurfaceChanged(null, pendingW, pendingH)
-                        if (!resizeLogged) {
-                            resizeLogged = true
-                            LogManager.i("GLRenderer", "TextureView resized: ${pendingW}x${pendingH}")
+                val frameWake = { synchronized(wakeLock) { wakeLock.notifyAll() } }
+                renderer.addFrameSignal(frameWake)
+                try {
+                    var resizeLogged = false
+                    var lastSeq = -1L
+                    var lastRedraw = -1L
+                    while (running) {
+                        var didResize = false
+                        if (resizePending) {
+                            resizePending = false
+                            didResize = true
+                            renderer.onSurfaceChanged(null, pendingW, pendingH)
+                            if (!resizeLogged) {
+                                resizeLogged = true
+                                LogManager.i("GLRenderer", "TextureView resized: ${pendingW}x${pendingH}")
+                            }
                         }
+                        val seq = renderer.frameSequence()
+                        val redraw = renderer.redrawGeneration()
+                        if (!didResize && seq == lastSeq && redraw == lastRedraw) {
+                            // No new game frame or shader change: park instead of redrawing/uploading.
+                            synchronized(wakeLock) {
+                                if (running && !resizePending && renderer.frameSequence() == lastSeq && renderer.redrawGeneration() == lastRedraw) {
+                                    runCatching { wakeLock.wait(200L) }
+                                }
+                            }
+                            continue
+                        }
+                        renderer.onDrawFrame(null)
+                        EGL14.eglSwapBuffers(display, surface)
+                        lastSeq = renderer.frameSequence()
+                        lastRedraw = renderer.redrawGeneration()
                     }
-                    renderer.onDrawFrame(null)
-                    EGL14.eglSwapBuffers(display, surface)
-                    LockSupport.parkNanos(16_000_000L)
+                } finally {
+                    renderer.removeFrameSignal(frameWake)
                 }
             } catch (t: Throwable) {
                 LogManager.e("GLRenderer", "GL render thread error", t)

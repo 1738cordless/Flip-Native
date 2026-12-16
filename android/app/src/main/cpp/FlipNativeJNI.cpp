@@ -160,20 +160,29 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeRunFrameDirect(
 
     auto* topPtr = jTopDirectBuf ? static_cast<uint32_t*>(env->GetDirectBufferAddress(jTopDirectBuf)) : nullptr;
     auto* botPtr = jBottomDirectBuf ? static_cast<uint32_t*>(env->GetDirectBufferAddress(jBottomDirectBuf)) : nullptr;
-    jshort* audPtr = jAudioPcm ? env->GetShortArrayElements(jAudioPcm, nullptr) : nullptr;
-    jsize audCap = jAudioPcm ? env->GetArrayLength(jAudioPcm) / 2 : 0;
+    const jsize audShorts = jAudioPcm ? env->GetArrayLength(jAudioPcm) : 0;
+    const jsize audCap = audShorts / 2;
+    // Small stack scratch avoids pinning/copying the full 16 KB Java array every frame; only the
+    // valid stereo frames produced this tick are copied back via SetShortArrayRegion.
+    int16_t audioScratch[4096 * 2];
+    int16_t* audPtr = (jAudioPcm && audCap > 0) ? audioScratch : nullptr;
+    const int scratchCap = (audPtr != nullptr) ? (audCap < 4096 ? audCap : 4096) : 0;
 
     int framesRead = 0;
     bool ok = gEngine->RunFrame(
         topPtr,
         botPtr,
         audPtr,
-        audCap,
+        scratchCap,
         framesRead,
         skipVideoCopy == JNI_TRUE
     );
 
-    if (audPtr) env->ReleaseShortArrayElements(jAudioPcm, audPtr, 0);
+    if (ok && audPtr && framesRead > 0) {
+        const jsize count = static_cast<jsize>(framesRead * 2);
+        const jsize clamped = count < audShorts ? count : audShorts;
+        env->SetShortArrayRegion(jAudioPcm, 0, clamped, audioScratch);
+    }
     return ok ? framesRead : -1;
 }
 

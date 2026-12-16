@@ -1,6 +1,7 @@
 package com.flipnative.app.engine
 
 import android.media.AudioAttributes
+import android.os.Process as AndroidProcess
 import android.media.AudioFormat
 import android.media.AudioTrack
 import java.util.concurrent.atomic.AtomicBoolean
@@ -15,8 +16,9 @@ import java.util.concurrent.locks.LockSupport
 class AudioEngine {
     companion object {
         private const val SAMPLE_RATE = 48000
-        // 4096 stereo frames = 8192 shorts (~85ms jitter buffer)
+        // 8192 stereo frames = 16384 shorts (~170ms jitter buffer), power-of-two for bitmask wrapping
         private const val RING_CAPACITY_SHORTS = 8192 * 2
+        private const val RING_MASK = RING_CAPACITY_SHORTS - 1
         private const val CHUNK_SHORTS = 1024 // 512 stereo frames (~10.6ms per write)
     }
 
@@ -64,6 +66,7 @@ class AudioEngine {
         at.play()
 
         audioThread = Thread({
+            runCatching { AndroidProcess.setThreadPriority(AndroidProcess.THREAD_PRIORITY_AUDIO) }
             val outChunk = ShortArray(CHUNK_SHORTS)
             var lastL: Short = 0
             var lastR: Short = 0
@@ -79,7 +82,7 @@ class AudioEngine {
                     var r = readPos
                     for (i in 0 until CHUNK_SHORTS) {
                         outChunk[i] = ring[r]
-                        r = (r + 1) % RING_CAPACITY_SHORTS
+                        r = (r + 1) and RING_MASK
                     }
                     readPos = r
                     lastL = outChunk[CHUNK_SHORTS - 2]
@@ -91,7 +94,7 @@ class AudioEngine {
                     var r = readPos
                     for (i in 0 until toRead) {
                         outChunk[i] = ring[r]
-                        r = (r + 1) % RING_CAPACITY_SHORTS
+                        r = (r + 1) and RING_MASK
                     }
                     readPos = r
                     if (toRead >= 2) {
@@ -143,13 +146,13 @@ class AudioEngine {
         val free = (RING_CAPACITY_SHORTS - 2) - availableShorts()
         if (shorts > free) {
             val drop = ((shorts - free) + 1) and 1.inv()
-            readPos = (readPos + drop) % RING_CAPACITY_SHORTS
+            readPos = (readPos + drop) and RING_MASK
         }
 
         var w = writePos
         for (i in 0 until shorts) {
             ring[w] = pcmStereo[i]
-            w = (w + 1) % RING_CAPACITY_SHORTS
+            w = (w + 1) and RING_MASK
         }
         writePos = w
     }

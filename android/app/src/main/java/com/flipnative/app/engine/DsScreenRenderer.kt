@@ -43,6 +43,9 @@ class DsScreenRenderer(
     private var program = 0
     private var drawLogCounter = 0
     private var nonBlackLogged = false
+    private var uTexLoc = -1
+    private var uTexSizeLoc = -1
+    @Volatile private var redrawGeneration: Long = 0L
     private val texIds = IntArray(2)
 
     private val quadBuf: FloatBuffer = ByteBuffer.allocateDirect(4 * 4 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -74,7 +77,13 @@ class DsScreenRenderer(
 
     fun setFragmentShaderSource(glslSource: String) {
         pendingShaderSource = glslSource
+        redrawGeneration++
     }
+
+    fun frameSequence(): Long = session.currentFrameSequence()
+    fun addFrameSignal(listener: () -> Unit) { session.addFrameListener(listener) }
+    fun removeFrameSignal(listener: () -> Unit) { session.removeFrameListener(listener) }
+    fun redrawGeneration(): Long = redrawGeneration
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         // Pure OLED black behind every single-screen layout (stacked, side-by-side, hybrid, single focus)
@@ -147,10 +156,8 @@ class DsScreenRenderer(
         }
 
         GLES30.glUseProgram(program)
-        val uTex = GLES30.glGetUniformLocation(program, "uTexture")
-        if (uTex >= 0) GLES30.glUniform1i(uTex, 0)
-        val uTexSize = GLES30.glGetUniformLocation(program, "uTexSize")
-        if (uTexSize >= 0) GLES30.glUniform2f(uTexSize, 256f, 192f)
+        if (uTexLoc >= 0) GLES30.glUniform1i(uTexLoc, 0)
+        if (uTexSizeLoc >= 0) GLES30.glUniform2f(uTexSizeLoc, 256f, 192f)
 
         val primaryTex = if (!screensSwapped) texIds[0] else texIds[1]
         val secondaryTex = if (!screensSwapped) texIds[1] else texIds[0]
@@ -360,6 +367,8 @@ class DsScreenRenderer(
             GLES30.glDeleteProgram(p)
             return 0
         }
+        uTexLoc = GLES30.glGetUniformLocation(p, "uTexture")
+        uTexSizeLoc = GLES30.glGetUniformLocation(p, "uTexSize")
         return p
     }
 }

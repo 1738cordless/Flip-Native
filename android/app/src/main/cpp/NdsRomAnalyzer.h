@@ -40,6 +40,8 @@ public:
     // Decodes 32x32 NDS cartridge icon into ARGB8888 (1024 uint32_t entries)
     static bool ExtractIconARGB(const std::string& romPath, std::vector<uint32_t>& outPixels);
     // Scans ARM9/ARM7 code segments to pre-compute AOT branch/function entry hints
+    // (aotScanner v3: ARM B/BL/BLX(imm), Thumb-2 BL/BLX, prologue heuristics, encrypted
+    // secure-area prefix skipped when arm9Offset is in [0x4000, 0x8000))
     // and writes a Flip Native .fnbuild package into buildDir.
     static BuildCompileResult CompileNativeBuild(
         const std::string& romPath,

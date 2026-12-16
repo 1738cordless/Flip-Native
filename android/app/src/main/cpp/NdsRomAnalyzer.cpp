@@ -107,62 +107,177 @@ bool WriteAllFd(int fd, const void* data, size_t len) {
     return true;
 }
 
-// Scans ARM32 and Thumb instruction streams for function entry points and BL/BLX targets.
+// Hint table used while scanning. Each entry remembers whether the mode came from an
+// authoritative branch/BLX decode or from a heuristic prologue pattern so that branch-derived
+// mode switches (ARM <-> Thumb) always take precedence over heuristic guesses.
+struct HintEntry {
+    uint32_t mode = 0;          // 0 = ARM entry, 1 = Thumb entry
+    bool branchDerived = false; // true when discovered from B/BL/BLX
+};
+
+class HintTable {
+public:
+    explicit HintTable(uint32_t baseAddr) : baseAddr_(baseAddr) {
+        // Entry point is always recorded as ARM.
+        entries_[baseAddr] = HintEntry{0u, false};
+    }
+
+    // Authoritative branch target (ARM B/BL, ARM BLX imm, Thumb-2 BL/BLX).
+    // Overrides any heuristic guess at the same address; branch-vs-branch conflicts keep the
+    // first authoritative hint. The base entry is never re-typed.
+    void AddBranch(uint32_t addr, uint32_t mode) {
+        if (addr == baseAddr_) return;
+        auto it = entries_.find(addr);
+        if (it == entries_.end()) {
+            entries_.emplace(addr, HintEntry{mode, true});
+        } else if (!it->second.branchDerived) {
+            it->second.mode = mode;
+            it->second.branchDerived = true;
+        }
+    }
+
+    // Heuristic prologue guess: fills gaps only, never overrides an existing entry.
+    void AddHeuristic(uint32_t addr, uint32_t mode) {
+        if (addr == baseAddr_) return;
+        entries_.emplace(addr, HintEntry{mode, false});
+    }
+
+    std::map<uint32_t, uint32_t> Materialize() const {
+        std::map<uint32_t, uint32_t> out;
+        for (const auto& kv : entries_) {
+            out.emplace(kv.first, kv.second.mode);
+        }
+        return out;
+    }
+
+private:
+    uint32_t baseAddr_;
+    std::map<uint32_t, HintEntry> entries_;
+};
+
+// Decodes the absolute target of a 32-bit Thumb-2 BL/BLX immediate pair (PC + 4 + offset).
+uint32_t DecodeThumb2BranchTarget(uint32_t pc, uint16_t hw1, uint16_t hw2) {
+    const uint32_t S = (hw1 >> 10) & 1u;
+    const uint32_t J1 = (hw2 >> 13) & 1u;
+    const uint32_t J2 = (hw2 >> 11) & 1u;
+    const uint32_t I1 = (~(J1 ^ S)) & 1u;
+    const uint32_t I2 = (~(J2 ^ S)) & 1u;
+    const uint32_t imm10 = hw1 & 0x3FFu;
+    const uint32_t imm11 = hw2 & 0x7FFu;
+    uint32_t off = (S << 24) | (I1 << 23) | (I2 << 22) | (imm10 << 12) | (imm11 << 1);
+    if (S) off |= 0xFE000000u; // sign-extend 25-bit offset
+    return pc + 4u + off;
+}
+
+// Scans ARM32 and Thumb instruction streams for function entry points and branch targets.
 // Map value: 0 = ARM entry, 1 = Thumb entry.
-std::map<uint32_t, uint32_t> ScanFunctionTargets(const std::vector<uint8_t>& code, uint32_t baseAddr) {
-    std::map<uint32_t, uint32_t> targets;
-    targets.emplace(baseAddr, 0u);
-    const uint32_t codeEnd = baseAddr + static_cast<uint32_t>(code.size());
+//
+// ARM pass (cond != 0xF):
+//   B   : op (bits 27-24) == 0xA -> ARM target (word aligned)
+//   BL  : op (bits 27-24) == 0xB -> ARM target (word aligned)
+// ARM pass (cond == 0xF, bits 27-25 == 101 => mask 0xFE000000 == 0xFA000000):
+//   BLX (immediate): H = bit24, offset = (imm24 << 2) | (H << 1) -> Thumb flag (1), target
+//   kept halfword aligned (the H bit is part of the offset).
+// Thumb pass (2-byte aligned):
+//   BL  immediate : hw1 (mask F800) == F000, hw2 (mask D000) == D000 -> Thumb flag (1)
+//   BLX immediate : hw1 (mask F800) == F000, hw2 (mask D000) == C000, hw2 bit0 == 0
+//                   -> ARM flag (0), target aligned ~3
+//   (hw2 mask 0xD000 checks bits 15-14 == 11 plus bit12 = 1 for BL / 0 for BLX; J1/J2 at bits
+//    13 and 11 are don't-care, so every BL/BLX is matched regardless of its jump bits.)
+// Prologue heuristics (ARM STMFD SP!,{...,LR}; Thumb PUSH {...,LR} / PUSH.W {...,LR}) only fill
+// gaps and never override a branch-derived mode. The base entry always stays ARM.
+//
+// skipBytes > 0 excludes the first skipBytes of the code buffer from both passes (used for the
+// encrypted secure-area prefix of ARM9 binaries) and drops any hint landing below
+// baseAddr + skipBytes.
+std::map<uint32_t, uint32_t> ScanFunctionTargets(const std::vector<uint8_t>& code,
+                                                 uint32_t baseAddr,
+                                                 uint32_t skipBytes) {
+    HintTable hints(baseAddr);
+    const uint32_t codeSize = static_cast<uint32_t>(code.size());
+    if (codeSize == 0) return hints.Materialize();
+
+    const uint32_t skip = std::min(skipBytes, codeSize);
+    const uint32_t scanStartAddr = baseAddr + skip;
+    const uint32_t codeEnd = baseAddr + codeSize;
+    auto inScannedRange = [&](uint32_t target) {
+        return target >= scanStartAddr && target < codeEnd;
+    };
 
     // ARM pass (4-byte aligned)
-    size_t count = code.size() / 4;
-    for (size_t i = 0; i < count; ++i) {
-        uint32_t instr = ReadU32(&code[i * 4]);
-        uint32_t pc = baseAddr + static_cast<uint32_t>(i * 4);
-        uint32_t cond = (instr >> 28) & 0xF;
-        uint32_t op = (instr >> 24) & 0xF;
-        if (cond != 0xF && op == 0xB) {
-            int32_t imm24 = static_cast<int32_t>(instr & 0x00FFFFFFu);
-            if (imm24 & 0x00800000) imm24 |= 0xFF000000;
-            uint32_t target = pc + 8 + static_cast<uint32_t>(imm24 << 2);
-            if (target >= baseAddr && target < codeEnd) {
-                targets.emplace(target & ~3u, 0u);
+    const size_t armFirst = (static_cast<size_t>(skip) + 3u) / 4u;
+    const size_t armCount = code.size() / 4u;
+    for (size_t i = armFirst; i < armCount; ++i) {
+        const uint32_t instr = ReadU32(&code[i * 4u]);
+        const uint32_t pc = baseAddr + static_cast<uint32_t>(i * 4u);
+        const uint32_t cond = (instr >> 28) & 0xFu;
+        const uint32_t op = (instr >> 24) & 0xFu;
+
+        if (cond != 0xFu && (op == 0xAu || op == 0xBu)) {
+            // B (op 0xA) / BL (op 0xB): signed 24-bit word offset relative to PC+8
+            uint32_t off = (instr & 0x00FFFFFFu) << 2;
+            if (off & 0x02000000u) off |= 0xFC000000u; // sign-extend
+            const uint32_t target = (pc + 8u + off) & ~3u;
+            if (inScannedRange(target)) {
+                hints.AddBranch(target, 0u);
+            }
+        } else if (cond == 0xFu && (instr & 0xFE000000u) == 0xFA000000u) {
+            // BLX (immediate): cond=1111, bits27-25=101, H=bit24, imm24
+            const uint32_t h = (instr >> 24) & 1u;
+            uint32_t off = ((instr & 0x00FFFFFFu) << 2) | (h << 1);
+            if (off & 0x02000000u) off |= 0xFC000000u; // sign-extend
+            const uint32_t target = (pc + 8u + off) & ~1u;
+            if (inScannedRange(target)) {
+                hints.AddBranch(target, 1u); // BLX switches the core to Thumb state
             }
         }
-        // Standard ARM function prologue: STMFD SP!, {..., LR} -> 0xE92D4xxx
-        if ((instr & 0xFFFFF000u) == 0xE92D4000u) {
-            targets.emplace(pc, 0u);
+
+        // ARM prologue heuristic: STMFD SP!, {..., LR} (0xE92D4xxx family)
+        if ((instr & 0xFFFF4000u) == 0xE92D4000u) {
+            hints.AddHeuristic(pc, 0u);
         }
     }
 
-    // Thumb pass (2-byte aligned): detect 32-bit BL/BLX pairs and common Thumb prologues
-    size_t halfCount = code.size() / 2;
-    for (size_t i = 0; i + 1 < halfCount; ++i) {
-        uint16_t hw1 = ReadU16(&code[i * 2]);
-        uint16_t hw2 = ReadU16(&code[(i + 1) * 2]);
-        uint32_t pc = baseAddr + static_cast<uint32_t>(i * 2);
-        if ((hw1 & 0xF800u) == 0xF000u && (hw2 & 0xF800u) == 0xF800u) {
-            uint32_t S = (hw1 >> 10) & 1u;
-            uint32_t J1 = (hw2 >> 13) & 1u;
-            uint32_t J2 = (hw2 >> 11) & 1u;
-            uint32_t I1 = (~(J1 ^ S)) & 1u;
-            uint32_t I2 = (~(J2 ^ S)) & 1u;
-            uint32_t imm10 = hw1 & 0x3FFu;
-            uint32_t imm11 = hw2 & 0x7FFu;
-            uint32_t raw = (S << 24) | (I1 << 23) | (I2 << 22) | (imm10 << 12) | (imm11 << 1);
-            int32_t imm = static_cast<int32_t>(raw);
-            if (S) imm |= static_cast<int32_t>(0xFE000000u);
-            uint32_t target = pc + 4 + static_cast<uint32_t>(imm);
-            if (target >= baseAddr && target < codeEnd) {
-                targets.emplace(target & ~1u, 1u);
+    // Thumb pass (2-byte aligned): 32-bit BL/BLX pairs and common Thumb prologues
+    const size_t thumbFirst = (static_cast<size_t>(skip) + 1u) / 2u;
+    const size_t halfCount = code.size() / 2u;
+    for (size_t i = thumbFirst; i + 1u < halfCount; ++i) {
+        const uint16_t hw1 = ReadU16(&code[i * 2u]);
+        const uint16_t hw2 = ReadU16(&code[(i + 1u) * 2u]);
+        const uint32_t pc = baseAddr + static_cast<uint32_t>(i * 2u);
+
+        bool is32BitBranch = false;
+        if ((hw1 & 0xF800u) == 0xF000u && (hw2 & 0xD000u) == 0xD000u) {
+            // BL (immediate) T1: hw1 = 11110 S imm10, hw2 = 11 J1 1 J2 imm11 -> Thumb target
+            const uint32_t target = DecodeThumb2BranchTarget(pc, hw1, hw2) & ~1u;
+            if (inScannedRange(target)) {
+                hints.AddBranch(target, 1u);
             }
-        } else if ((hw1 & 0xFF00u) == 0xB500u || hw1 == 0xB580u) {
-            // Thumb PUSH {..., LR} / PUSH.W {..., LR} prologues
-            targets.emplace(pc, 1u);
+            is32BitBranch = true;
+        } else if ((hw1 & 0xF800u) == 0xF000u && (hw2 & 0xD000u) == 0xC000u &&
+                   (hw2 & 0x0001u) == 0u) {
+            // BLX (immediate) T1: hw1 = 11110 S imm10, hw2 = 11 J1 0 J2 imm10L 0
+            // -> ARM target, word aligned
+            const uint32_t target = DecodeThumb2BranchTarget(pc, hw1, hw2) & ~3u;
+            if (inScannedRange(target)) {
+                hints.AddBranch(target, 0u);
+            }
+            is32BitBranch = true;
+        }
+        if (is32BitBranch) {
+            ++i; // hw2 is the branch suffix, not a new 32-bit instruction prefix
+            continue;
+        }
+
+        // Thumb prologue heuristics: PUSH {..., LR} (0xB5xx) and PUSH.W {..., LR}
+        // (32-bit 0xE92D prefix with the LR bit set in hw2) -> Thumb entry
+        if ((hw1 & 0xFF00u) == 0xB500u ||
+            (hw1 == 0xE92Du && (hw2 & 0x4000u) != 0u)) {
+            hints.AddHeuristic(pc, 1u);
         }
     }
 
-    return targets;
+    return hints.Materialize();
 }
 
 struct AotBlockEntry {
@@ -178,14 +293,17 @@ std::vector<AotBlockEntry> BuildBlockTable(const std::map<uint32_t, uint32_t>& t
     out.reserve(targets.size());
     const uint32_t codeEnd = baseAddr + codeSize;
     for (auto it = targets.begin(); it != targets.end(); ++it) {
-        uint32_t addr = it->first;
-        uint32_t flags = it->second;
-        uint32_t next = (std::next(it) != targets.end()) ? std::next(it)->first : codeEnd;
+        const uint32_t addr = it->first;
+        const uint32_t flags = it->second;
+        auto nextIt = std::next(it);
+        const uint32_t next = (nextIt != targets.end()) ? nextIt->first : codeEnd;
         uint32_t size = (next > addr) ? (next - addr) : 4u;
-        if (size > 0x1000u) size = 0x1000u;
-        if (size < 4u) size = 4u;
-        if (flags == 0u) size &= ~3u;
-        else size &= ~1u;
+        if (size > 0x1000u) size = 0x1000u; // cap per-block size
+        if (flags == 0u) {
+            size &= ~3u; // ARM blocks: word-aligned size
+        } else {
+            size &= ~1u; // Thumb blocks: halfword-aligned size
+        }
         if (size < 4u) size = 4u;
         out.push_back(AotBlockEntry{addr, size, flags});
     }
@@ -311,7 +429,12 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
         return res;
     }
 
-    // 1. Scan ARM9 executable for ARM + Thumb AOT block entry points
+    // 1. Scan ARM9 executable for ARM + Thumb AOT block entry points.
+    //    When arm9Offset lands inside the secure area [0x4000, 0x8000) the ARM9 binary stored on
+    //    the cartridge is encrypted (SetupDirectBoot decrypts 0x800 bytes starting at
+    //    arm9Offset into RAM at boot), so the raw byte image of that prefix is garbage to the
+    //    scanner. Skip the first min(0x800, arm9Size) bytes of the ARM9 code buffer in that case;
+    //    hints are RAM addresses, so any hint landing in the skipped range is dropped too.
     std::map<uint32_t, uint32_t> arm9TargetsMap;
     uint32_t arm9Base = hdr.arm9RamAddr;
     uint32_t arm9CodeSize = 0;
@@ -321,7 +444,11 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
         in.seekg(static_cast<std::streamoff>(hdr.arm9Offset), std::ios::beg);
         in.read(reinterpret_cast<char*>(arm9Code.data()), static_cast<std::streamsize>(hdr.arm9Size));
         arm9CodeSize = hdr.arm9Size;
-        arm9TargetsMap = ScanFunctionTargets(arm9Code, arm9Base);
+        uint32_t arm9SkipBytes = 0;
+        if (hdr.arm9Offset >= 0x4000u && hdr.arm9Offset < 0x8000u) {
+            arm9SkipBytes = std::min<uint32_t>(0x800u, hdr.arm9Size);
+        }
+        arm9TargetsMap = ScanFunctionTargets(arm9Code, arm9Base, arm9SkipBytes);
     }
 
     // 2. Scan ARM7 executable
@@ -334,7 +461,8 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
         in.seekg(static_cast<std::streamoff>(hdr.arm7Offset), std::ios::beg);
         in.read(reinterpret_cast<char*>(arm7Code.data()), static_cast<std::streamsize>(hdr.arm7Size));
         arm7CodeSize = hdr.arm7Size;
-        arm7TargetsMap = ScanFunctionTargets(arm7Code, arm7Base);
+        // ARM7 binaries are never stored inside the secure area, so no prefix is skipped.
+        arm7TargetsMap = ScanFunctionTargets(arm7Code, arm7Base, 0u);
     }
 
     std::vector<AotBlockEntry> arm9Blocks = BuildBlockTable(arm9TargetsMap, arm9Base, arm9CodeSize);
@@ -460,6 +588,7 @@ BuildCompileResult NdsRomAnalyzer::CompileNativeBuild(
            << "  \"arm9AotBlocks\": " << res.arm9BlockCount << ",\n"
            << "  \"arm7AotBlocks\": " << res.arm7BlockCount << ",\n"
            << "  \"aotFormat\": 2,\n"
+           << "  \"aotScanner\": 3,\n"
            << "  \"payloadFile\": \"game.fnrom\",\n"
            << "  \"payloadBytes\": " << copiedBytes << ",\n"
            << "  \"shaderProfile\": \"" << EscapeJson(shaderProfileId) << "\",\n"
