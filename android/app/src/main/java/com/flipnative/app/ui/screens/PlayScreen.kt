@@ -121,6 +121,7 @@ import com.flipnative.app.ui.components.flipControllerConfirm
 import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.theme.*
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -1576,6 +1577,19 @@ private fun MenuActionButton(
     }
 }
 
+private const val BENCH_DEFAULT_CAPACITY_MAH = 4500
+private const val BENCH_BATTERY_NOMINAL_VOLTAGE = 3.8
+private const val BENCH_BASE_POWER_W = 0.9
+private const val BENCH_COMPUTE_MAX_W = 1.8
+private const val BENCH_LOAD_FACTOR_MAX = 1.5
+private const val BENCH_THREADED_3D_W = 0.15
+private const val BENCH_PRESENTATION_LOW_W = 0.25
+private const val BENCH_PRESENTATION_MAX_W = 0.45
+private const val BENCH_AOT_PRESENTATION_BONUS_W = 0.10
+private const val BENCH_POWER_SCALE_MIN_W = 1.0
+private const val BENCH_POWER_SCALE_MAX_W = 4.5
+private val BENCH_CAPACITY_OPTIONS_MAH = listOf(3500, 4500, 5000)
+
 private data class BenchmarkResult(
     val durationSec: Int,
     val samples: Int,
@@ -1585,17 +1599,138 @@ private data class BenchmarkResult(
     val avgFrameMs: Double,
     val maxFrameMs: Double,
     val aotBefore: IntArray,
-    val aotAfter: IntArray,
-    val report: String
+    val aotAfter: IntArray
+)
+
+private data class BenchmarkMetrics(
+    val targetFps: Int,
+    val targetFrameMs: Double,
+    val frameBudgetPct: Double,
+    val headroomMs: Double,
+    val missedFps: Double,
+    val missedFramesTotal: Int,
+    val capacityMah: Int,
+    val batteryWh: Double,
+    val computePowerW: Double,
+    val presentationPowerW: Double,
+    val threadedPowerW: Double,
+    val estimatedPowerW: Double,
+    val estimatedBatteryHours: Double,
+    val smoothnessScore: Int,
+    val stabilityScore: Int,
+    val efficiencyScore: Int,
+    val aotReadinessScore: Int,
+    val overallScore: Int
 )
 
 private fun fmtDec(value: Double, decimals: Int = 1): String =
     String.format(Locale.US, "%.${decimals}f", value)
 
+private fun fmtSigned(value: Double, decimals: Int = 2): String {
+    val magnitude = if (value < 0.0) -value else value
+    return (if (value < 0.0) "-" else "+") + fmtDec(magnitude, decimals)
+}
+
+private fun fmtBatteryLife(hours: Double): String {
+    if (!hours.isFinite() || hours <= 0.0) return "—"
+    val totalMinutes = (hours * 60.0).roundToInt()
+    return "${totalMinutes / 60}h ${totalMinutes % 60}m"
+}
+
 private fun aotCoveragePercent(aot: IntArray): Double {
     val total = aot.getOrElse(1) { 0 }
     val hinted = aot.getOrElse(0) { 0 }
     return if (total > 0) hinted * 100.0 / total else 0.0
+}
+
+private fun targetFrameMsFor(frameLimitFps: Int): Double =
+    if (frameLimitFps <= 0 || frameLimitFps == 60) 16.715 else 1000.0 / frameLimitFps
+
+private fun benchmarkGrade(score: Int): String = when {
+    score >= 85 -> "EXCELLENT"
+    score >= 70 -> "GOOD"
+    score >= 50 -> "FAIR"
+    else -> "LIMITED"
+}
+
+/**
+ * Transparent, deterministic performance model for the Performance Lab.
+ * Power draw is a MODEL ESTIMATE (not a hardware measurement):
+ *   base 0.9 W
+ * + clamp(avgFrameMs / targetFrameMs, 0, 1.5) * 1.8 W compute load
+ * + presentation 0.25 W (0.45 W in MAX_PERFORMANCE), minus 0.10 W when AOT coverage > 50%
+ * + 0.15 W when threaded3D is enabled
+ * Estimated battery life = (capacityMah * 3.8 V / 1000) Wh / estimated power W.
+ */
+private fun computeBenchmarkMetrics(
+    profile: GameProfile,
+    durationSec: Int,
+    avgFps: Float,
+    minFps: Float,
+    avgFrameMs: Double,
+    maxFrameMs: Double,
+    aotAfter: IntArray,
+    capacityMah: Int
+): BenchmarkMetrics {
+    val targetFpsInt = if (profile.frameLimitFps > 0) profile.frameLimitFps else 60
+    val targetFps = targetFpsInt.toFloat()
+    val targetFrameMs = targetFrameMsFor(profile.frameLimitFps)
+    val utilizationRaw = if (targetFrameMs > 0.0) avgFrameMs / targetFrameMs else 0.0
+    val frameBudgetPct = (utilizationRaw * 100.0).coerceIn(0.0, 200.0)
+    val headroomMs = targetFrameMs - avgFrameMs
+    val missedFps = if (avgFps < targetFps - 0.5f) (targetFps - avgFps).toDouble().coerceAtLeast(0.0) else 0.0
+    val missedFramesTotal = (missedFps * durationSec).roundToInt()
+
+    val coveragePct = aotCoveragePercent(aotAfter)
+    val loadFactor = utilizationRaw.coerceIn(0.0, BENCH_LOAD_FACTOR_MAX)
+    val computeW = loadFactor * BENCH_COMPUTE_MAX_W
+    var presentationW =
+        if (profile.batteryMode == BatteryPerfMode.MAX_PERFORMANCE) BENCH_PRESENTATION_MAX_W else BENCH_PRESENTATION_LOW_W
+    if (coveragePct > 50.0) presentationW -= BENCH_AOT_PRESENTATION_BONUS_W
+    presentationW = presentationW.coerceAtLeast(0.0)
+    val threadedW = if (profile.threaded3D) BENCH_THREADED_3D_W else 0.0
+    val powerW = BENCH_BASE_POWER_W + computeW + presentationW + threadedW
+    val batteryWh = capacityMah * BENCH_BATTERY_NOMINAL_VOLTAGE / 1000.0
+    val batteryHours = if (powerW > 0.0) batteryWh / powerW else 0.0
+
+    // Scorecard (0-100)
+    val smoothness = ((avgFps.toDouble() / targetFps).coerceIn(0.0, 1.0) * 100.0)
+    val minFpsRatio = (minFps.toDouble() / targetFps).coerceIn(0.0, 1.0)
+    val spikePenalty = ((maxFrameMs - targetFrameMs) / targetFrameMs).coerceIn(0.0, 1.0)
+    val stability = (minFpsRatio * 70.0 + (1.0 - spikePenalty) * 30.0).coerceIn(0.0, 100.0)
+    val powerSpan = BENCH_POWER_SCALE_MAX_W - BENCH_POWER_SCALE_MIN_W
+    val powerScore = ((BENCH_POWER_SCALE_MAX_W - powerW) / powerSpan * 100.0).coerceIn(0.0, 100.0)
+    val modeAdjust = when (profile.batteryMode) {
+        BatteryPerfMode.BATTERY_SMART -> 5.0
+        BatteryPerfMode.BALANCED_PERF -> 0.0
+        BatteryPerfMode.MAX_PERFORMANCE -> -8.0
+    }
+    val efficiency = (powerScore + modeAdjust).coerceIn(0.0, 100.0)
+    val validHints = aotAfter.getOrElse(2) { 0 }
+    val validHintScore = if (validHints > 0) 100.0 else 0.0
+    val aotReadiness = (coveragePct.coerceIn(0.0, 100.0) * 0.75 + validHintScore * 0.25).coerceIn(0.0, 100.0)
+    val overall = (smoothness * 0.35 + stability * 0.25 + efficiency * 0.25 + aotReadiness * 0.15).coerceIn(0.0, 100.0)
+
+    return BenchmarkMetrics(
+        targetFps = targetFpsInt,
+        targetFrameMs = targetFrameMs,
+        frameBudgetPct = frameBudgetPct,
+        headroomMs = headroomMs,
+        missedFps = missedFps,
+        missedFramesTotal = missedFramesTotal,
+        capacityMah = capacityMah,
+        batteryWh = batteryWh,
+        computePowerW = computeW,
+        presentationPowerW = presentationW,
+        threadedPowerW = threadedW,
+        estimatedPowerW = powerW,
+        estimatedBatteryHours = batteryHours,
+        smoothnessScore = smoothness.roundToInt(),
+        stabilityScore = stability.roundToInt(),
+        efficiencyScore = efficiency.roundToInt(),
+        aotReadinessScore = aotReadiness.roundToInt(),
+        overallScore = overall.roundToInt()
+    )
 }
 
 private fun buildBenchmarkReport(
@@ -1609,8 +1744,13 @@ private fun buildBenchmarkReport(
     avgFrameMs: Double,
     maxFrameMs: Double,
     aotBefore: IntArray,
-    aotAfter: IntArray
+    aotAfter: IntArray,
+    metrics: BenchmarkMetrics
 ): String = buildString {
+    val bootSource = if (game.isBuilt) "NATIVE BUILD" else "DIRECT ROM"
+    val coverageBefore = aotCoveragePercent(aotBefore)
+    val coverageAfter = aotCoveragePercent(aotAfter)
+    val loadFactor = metrics.computePowerW / BENCH_COMPUTE_MAX_W
     appendLine("=== Flip Native Benchmark ===")
     appendLine("Flip Native version: ${BuildConfig.VERSION_NAME}")
     appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
@@ -1620,7 +1760,7 @@ private fun buildBenchmarkReport(
     appendLine("Title: ${game.cleanTitle}")
     appendLine("Game code: ${game.gameCode}")
     appendLine("System: ${game.system}")
-    appendLine("Boot source: ${if (game.isBuilt) "NATIVE BUILD" else "DIRECT ROM"}")
+    appendLine("Boot source: $bootSource")
     appendLine("AOT hints: ARM9 ${game.arm9AotBlocks} blocks, ARM7 ${game.arm7AotBlocks} blocks")
     appendLine()
     appendLine("--- Profile settings ---")
@@ -1643,15 +1783,55 @@ private fun buildBenchmarkReport(
     appendLine("Max FPS: ${fmtDec(maxFps.toDouble(), 2)}")
     appendLine("Average frame time: ${fmtDec(avgFrameMs, 3)} ms")
     appendLine("Max frame time: ${fmtDec(maxFrameMs, 3)} ms")
+    appendLine("Target FPS: ${metrics.targetFps}")
+    appendLine("Target frame time: ${fmtDec(metrics.targetFrameMs, 3)} ms")
+    appendLine("Frame budget utilization: ${fmtDec(metrics.frameBudgetPct, 1)}% (avgFrameMs / targetFrameMs, clamped 0-200%)")
+    appendLine("Average headroom: ${fmtSigned(metrics.headroomMs, 3)} ms (target frame time - avg frame time)")
+    appendLine(
+        "Missed-frame estimate: " + if (metrics.missedFps > 0.0) {
+            "~${fmtDec(metrics.missedFps, 2)} frames/s below target (~${metrics.missedFramesTotal} frames over ${durationSec}s)"
+        } else {
+            "none (average FPS within 0.5 of target)"
+        }
+    )
     appendLine()
     appendLine("--- ARM64 JIT / AOT hint coverage ---")
+    appendLine("Boot source: $bootSource")
     appendLine("JIT cached blocks: ${aotAfter.getOrElse(1) { 0 }} (before: ${aotBefore.getOrElse(1) { 0 }})")
     appendLine("Hinted cached blocks: ${aotAfter.getOrElse(0) { 0 }} (before: ${aotBefore.getOrElse(0) { 0 }})")
-    appendLine("Hint coverage: ${fmtDec(aotCoveragePercent(aotAfter), 2)}%")
+    appendLine("Hint coverage: ${fmtDec(coverageAfter, 2)}% (before: ${fmtDec(coverageBefore, 2)}%)")
     appendLine("Valid registered hints: ${aotAfter.getOrElse(2) { 0 }} (before: ${aotBefore.getOrElse(2) { 0 }})")
     appendLine()
-    appendLine("--- Core architecture ---")
-    appendLine("Flip Native uses an ARM64 JIT core with AOT hint coverage. It is not yet a static recompiler: guest ARM9/ARM7 code is translated to ARM64 at runtime, and AOT hints only seed and accelerate the JIT block cache.")
+    appendLine("--- Flip Native Scorecard (0-100) ---")
+    appendLine("Smoothness: ${metrics.smoothnessScore} (avg FPS / target FPS; weight 35%)")
+    appendLine("Stability: ${metrics.stabilityScore} (70% min FPS vs target + 30% worst-frame spike vs target frame time; weight 25%)")
+    appendLine("Efficiency: ${metrics.efficiencyScore} (estimated power on a 1.0-4.5 W scale, adjusted for battery mode; weight 25%)")
+    appendLine("AOT Readiness: ${metrics.aotReadinessScore} (75% hint coverage + 25% valid registered hints present; weight 15%)")
+    appendLine("Overall: ${metrics.overallScore} (${benchmarkGrade(metrics.overallScore)})")
+    appendLine()
+    appendLine("--- Battery life estimate (MODEL ESTIMATE — not a measured power draw) ---")
+    appendLine("Assumed battery capacity: ${metrics.capacityMah} mAh @ ${fmtDec(BENCH_BATTERY_NOMINAL_VOLTAGE, 1)} V nominal = ${fmtDec(metrics.batteryWh, 2)} Wh")
+    appendLine(
+        "Power model: ${fmtDec(BENCH_BASE_POWER_W, 2)} W base + ${fmtDec(metrics.computePowerW, 3)} W compute " +
+            "(load factor ${fmtDec(loadFactor, 3)} x ${fmtDec(BENCH_COMPUTE_MAX_W, 1)} W) + ${fmtDec(metrics.presentationPowerW, 2)} W presentation " +
+            "(${profile.batteryMode.label}" + (if (coverageAfter > 50.0) ", -${fmtDec(BENCH_AOT_PRESENTATION_BONUS_W, 2)} W AOT >50% bonus" else "") + ") + " +
+            "${fmtDec(metrics.threadedPowerW, 2)} W threaded 3D"
+    )
+    appendLine("Estimated power draw: ${fmtDec(metrics.estimatedPowerW, 2)} W — MODEL ESTIMATE, not a measured power draw")
+    appendLine(
+        "Estimated battery life: ${fmtBatteryLife(metrics.estimatedBatteryHours)} (${fmtDec(metrics.estimatedBatteryHours, 2)} h) " +
+            "= ${fmtDec(metrics.batteryWh, 2)} Wh / ${fmtDec(metrics.estimatedPowerW, 2)} W — MODEL ESTIMATE"
+    )
+    appendLine()
+    appendLine("--- Native Build vs Direct ROM ---")
+    appendLine(
+        "Run this same benchmark once with Direct ROM / Direct launch from ROM and once with a native build to compare on-device. " +
+            "This run: boot source $bootSource, hint coverage ${fmtDec(coverageAfter, 1)}%."
+    )
+    appendLine()
+    appendLine("--- Core architecture & caveats ---")
+    appendLine("Flip Native is currently an ARM64 JIT core with AOT hint coverage. It is not yet a static recompiler: guest ARM9/ARM7 code is translated to ARM64 at runtime, and AOT hints only seed and accelerate the JIT block cache.")
+    appendLine("Battery life and power draw figures are MODEL ESTIMATES from the transparent formula above, not hardware measurements. Real drain also depends on screen brightness, audio, wireless radios, thermals and battery age.")
 }
 
 @Composable
@@ -1671,6 +1851,7 @@ private fun BenchmarkPage(
     var liveFps by remember { mutableFloatStateOf(0f) }
     var liveFrameMs by remember { mutableStateOf(0.0) }
     var result by remember { mutableStateOf<BenchmarkResult?>(null) }
+    var capacityMah by remember { mutableIntStateOf(BENCH_DEFAULT_CAPACITY_MAH) }
     val menuOpenNow = rememberUpdatedState(menuOpen)
 
     DisposableEffect(Unit) {
@@ -1728,19 +1909,6 @@ private fun BenchmarkPage(
                 val avgFrameMs = msSamples.average()
                 val maxFrameMs = msSamples.maxOrNull() ?: 0.0
                 val durationSec = (totalMs / 1000L).toInt()
-                val report = buildBenchmarkReport(
-                    game = game,
-                    profile = profile,
-                    durationSec = durationSec,
-                    samples = fpsSamples.size,
-                    avgFps = avgFps,
-                    minFps = minFps,
-                    maxFps = maxFps,
-                    avgFrameMs = avgFrameMs,
-                    maxFrameMs = maxFrameMs,
-                    aotBefore = aotBefore,
-                    aotAfter = aotAfter
-                )
                 result = BenchmarkResult(
                     durationSec = durationSec,
                     samples = fpsSamples.size,
@@ -1750,8 +1918,7 @@ private fun BenchmarkPage(
                     avgFrameMs = avgFrameMs,
                     maxFrameMs = maxFrameMs,
                     aotBefore = aotBefore,
-                    aotAfter = aotAfter,
-                    report = report
+                    aotAfter = aotAfter
                 )
                 status = "Complete — ${fmtDec(avgFps.toDouble())} FPS average over ${durationSec}s (${fpsSamples.size} samples)"
             } catch (ce: CancellationException) {
@@ -1785,7 +1952,7 @@ private fun BenchmarkPage(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(status, color = FlipText, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "Runs the live game under this menu for 10s, sampling FPS & frame time every 250 ms.",
+                        "Runs the live game under this menu for 10s, sampling FPS & frame time every 250 ms, then scores the run and estimates battery life.",
                         color = FlipTextMuted,
                         fontSize = 8.5.sp,
                         lineHeight = 11.sp
@@ -1841,27 +2008,167 @@ private fun BenchmarkPage(
                 enabled = !running,
                 modifier = Modifier.fillMaxWidth()
             ) { startBenchmark() }
+            Text(
+                "ASSUMED BATTERY CAPACITY — MODEL INPUT",
+                color = FlipTextDim,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.7.sp
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                BENCH_CAPACITY_OPTIONS_MAH.forEach { mah ->
+                    MenuChoiceChip(
+                        label = "$mah mAh",
+                        selected = capacityMah == mah,
+                        modifier = Modifier.weight(1f)
+                    ) { capacityMah = mah }
+                }
+            }
         }
 
         result?.let { r ->
+            val m = computeBenchmarkMetrics(
+                profile = profile,
+                durationSec = r.durationSec,
+                avgFps = r.avgFps,
+                minFps = r.minFps,
+                avgFrameMs = r.avgFrameMs,
+                maxFrameMs = r.maxFrameMs,
+                aotAfter = r.aotAfter,
+                capacityMah = capacityMah
+            )
+            val report = buildBenchmarkReport(
+                game = game,
+                profile = profile,
+                durationSec = r.durationSec,
+                samples = r.samples,
+                avgFps = r.avgFps,
+                minFps = r.minFps,
+                maxFps = r.maxFps,
+                avgFrameMs = r.avgFrameMs,
+                maxFrameMs = r.maxFrameMs,
+                aotBefore = r.aotBefore,
+                aotAfter = r.aotAfter,
+                metrics = m
+            )
+            val coveragePct = aotCoveragePercent(r.aotAfter)
+
             MenuSectionBox("Results") {
-                BenchmarkStatRow("Average FPS", fmtDec(r.avgFps.toDouble(), 2))
+                BenchmarkStatRow("Boot source", if (game.isBuilt) "NATIVE BUILD" else "DIRECT ROM")
+                BenchmarkStatRow("Average FPS", "${fmtDec(r.avgFps.toDouble(), 2)} / ${m.targetFps} target")
                 BenchmarkStatRow("Min / Max FPS", "${fmtDec(r.minFps.toDouble())} / ${fmtDec(r.maxFps.toDouble())}")
-                BenchmarkStatRow("Avg frame time", "${fmtDec(r.avgFrameMs, 2)} ms")
-                BenchmarkStatRow("Max frame time", "${fmtDec(r.maxFrameMs, 2)} ms")
+                BenchmarkStatRow("Avg / Max frame time", "${fmtDec(r.avgFrameMs, 2)} / ${fmtDec(r.maxFrameMs, 2)} ms")
+                BenchmarkStatRow("Target frame time", "${fmtDec(m.targetFrameMs, 3)} ms")
+                BenchmarkStatRow("Frame budget used", "${fmtDec(m.frameBudgetPct, 1)}%")
+                BenchmarkStatRow(
+                    "Avg headroom",
+                    if (m.headroomMs >= 0.0) "${fmtDec(m.headroomMs, 2)} ms" else "${fmtDec(-m.headroomMs, 2)} ms over budget"
+                )
+                BenchmarkStatRow(
+                    "Missed frames (est.)",
+                    if (m.missedFps > 0.0) "~${fmtDec(m.missedFps, 1)} fps (~${m.missedFramesTotal} in ${r.durationSec}s)" else "None — on target"
+                )
                 BenchmarkStatRow("Samples", "${r.samples} over ${r.durationSec}s")
-                BenchmarkStatRow("JIT cached blocks", "${r.aotAfter.getOrElse(1) { 0 }} (was ${r.aotBefore.getOrElse(1) { 0 }})")
-                BenchmarkStatRow("Hinted cached blocks", "${r.aotAfter.getOrElse(0) { 0 }} (was ${r.aotBefore.getOrElse(0) { 0 }})")
-                BenchmarkStatRow("Hint coverage", "${fmtDec(aotCoveragePercent(r.aotAfter), 1)}%")
+                BenchmarkStatRow("Hint coverage", "${fmtDec(coveragePct, 1)}% (${r.aotAfter.getOrElse(0) { 0 }} / ${r.aotAfter.getOrElse(1) { 0 }} blocks)")
                 BenchmarkStatRow("Valid registered hints", "${r.aotAfter.getOrElse(2) { 0 }}")
                 BenchmarkStatRow("AOT hints (game)", "ARM9 ${game.arm9AotBlocks} / ARM7 ${game.arm7AotBlocks}")
             }
+
+            MenuSectionBox("Flip Native Scorecard") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text("OVERALL SCORE", color = FlipTextDim, fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = 0.8.sp)
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("${m.overallScore}", color = FlipPrimary, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                            Text(
+                                "/ 100",
+                                color = FlipTextMuted,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        benchmarkGrade(m.overallScore),
+                        color = FlipPrimary,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.7.sp
+                    )
+                }
+                BenchmarkScoreRow("Smoothness", m.smoothnessScore)
+                BenchmarkScoreRow("Stability", m.stabilityScore)
+                BenchmarkScoreRow("Efficiency", m.efficiencyScore)
+                BenchmarkScoreRow("AOT Readiness", m.aotReadinessScore)
+                Text(
+                    "Smoothness = avg FPS / target • Stability = min FPS vs target + worst-frame spike • Efficiency = estimated power vs battery mode • AOT = hint coverage + valid hints",
+                    color = FlipTextDim,
+                    fontSize = 8.sp,
+                    lineHeight = 10.5.sp
+                )
+            }
+
+            MenuSectionBox("Battery Life Estimate") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(FlipPrimary.copy(alpha = 0.12f))
+                        .border(1.dp, FlipPrimary.copy(alpha = 0.5f), RoundedCornerShape(7.dp))
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "MODEL ESTIMATE — not a measured power draw",
+                        color = FlipPrimary,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1
+                    )
+                }
+                BenchmarkStatRow("Estimated power draw", "${fmtDec(m.estimatedPowerW, 2)} W")
+                BenchmarkStatRow("Assumed battery", "${m.capacityMah} mAh • ${fmtDec(m.batteryWh, 2)} Wh")
+                BenchmarkStatRow("Estimated battery life", fmtBatteryLife(m.estimatedBatteryHours))
+                Text(
+                    "Model: ${fmtDec(BENCH_BASE_POWER_W, 2)} W base + ${fmtDec(m.computePowerW, 2)} W compute (load × ${fmtDec(BENCH_COMPUTE_MAX_W, 1)} W)" +
+                        " + ${fmtDec(m.presentationPowerW, 2)} W presentation (${profile.batteryMode.label}" +
+                        (if (coveragePct > 50.0) ", -0.10 W AOT >50% bonus" else "") + ")" +
+                        (if (m.threadedPowerW > 0.0) " + ${fmtDec(m.threadedPowerW, 2)} W threaded 3D" else "") +
+                        " • ${fmtDec(m.batteryWh, 2)} Wh / ${fmtDec(m.estimatedPowerW, 2)} W = ${fmtDec(m.estimatedBatteryHours, 1)} h",
+                    color = FlipTextDim,
+                    fontSize = 8.sp,
+                    lineHeight = 10.5.sp
+                )
+            }
+
+            MenuSectionBox("Native Build vs Direct ROM") {
+                Text(
+                    "Run this same 10s benchmark once with Direct ROM / Direct launch from ROM and once with a native build to compare FPS, stability and hint coverage on-device.",
+                    color = FlipText,
+                    fontSize = 9.sp,
+                    lineHeight = 12.sp
+                )
+                BenchmarkStatRow("This run's boot source", if (game.isBuilt) "NATIVE BUILD" else "DIRECT ROM")
+                BenchmarkStatRow("Hint coverage", "${fmtDec(coveragePct, 1)}%")
+                Text(
+                    "Flip Native is currently an ARM64 JIT core with AOT hint coverage — not yet a static recompiler. Battery/power numbers above are model estimates, not hardware measurements.",
+                    color = FlipTextMuted,
+                    fontSize = 8.5.sp,
+                    lineHeight = 11.sp
+                )
+            }
+
             MenuActionButton(
                 label = "SHARE STATS",
                 icon = Icons.Default.Share,
                 primary = true,
                 modifier = Modifier.fillMaxWidth()
-            ) { onShareBenchmark(r.report) }
+            ) { onShareBenchmark(report) }
         }
     }
 }
@@ -1883,6 +2190,54 @@ private fun BenchmarkStatRow(label: String, value: String) {
             modifier = Modifier.weight(1f)
         )
         Text(value, color = FlipText, fontSize = 10.sp, fontWeight = FontWeight.Black, maxLines = 1)
+    }
+}
+
+@Composable
+private fun BenchmarkScoreRow(label: String, score: Int) {
+    val clamped = score.coerceIn(0, 100)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Text(
+            label,
+            color = FlipTextMuted,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            modifier = Modifier.width(76.dp)
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(FlipBg)
+                .border(1.dp, FlipBorder, RoundedCornerShape(3.dp))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth((clamped / 100f).coerceIn(0.02f, 1f))
+                    .height(6.dp)
+                    .background(
+                        when {
+                            clamped >= 75 -> FlipPrimary
+                            clamped >= 50 -> FlipSecondary
+                            else -> FlipRed
+                        }
+                    )
+            )
+        }
+        Text(
+            "$clamped",
+            color = FlipText,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Black,
+            maxLines = 1,
+            modifier = Modifier.width(24.dp)
+        )
     }
 }
 
