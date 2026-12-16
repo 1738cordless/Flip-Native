@@ -64,6 +64,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -161,6 +162,12 @@ fun PlayScreen(
     var telemetry by remember { mutableStateOf(com.flipnative.app.engine.SessionTelemetry()) }
     var lidClosed by remember { mutableStateOf(false) }
     var micActive by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { FlipNativeBridge.nativeSetLidClosed(false) }
+            runCatching { FlipNativeBridge.nativeSetMicBlow(false) }
+        }
+    }
 
     var currentProfile by remember(game.gameCode) { mutableStateOf(game.profile) }
     LaunchedEffect(game.profile) {
@@ -308,8 +315,26 @@ fun PlayScreen(
                 !(settings.autoHideTouchOnGamepad && gamepadConnected),
             opacity = settings.touchOpacity,
             hapticsEnabled = currentProfile.vibrationEnabled && settings.vibrationEnabled,
+            scale = settings.touchControlScale,
+            leftHanded = settings.leftHandedTouch,
+            micEnabled = currentProfile.micSource == "blow",
+            onMicBlow = { active -> micActive = active; FlipNativeBridge.nativeSetMicBlow(active) },
             onButtonChange = { btn, down -> gamepadMapper.setTouchButton(btn, down) }
         )
+        // Sleep-mode indicator when the DS lid is closed
+        if (lidClosed && !menuOpen) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 48.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(FlipSurfaceElevated.copy(alpha = 0.94f))
+                    .border(1.dp, FlipPrimary.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+            ) {
+                Text("LID CLOSED  •  SLEEP MODE", color = FlipText, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.8.sp)
+            }
+        }
 
         // Quick Menu Overlay — page based sections
         AnimatedVisibility(
@@ -449,6 +474,11 @@ fun PlayScreen(
 
                                 MenuPage.AUDIO -> AudioSystemPage(
                                     profile = currentProfile,
+                                    lidClosed = lidClosed,
+                                    onToggleLid = { closed ->
+                                        lidClosed = closed
+                                        FlipNativeBridge.nativeSetLidClosed(closed)
+                                    },
                                     onMutate = { transform -> mutateProfile(transform) }
                                 )
 
@@ -861,6 +891,8 @@ private fun LayoutPage(
 @Composable
 private fun AudioSystemPage(
     profile: GameProfile,
+    lidClosed: Boolean,
+    onToggleLid: (Boolean) -> Unit,
     onMutate: (GameProfile.() -> GameProfile) -> Unit
 ) {
     MenuSectionBox("Microphone Source") {
@@ -888,6 +920,12 @@ private fun AudioSystemPage(
     }
 
     MenuSectionBox("System") {
+        CleanToggleRow(
+            title = "Close Lid (Sleep Mode)",
+            subtitle = "Puts the DS to sleep until you reopen the lid",
+            checked = lidClosed
+        ) { closed -> onToggleLid(closed) }
+        HorizontalDivider(color = FlipBorder.copy(alpha = 0.6f))
         CleanToggleRow(
             title = "DSi Mode (per game)",
             subtitle = "134 MHz clock & extra RAM for DSi titles when firmware is configured",

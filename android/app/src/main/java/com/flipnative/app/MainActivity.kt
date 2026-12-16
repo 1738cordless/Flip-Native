@@ -901,6 +901,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Remember this game for the Library "Jump Back In" shelf
+            run {
+                val cur = appSettingsState.value
+                val recent = (listOf(freshEntry.gameCode) + cur.recentGames.filterNot { it.equals(freshEntry.gameCode, ignoreCase = true) }).take(8)
+                if (recent != cur.recentGames) {
+                    val updated = cur.copy(recentGames = recent)
+                    appSettingsState.value = updated
+                    settingsRepo.save(updated)
+                }
+            }
             launchingGameState.value = freshEntry
             launchingStageState.value = "Applying profile & pre-warming shaders..."
             profileRepo.loadActiveShaderSource(freshProfile)

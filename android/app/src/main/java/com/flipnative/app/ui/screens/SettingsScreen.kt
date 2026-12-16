@@ -385,6 +385,12 @@ fun SettingsScreen(
                                 subtitle = "Calms the focus swirl and 3D cartridge animation",
                                 checked = settings.reduceMotion
                             ) { onUpdateSettings(settings.copy(reduceMotion = it)) }
+                            HorizontalDivider(color = c.border)
+                            SettingsToggleRow(
+                                title = "Recently Played Shelf",
+                                subtitle = "Show the Jump Back In row above the library",
+                                checked = settings.showRecentShelf
+                            ) { onUpdateSettings(settings.copy(showRecentShelf = it)) }
                         }
                     }
 
@@ -438,6 +444,26 @@ fun SettingsScreen(
                                             .clip(RoundedCornerShape(12.dp))
                                             .onFocusChanged { sliderFocused = it.isFocused }
                                     )
+                                }
+                                HorizontalDivider(color = c.border)
+                                SettingsToggleRow(
+                                    title = "Left-Handed Touch Controls",
+                                    subtitle = "Swap the D-pad and ABXY clusters",
+                                    checked = settings.leftHandedTouch
+                                ) { onUpdateSettings(settings.copy(leftHandedTouch = it)) }
+                                HorizontalDivider(color = c.border)
+                                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Touch Control Size", color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        listOf(0.85f to "COMPACT", 1.0f to "STANDARD", 1.25f to "LARGE").forEach { (scaleValue, label) ->
+                                            FastForwardChoice(
+                                                title = label,
+                                                subtitle = "${(scaleValue * 100).toInt()}%",
+                                                selected = kotlin.math.abs(settings.touchControlScale - scaleValue) < 0.02f,
+                                                modifier = Modifier.weight(1f)
+                                            ) { onUpdateSettings(settings.copy(touchControlScale = scaleValue)) }
+                                        }
+                                    }
                                 }
                             }
                             HorizontalDivider(color = c.border)

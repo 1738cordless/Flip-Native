@@ -8,6 +8,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -33,10 +37,18 @@ fun TouchControlsOverlay(
     showControls: Boolean,
     opacity: Float,
     hapticsEnabled: Boolean = true,
+    scale: Float = 1f,
+    leftHanded: Boolean = false,
+    micEnabled: Boolean = false,
+    onMicBlow: (Boolean) -> Unit = {},
     onButtonChange: (DsButton, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (!showControls) return
+    val k = scale.coerceIn(0.8f, 1.4f)
+    val cluster = 138.dp * k
+    val keySize = 44.dp * k
+    val abxySize = 46.dp * k
     val haptic = LocalHapticFeedback.current
     val wrappedChange: (DsButton, Boolean) -> Unit = { btn, down ->
         if (down && hapticsEnabled) {
@@ -54,34 +66,76 @@ fun TouchControlsOverlay(
                 .padding(horizontal = 18.dp, vertical = 18.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            MinimalShoulder("L", DsButton.L, wrappedChange)
-            MinimalShoulder("R", DsButton.R, wrappedChange)
+            MinimalShoulder("L", DsButton.L, wrappedChange, k)
+            MinimalShoulder("R", DsButton.R, wrappedChange, k)
         }
 
-        // Bottom Left Minimal D-Pad
+        // D-Pad cluster (bottom-left, or bottom-right when left-handed)
         Box(
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 22.dp, bottom = 34.dp)
-                .size(138.dp)
+                .align(if (leftHanded) Alignment.BottomEnd else Alignment.BottomStart)
+                .padding(
+                    start = if (leftHanded) 0.dp else 22.dp * k,
+                    end = if (leftHanded) 22.dp * k else 0.dp,
+                    bottom = 34.dp * k
+                )
+                .size(cluster)
         ) {
-            MinimalKey("▲", DsButton.UP, wrappedChange, 44.dp, Modifier.align(Alignment.TopCenter))
-            MinimalKey("▼", DsButton.DOWN, wrappedChange, 44.dp, Modifier.align(Alignment.BottomCenter))
-            MinimalKey("◀", DsButton.LEFT, wrappedChange, 44.dp, Modifier.align(Alignment.CenterStart))
-            MinimalKey("▶", DsButton.RIGHT, wrappedChange, 44.dp, Modifier.align(Alignment.CenterEnd))
+            MinimalKey("▲", DsButton.UP, wrappedChange, keySize, Modifier.align(Alignment.TopCenter), fontSize = (14f * k).sp)
+            MinimalKey("▼", DsButton.DOWN, wrappedChange, keySize, Modifier.align(Alignment.BottomCenter), fontSize = (14f * k).sp)
+            MinimalKey("◀", DsButton.LEFT, wrappedChange, keySize, Modifier.align(Alignment.CenterStart), fontSize = (14f * k).sp)
+            MinimalKey("▶", DsButton.RIGHT, wrappedChange, keySize, Modifier.align(Alignment.CenterEnd), fontSize = (14f * k).sp)
         }
 
-        // Bottom Right Minimal ABXY Diamond
+        // ABXY cluster (bottom-right, or bottom-left when left-handed)
         Box(
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 22.dp, bottom = 34.dp)
-                .size(138.dp)
+                .align(if (leftHanded) Alignment.BottomStart else Alignment.BottomEnd)
+                .padding(
+                    start = if (leftHanded) 22.dp * k else 0.dp,
+                    end = if (leftHanded) 0.dp else 22.dp * k,
+                    bottom = 34.dp * k
+                )
+                .size(cluster)
         ) {
-            MinimalKey("X", DsButton.X, wrappedChange, 46.dp, Modifier.align(Alignment.TopCenter), FlipPrimary)
-            MinimalKey("B", DsButton.B, wrappedChange, 46.dp, Modifier.align(Alignment.BottomCenter), FlipSecondary)
-            MinimalKey("Y", DsButton.Y, wrappedChange, 46.dp, Modifier.align(Alignment.CenterStart), FlipSecondary)
-            MinimalKey("A", DsButton.A, wrappedChange, 46.dp, Modifier.align(Alignment.CenterEnd), FlipPrimary)
+            MinimalKey("X", DsButton.X, wrappedChange, abxySize, Modifier.align(Alignment.TopCenter), FlipPrimary, fontSize = (14f * k).sp)
+            MinimalKey("B", DsButton.B, wrappedChange, abxySize, Modifier.align(Alignment.BottomCenter), FlipSecondary, fontSize = (14f * k).sp)
+            MinimalKey("Y", DsButton.Y, wrappedChange, abxySize, Modifier.align(Alignment.CenterStart), FlipSecondary, fontSize = (14f * k).sp)
+            MinimalKey("A", DsButton.A, wrappedChange, abxySize, Modifier.align(Alignment.CenterEnd), FlipPrimary, fontSize = (14f * k).sp)
+        }
+
+        // Optional hold-to-blow microphone pill for touch-only players
+        if (micEnabled) {
+            var micPressed by remember { mutableStateOf(false) }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 54.dp * k)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (micPressed) FlipPrimary.copy(alpha = 0.85f) else Color(0x770A0E17))
+                    .border(1.dp, FlipPrimary.copy(alpha = if (micPressed) 1f else 0.55f), RoundedCornerShape(12.dp))
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onPress = {
+                                micPressed = true
+                                onMicBlow(true)
+                                tryAwaitRelease()
+                                micPressed = false
+                                onMicBlow(false)
+                            }
+                        )
+                    }
+                    .padding(horizontal = 13.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "MIC • HOLD TO BLOW",
+                    color = if (micPressed) Color(0xFF07131F) else Color.White.copy(alpha = 0.92f),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.6.sp
+                )
+            }
         }
 
         // Bottom Center Minimal SELECT & START
@@ -104,7 +158,8 @@ private fun MinimalKey(
     onButtonChange: (DsButton, Boolean) -> Unit,
     size: Dp,
     modifier: Modifier = Modifier,
-    accent: Color = Color.White
+    accent: Color = Color.White,
+    fontSize: androidx.compose.ui.unit.TextUnit = 14.sp
 ) {
     Box(
         modifier = modifier
@@ -123,7 +178,7 @@ private fun MinimalKey(
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Text(label, color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold, fontSize = fontSize)
     }
 }
 
@@ -131,12 +186,13 @@ private fun MinimalKey(
 private fun MinimalShoulder(
     label: String,
     button: DsButton,
-    onButtonChange: (DsButton, Boolean) -> Unit
+    onButtonChange: (DsButton, Boolean) -> Unit,
+    k: Float = 1f
 ) {
     Box(
         modifier = Modifier
-            .width(66.dp)
-            .height(30.dp)
+            .width(66.dp * k)
+            .height(30.dp * k)
             .clip(RoundedCornerShape(12.dp))
             .background(Color(0x550A0E17))
             .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(12.dp))

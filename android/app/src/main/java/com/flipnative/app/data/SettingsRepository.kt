@@ -18,6 +18,8 @@ class SettingsRepository(context: Context) {
         themePreset = prefs.getString("theme_preset", "monochrome") ?: "monochrome",
         highContrastBorders = prefs.getBoolean("high_contrast_borders", false),
         reduceMotion = prefs.getBoolean("reduce_motion", false),
+        showRecentShelf = prefs.getBoolean("show_recent_shelf", true),
+        recentGames = prefs.getString("recent_games", "")?.split("|")?.filter { it.isNotBlank() } ?: emptyList(),
         alwaysDirectLaunch = prefs.getBoolean("always_direct_launch", false),
         playerName = prefs.getString("player_name", "Player") ?: "Player",
         userAvatarPath = prefs.getString("user_avatar_path", null),
@@ -31,6 +33,8 @@ class SettingsRepository(context: Context) {
         showTouchControls = prefs.getBoolean("show_touch_controls", true),
         autoHideTouchOnGamepad = prefs.getBoolean("auto_hide_touch_gamepad", true),
         touchOpacity = prefs.getFloat("touch_opacity", 0.55f),
+        touchControlScale = prefs.getFloat("touch_control_scale", 1.0f),
+        leftHandedTouch = prefs.getBoolean("left_handed_touch", false),
         dualScreenAutoDetect = prefs.getBoolean("dual_screen_auto", true),
         showPerformanceHud = prefs.getBoolean("show_perf_hud", true),
         defaultBatteryMode = BatteryPerfMode.fromId(
@@ -60,6 +64,8 @@ class SettingsRepository(context: Context) {
             .putString("theme_preset", s.themePreset)
             .putBoolean("high_contrast_borders", s.highContrastBorders)
             .putBoolean("reduce_motion", s.reduceMotion)
+            .putBoolean("show_recent_shelf", s.showRecentShelf)
+            .putString("recent_games", s.recentGames.joinToString("|"))
             .putBoolean("always_direct_launch", s.alwaysDirectLaunch)
             .putString("player_name", s.playerName.take(10).ifBlank { "Player" })
             .putString("user_avatar_path", s.userAvatarPath)
@@ -73,6 +79,8 @@ class SettingsRepository(context: Context) {
             .putBoolean("show_touch_controls", s.showTouchControls)
             .putBoolean("auto_hide_touch_gamepad", s.autoHideTouchOnGamepad)
             .putFloat("touch_opacity", s.touchOpacity)
+            .putFloat("touch_control_scale", s.touchControlScale)
+            .putBoolean("left_handed_touch", s.leftHandedTouch)
             .putBoolean("dual_screen_auto", s.dualScreenAutoDetect)
             .putBoolean("show_perf_hud", s.showPerformanceHud)
             .putString("default_battery_mode", s.defaultBatteryMode.id)

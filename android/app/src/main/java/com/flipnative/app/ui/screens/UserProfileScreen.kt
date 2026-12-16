@@ -3,6 +3,9 @@ package com.flipnative.app.ui.screens
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,6 +21,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,12 +56,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -72,8 +80,10 @@ import com.flipnative.app.ui.theme.FlipColors
 import kotlinx.coroutines.delay
 import java.io.File
 
-private const val ICONS_PER_PAGE = 16
+private const val ICONS_PER_PAGE = 12
 private const val ICON_COLUMNS = 4
+private const val ICON_ROWS = 3
+private val ICON_TILE = 96.dp
 
 @Composable
 fun UserProfileScreen(
@@ -152,142 +162,122 @@ fun UserProfileScreen(
                     runCatching { context.assets.open("profile_icons/$n").use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
                 }
             }
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(11.dp)
-            ) {
-                // Clean header
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                    ProfileIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        label = "Back to profile",
-                        modifier = Modifier.focusRequester(backFocus),
-                        onClick = { pickerOpen = false }
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Profile Picture", color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Black)
-                        Text("Choose a Nintendo DS or 3DS home-screen icon", color = c.textMuted, fontSize = 10.5.sp)
-                    }
-                }
+            val sourceLabel = when {
+                previewName == null -> "No icon selected"
+                previewName.startsWith("ds_") -> "Nintendo DS icon"
+                else -> "Nintendo 3DS icon"
+            }
 
-                // Live preview card
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+            @Composable
+            fun DemoPanel(modifier: Modifier = Modifier, compact: Boolean = false) {
+                Column(
+                    modifier = modifier
+                        .clip(RoundedCornerShape(20.dp))
                         .background(c.surface)
-                        .border(1.dp, c.border, RoundedCornerShape(18.dp))
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(13.dp)
+                        .border(1.dp, c.border, RoundedCornerShape(20.dp))
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
+                    Text("LIVE PREVIEW", color = c.textDim, fontSize = 8.5.sp, fontWeight = FontWeight.Black, letterSpacing = 1.1.sp)
+                    Spacer(Modifier.height(if (compact) 7.dp else 12.dp))
+                    // Square demo tile — same 1:1 proportion as the icon tiles on the right
                     Box(
                         modifier = Modifier
-                            .size(76.dp)
-                            .clip(RoundedCornerShape(21.dp))
+                            .size(if (compact) 80.dp else ICON_TILE)
+                            .clip(RoundedCornerShape(if (compact) 18.dp else 22.dp))
                             .background(c.surfaceElevated)
-                            .border(2.dp, c.primary.copy(alpha = 0.8f), RoundedCornerShape(21.dp))
-                            .padding(12.dp),
+                            .border(2.dp, c.primary.copy(alpha = 0.55f), RoundedCornerShape(if (compact) 18.dp else 22.dp))
+                            .padding(if (compact) 12.dp else 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         if (previewBitmap != null) {
-                            Image(previewBitmap, contentDescription = "Preview", contentScale = ContentScale.Fit, filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize())
+                            Image(
+                                bitmap = previewBitmap,
+                                contentDescription = "Active profile picture",
+                                contentScale = ContentScale.Fit,
+                                filterQuality = FilterQuality.None,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         } else {
-                            Icon(Icons.Default.Person, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(38.dp))
+                            Icon(Icons.Default.Person, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(if (compact) 36.dp else 50.dp))
                         }
                     }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("LIVE PREVIEW", color = c.textDim, fontSize = 8.5.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                        Text(settings.playerName.ifBlank { "Player" }, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Black)
-                        val sourceLabel = when {
-                            previewName == null -> "No icon selected yet"
-                            previewName.startsWith("ds_") -> "Nintendo DS icon"
-                            else -> "Nintendo 3DS icon"
+                    Spacer(Modifier.height(if (compact) 6.dp else 11.dp))
+                    Text(
+                        settings.playerName.ifBlank { "Player" },
+                        color = c.text,
+                        fontSize = if (compact) 15.sp else 18.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(sourceLabel, color = c.textMuted, fontSize = 10.sp, maxLines = 1)
+                    if (!compact) {
+                        Spacer(Modifier.height(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(c.surfaceElevated)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text("A USE  •  B BACK", color = c.textDim, fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = 0.7.sp)
                         }
-                        Text(sourceLabel, color = c.textMuted, fontSize = 10.5.sp)
-                        Text("Move focus to preview • press A to use", color = c.textDim, fontSize = 9.5.sp)
                     }
                 }
+            }
 
-                // Source filter + page bar
+            @Composable
+            fun PickerControls(fillWidth: Boolean) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier).height(32.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf("all" to "All", "ds" to "DS", "3ds" to "3DS").forEach { (id, label) ->
                         val active = iconFilter == id
                         var pillFocused by remember { mutableStateOf(false) }
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(34.dp)
-                                .flipFocusOutline(focused = pillFocused, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(if (active) c.primary else c.surface)
-                                .border(1.dp, if (active) c.primary else c.border, RoundedCornerShape(11.dp))
+                                .height(30.dp)
+                                .flipFocusOutline(focused = pillFocused, cornerRadius = 10.dp, unfocusedColor = Color.Transparent)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (active) c.primary else c.surfaceElevated)
+                                .border(1.dp, if (active) c.primary else c.border, RoundedCornerShape(10.dp))
                                 .onFocusChanged { pillFocused = it.isFocused }
-                                .flipControllerClick(onClickLabel = "Show $label icons") { iconFilter = id },
+                                .flipControllerClick(onClickLabel = "Show $label icons") { iconFilter = id }
+                                .padding(horizontal = 11.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(label, color = if (active) c.onPrimary else c.textMuted, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.4.sp)
+                            Text(label, color = if (active) c.onPrimary else c.textMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Black, letterSpacing = 0.3.sp)
                         }
                     }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    PagerButton(
-                        icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        label = "Previous page",
-                        enabled = pickerPage > 0
-                    ) { pickerPage = (pickerPage - 1).coerceAtLeast(0); focusAsset = null }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            "Page ${pickerPage + 1} of $pageCount",
-                            color = c.text,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text("${filteredIcons.size} icons", color = c.textDim, fontSize = 9.sp)
+                    Spacer(Modifier.weight(1f))
+                    val arrowMod = Modifier.size(30.dp)
+                    PagerButton(icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft, label = "Previous page", enabled = pickerPage > 0, modifier = arrowMod) {
+                        pickerPage = (pickerPage - 1).coerceAtLeast(0); focusAsset = null
                     }
-                    PagerButton(
-                        icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        label = "Next page",
-                        enabled = pickerPage < pageCount - 1
-                    ) { pickerPage = (pickerPage + 1).coerceAtMost(pageCount - 1); focusAsset = null }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    for (p in 0 until pageCount) {
-                        Box(
-                            modifier = Modifier
-                                .height(4.dp)
-                                .weight(1f)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(if (p == pickerPage) c.primary else c.border)
-                        )
+                    Text("${pickerPage + 1} / $pageCount", color = c.text, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    PagerButton(icon = Icons.AutoMirrored.Filled.KeyboardArrowRight, label = "Next page", enabled = pickerPage < pageCount - 1, modifier = arrowMod) {
+                        pickerPage = (pickerPage + 1).coerceAtMost(pageCount - 1); focusAsset = null
                     }
                 }
+            }
 
+            @Composable
+            fun IconGrid(columns: Int, modifier: Modifier = Modifier) {
                 val start = pickerPage * ICONS_PER_PAGE
                 val pageIcons = filteredIcons.drop(start).take(ICONS_PER_PAGE)
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                    for (row in 0 until 4) {
+                val rows = ICONS_PER_PAGE / columns
+                Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    for (row in 0 until rows) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)
                         ) {
-                            for (col in 0 until ICON_COLUMNS) {
-                                val idx = row * ICON_COLUMNS + col
+                            for (col in 0 until columns) {
+                                val idx = row * columns + col
                                 val assetName = pageIcons.getOrNull(idx)
-                                val cellModifier = Modifier.weight(1f)
                                 if (assetName != null) {
                                     val bmp = remember(assetName) {
                                         runCatching {
@@ -297,19 +287,91 @@ fun UserProfileScreen(
                                     IconCell(
                                         bitmap = bmp,
                                         selected = assetName == currentAssetName,
-                                        modifier = cellModifier.then(if (idx == 0) Modifier.focusRequester(firstIconFocus) else Modifier),
+                                        modifier = Modifier.size(ICON_TILE).then(if (idx == 0) Modifier.focusRequester(firstIconFocus) else Modifier),
                                         onFocused = { focusAsset = assetName },
                                         onClick = { selectIcon(assetName) }
                                     )
+                                    if (idx == 0) {
+                                        // Prevent D-pad left/up from hopping unpredictably off the demo pane
+                                        // (focus search stays geometric between cells)
+                                    }
                                 } else {
-                                    Box(modifier = cellModifier.height(72.dp))
+                                    Box(modifier = Modifier.size(ICON_TILE))
                                 }
                             }
                         }
                     }
                 }
-                if (statusNote != null) {
-                    Text(statusNote ?: "", color = c.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+
+            BoxWithConstraints(modifier = Modifier.fillMaxSize().background(c.bg)) {
+                val wide = maxWidth >= 560.dp
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    // Header
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                        ProfileIconButton(
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            label = "Back to profile",
+                            modifier = Modifier.focusRequester(backFocus),
+                            onClick = { pickerOpen = false }
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Profile Picture", color = c.text, fontSize = 19.sp, fontWeight = FontWeight.Black)
+                            Text("${filteredIcons.size} Nintendo DS & 3DS home-screen icons", color = c.textMuted, fontSize = 10.sp)
+                        }
+                        if (statusNote != null) {
+                            Text(statusNote ?: "", color = c.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (wide) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            DemoPanel(modifier = Modifier.width(190.dp).fillMaxHeight(), compact = false)
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(c.surface)
+                                    .border(1.dp, c.border, RoundedCornerShape(20.dp))
+                                    .padding(7.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                PickerControls(fillWidth = true)
+                                IconGrid(columns = 4)
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).border(1.dp, c.border, RoundedCornerShape(18.dp)).padding(9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(11.dp)
+                        ) {
+                            DemoPanel(modifier = Modifier.weight(1f), compact = true)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text("${filteredIcons.size} DS & 3DS icons", color = c.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("Move focus to preview, A to use, B to go back.", color = c.textMuted, fontSize = 9.5.sp, lineHeight = 13.sp)
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(c.surface)
+                                .border(1.dp, c.border, RoundedCornerShape(20.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PickerControls(fillWidth = true)
+                            IconGrid(columns = 3)
+                        }
+                    }
                 }
             }
         } else {
@@ -513,12 +575,17 @@ private fun IconCell(
 ) {
     val c = FlipColors.current
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.035f else 1f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
+        label = "iconCellScale"
+    )
     Box(
         modifier = modifier
-            .height(74.dp)
-            .flipFocusOutline(focused = focused, cornerRadius = 16.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (focused) c.primary.copy(alpha = 0.13f) else c.surface)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .flipFocusOutline(focused = focused, cornerRadius = 14.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (focused) c.primary.copy(alpha = 0.12f) else c.surfaceElevated)
             .border(
                 width = if (selected) 2.dp else 1.dp,
                 color = when {
@@ -526,14 +593,14 @@ private fun IconCell(
                     selected -> c.primary.copy(alpha = 0.75f)
                     else -> c.border
                 },
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(14.dp)
             )
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused()
             }
             .flipControllerClick(onClickLabel = "Choose this profile icon") { onClick() }
-            .padding(11.dp),
+            .padding(10.dp),
         contentAlignment = Alignment.Center
     ) {
         if (bitmap != null) {
@@ -545,18 +612,18 @@ private fun IconCell(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            Icon(Icons.Default.Person, contentDescription = null, tint = c.textDim, modifier = Modifier.size(28.dp))
+            Icon(Icons.Default.Person, contentDescription = null, tint = c.textDim, modifier = Modifier.size(24.dp))
         }
         if (selected) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .size(16.dp)
+                    .size(15.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(c.primary),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Check, contentDescription = null, tint = c.onPrimary, modifier = Modifier.size(10.dp))
+                Icon(Icons.Default.Check, contentDescription = null, tint = c.onPrimary, modifier = Modifier.size(9.dp))
             }
         }
     }
@@ -567,22 +634,22 @@ private fun PagerButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     enabled: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val c = FlipColors.current
     var focused by remember { mutableStateOf(false) }
     Box(
-        modifier = Modifier
-            .size(38.dp)
-            .flipFocusOutline(focused = focused && enabled, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(11.dp))
-            .background(if (enabled) c.surface else c.surface.copy(alpha = 0.4f))
-            .border(1.dp, c.border, RoundedCornerShape(11.dp))
+        modifier = modifier
+            .flipFocusOutline(focused = focused && enabled, cornerRadius = 9.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (enabled) c.surfaceElevated else c.surfaceElevated.copy(alpha = 0.4f))
+            .border(1.dp, c.border, RoundedCornerShape(9.dp))
             .onFocusChanged { focused = it.isFocused }
             .flipControllerClick(enabled = enabled, onClickLabel = label) { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = label, tint = if (enabled) c.text else c.textDim, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = label, tint = if (enabled) c.text else c.textDim, modifier = Modifier.size(17.dp))
     }
 }
 
