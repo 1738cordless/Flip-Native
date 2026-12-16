@@ -1241,7 +1241,7 @@ private fun MenuChoiceChip(label: String, selected: Boolean, modifier: Modifier 
     ) {
         Text(
             label,
-            color = if (selected) Color.Black else FlipTextMuted,
+            color = if (selected) FlipColors.current.onPrimary else FlipTextMuted,
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Black,
             maxLines = 1
@@ -1380,7 +1380,7 @@ private fun MenuActionButton(
             contentDescription = null,
             tint = when {
                 !enabled -> FlipTextDim.copy(alpha = 0.6f)
-                primary -> Color.Black
+                primary -> FlipColors.current.onPrimary
                 else -> FlipText
             },
             modifier = Modifier.size(13.dp)
@@ -1390,7 +1390,7 @@ private fun MenuActionButton(
             label,
             color = when {
                 !enabled -> FlipTextDim.copy(alpha = 0.6f)
-                primary -> Color.Black
+                primary -> FlipColors.current.onPrimary
                 else -> FlipText
             },
             fontSize = 9.5.sp,
@@ -1456,7 +1456,7 @@ private fun CleanToggleRow(
                 modifier = Modifier
                     .size(16.dp)
                     .clip(CircleShape)
-                    .background(if (checked) Color.Black else FlipTextDim)
+                    .background(if (checked) FlipColors.current.onPrimary else FlipTextDim)
             )
         }
     }

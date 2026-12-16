@@ -62,11 +62,11 @@ enum class ThemePreset(val id: String, val label: String, val blurb: String) {
 }
 
 private val MonoDark = FlipPalette(
-    bg = Color(0xFF000000), surface = Color(0xFF0D0D10), surfaceElevated = Color(0xFF17171C),
-    surfaceVariant = Color(0xFF222229), border = Color(0xFF27272E), borderStrong = Color(0xFF44444F),
+    bg = Color(0xFF050506), surface = Color(0xFF0E0E11), surfaceElevated = Color(0xFF17171C),
+    surfaceVariant = Color(0xFF212128), border = Color(0xFF26262E), borderStrong = Color(0xFF4A4A57),
     unsupportedBg = Color(0xFF040406), unsupportedBorder = Color(0xFF141418),
-    primary = Color(0xFFFFFFFF), onPrimary = Color(0xFF000000), text = Color(0xFFFFFFFF),
-    textMuted = Color(0xFFA1A1AA), textDim = Color(0xFF52525B), danger = Color(0xFFEF4444), isDark = true,
+    primary = Color(0xFFF7F7FA), onPrimary = Color(0xFF09090B), text = Color(0xFFFAFAFC),
+    textMuted = Color(0xFFA6A6B2), textDim = Color(0xFF5B5B68), danger = Color(0xFFF05A67), isDark = true,
     cartridgeShellTop = Color(0xFF3B3C46), cartridgeShellBottom = Color(0xFF16171C), cartridgeShellEdge = Color(0xFF4C4E5B),
     cartridgeLabel = Color(0xFFF5F5F7), cartridgeLabelBorder = Color(0xFFD2D2DA), cartridgeText = Color(0xFF141418),
     cartridgeTextDim = Color(0xFF6C6C77), cartridgeRimText = Color(0xFF9C9DA8), cartridgeBadge = Color(0xFFFFFFFF),
@@ -76,11 +76,11 @@ private val MonoDark = FlipPalette(
 )
 
 private val MonoLight = FlipPalette(
-    bg = Color(0xFFF6F6F7), surface = Color(0xFFFFFFFF), surfaceElevated = Color(0xFFEEEEF1),
-    surfaceVariant = Color(0xFFE4E4E8), border = Color(0xFFDCDCE2), borderStrong = Color(0xFFA1A1AA),
+    bg = Color(0xFFF5F5F7), surface = Color(0xFFFFFFFF), surfaceElevated = Color(0xFFECECF0),
+    surfaceVariant = Color(0xFFE1E1E7), border = Color(0xFFD7D7DF), borderStrong = Color(0xFF9E9EAC),
     unsupportedBg = Color(0xFF121215), unsupportedBorder = Color(0xFF242429),
-    primary = Color(0xFF09090B), onPrimary = Color(0xFFFFFFFF), text = Color(0xFF09090B),
-    textMuted = Color(0xFF52525B), textDim = Color(0xFF7A7A86), danger = Color(0xFFDC2626), isDark = false,
+    primary = Color(0xFF101014), onPrimary = Color(0xFFFFFFFF), text = Color(0xFF0B0B0F),
+    textMuted = Color(0xFF555564), textDim = Color(0xFF858593), danger = Color(0xFFD3384A), isDark = false,
     cartridgeShellTop = Color(0xFF3B3C46), cartridgeShellBottom = Color(0xFF16171C), cartridgeShellEdge = Color(0xFF4C4E5B),
     cartridgeLabel = Color(0xFFF5F5F7), cartridgeLabelBorder = Color(0xFFD2D2DA), cartridgeText = Color(0xFF141418),
     cartridgeTextDim = Color(0xFF6C6C77), cartridgeRimText = Color(0xFF9C9DA8), cartridgeBadge = Color(0xFFFFFFFF),
@@ -89,88 +89,91 @@ private val MonoLight = FlipPalette(
     cartridgeCoverFallbackBottom = Color(0xFF1B1E2C)
 )
 
+// Ice Blue: frosted glacier palette — deep blue-slate, pale ice accent, quiet steel borders
 private val IceDark = FlipPalette(
-    bg = Color(0xFF040A12), surface = Color(0xFF0A1522), surfaceElevated = Color(0xFF102234),
-    surfaceVariant = Color(0xFF17304A), border = Color(0xFF1C3A57), borderStrong = Color(0xFF3D76A3),
-    unsupportedBg = Color(0xFF03070D), unsupportedBorder = Color(0xFF0C1826),
-    primary = Color(0xFF8FDAFF), onPrimary = Color(0xFF021420), text = Color(0xFFECF8FF),
-    textMuted = Color(0xFF9DC6E0), textDim = Color(0xFF4E7794), danger = Color(0xFFFF6684), isDark = true,
-    cartridgeShellTop = Color(0xFF2C4660), cartridgeShellBottom = Color(0xFF0D1C2C), cartridgeShellEdge = Color(0xFF4B86B4),
-    cartridgeLabel = Color(0xFFEAF7FF), cartridgeLabelBorder = Color(0xFFBFE4FA), cartridgeText = Color(0xFF07151F),
-    cartridgeTextDim = Color(0xFF4E7994), cartridgeRimText = Color(0xFF9CCCE8), cartridgeBadge = Color(0xFF8FDAFF),
-    cartridgeUnsupportedShellTop = Color(0xFF122332), cartridgeUnsupportedShellBottom = Color(0xFF08121D),
-    cartridgeUnsupportedLabel = Color(0xFF1B344B), cartridgeCoverFallbackTop = Color(0xFF1E6A96),
-    cartridgeCoverFallbackBottom = Color(0xFF0B2B45)
+    bg = Color(0xFF050A11), surface = Color(0xFF0A121D), surfaceElevated = Color(0xFF101C2B),
+    surfaceVariant = Color(0xFF17293D), border = Color(0xFF1F354B), borderStrong = Color(0xFF456A88),
+    unsupportedBg = Color(0xFF03070C), unsupportedBorder = Color(0xFF0B1522),
+    primary = Color(0xFFB9E0F5), onPrimary = Color(0xFF06141F), text = Color(0xFFEEF6FC),
+    textMuted = Color(0xFF9FB8CC), textDim = Color(0xFF5A7489), danger = Color(0xFFE56B7A), isDark = true,
+    cartridgeShellTop = Color(0xFF273F55), cartridgeShellBottom = Color(0xFF0B1723), cartridgeShellEdge = Color(0xFF4B7594),
+    cartridgeLabel = Color(0xFFEAF4FB), cartridgeLabelBorder = Color(0xFFBED9EC), cartridgeText = Color(0xFF081722),
+    cartridgeTextDim = Color(0xFF53758D), cartridgeRimText = Color(0xFF9EBFD6), cartridgeBadge = Color(0xFFB9E0F5),
+    cartridgeUnsupportedShellTop = Color(0xFF102030), cartridgeUnsupportedShellBottom = Color(0xFF07111B),
+    cartridgeUnsupportedLabel = Color(0xFF1A3044), cartridgeCoverFallbackTop = Color(0xFF235A7C),
+    cartridgeCoverFallbackBottom = Color(0xFF0A2438)
 )
 
 private val IceLight = FlipPalette(
-    bg = Color(0xFFEDF7FE), surface = Color(0xFFFFFFFF), surfaceElevated = Color(0xFFE2F1FC),
-    surfaceVariant = Color(0xFFD4E9F9), border = Color(0xFFC2DDF1), borderStrong = Color(0xFF6DADD8),
+    bg = Color(0xFFEEF5FA), surface = Color(0xFFFFFFFF), surfaceElevated = Color(0xFFE3EEF7),
+    surfaceVariant = Color(0xFFD5E5F2), border = Color(0xFFC2D7E7), borderStrong = Color(0xFF7FA3BF),
     unsupportedBg = Color(0xFF0C1A25), unsupportedBorder = Color(0xFF1B3245),
-    primary = Color(0xFF0C7BB8), onPrimary = Color(0xFFFFFFFF), text = Color(0xFF082033),
-    textMuted = Color(0xFF3E6B88), textDim = Color(0xFF6B93AD), danger = Color(0xFFD92D58), isDark = false,
-    cartridgeShellTop = Color(0xFF2C4660), cartridgeShellBottom = Color(0xFF0D1C2C), cartridgeShellEdge = Color(0xFF4B86B4),
-    cartridgeLabel = Color(0xFFEAF7FF), cartridgeLabelBorder = Color(0xFFBFE4FA), cartridgeText = Color(0xFF07151F),
-    cartridgeTextDim = Color(0xFF4E7994), cartridgeRimText = Color(0xFF9CCCE8), cartridgeBadge = Color(0xFF0C7BB8),
-    cartridgeUnsupportedShellTop = Color(0xFF122332), cartridgeUnsupportedShellBottom = Color(0xFF08121D),
-    cartridgeUnsupportedLabel = Color(0xFF1B344B), cartridgeCoverFallbackTop = Color(0xFF1E6A96),
-    cartridgeCoverFallbackBottom = Color(0xFF0B2B45)
+    primary = Color(0xFF1F6C9E), onPrimary = Color(0xFFFFFFFF), text = Color(0xFF0C2133),
+    textMuted = Color(0xFF44657D), textDim = Color(0xFF7290A6), danger = Color(0xFFC93A52), isDark = false,
+    cartridgeShellTop = Color(0xFF273F55), cartridgeShellBottom = Color(0xFF0B1723), cartridgeShellEdge = Color(0xFF4B7594),
+    cartridgeLabel = Color(0xFFEAF4FB), cartridgeLabelBorder = Color(0xFFBED9EC), cartridgeText = Color(0xFF081722),
+    cartridgeTextDim = Color(0xFF53758D), cartridgeRimText = Color(0xFF9EBFD6), cartridgeBadge = Color(0xFF1F6C9E),
+    cartridgeUnsupportedShellTop = Color(0xFF102030), cartridgeUnsupportedShellBottom = Color(0xFF07111B),
+    cartridgeUnsupportedLabel = Color(0xFF1A3044), cartridgeCoverFallbackTop = Color(0xFF235A7C),
+    cartridgeCoverFallbackBottom = Color(0xFF0A2438)
 )
 
+// Midnight: ink-blue night with a soft periwinkle accent
 private val MidnightDark = FlipPalette(
-    bg = Color(0xFF07060F), surface = Color(0xFF100E1D), surfaceElevated = Color(0xFF19152E),
-    surfaceVariant = Color(0xFF241E42), border = Color(0xFF2C2550), borderStrong = Color(0xFF6052B0),
-    unsupportedBg = Color(0xFF05040B), unsupportedBorder = Color(0xFF141024),
-    primary = Color(0xFFB5A8FF), onPrimary = Color(0xFF120A2E), text = Color(0xFFF2EEFF),
-    textMuted = Color(0xFFA79FCB), textDim = Color(0xFF625B84), danger = Color(0xFFF45C7C), isDark = true,
-    cartridgeShellTop = Color(0xFF34314F), cartridgeShellBottom = Color(0xFF151226), cartridgeShellEdge = Color(0xFF5A4FA0),
-    cartridgeLabel = Color(0xFFF3EFFF), cartridgeLabelBorder = Color(0xFFD3C9FF), cartridgeText = Color(0xFF140F2B),
-    cartridgeTextDim = Color(0xFF625B84), cartridgeRimText = Color(0xFFB2A7E8), cartridgeBadge = Color(0xFFB5A8FF),
-    cartridgeUnsupportedShellTop = Color(0xFF19152C), cartridgeUnsupportedShellBottom = Color(0xFF0B0917),
-    cartridgeUnsupportedLabel = Color(0xFF241E42), cartridgeCoverFallbackTop = Color(0xFF4C3E9C),
-    cartridgeCoverFallbackBottom = Color(0xFF1B1638)
+    bg = Color(0xFF06070D), surface = Color(0xFF0C0F1A), surfaceElevated = Color(0xFF141A2B),
+    surfaceVariant = Color(0xFF1C253C), border = Color(0xFF26314C), borderStrong = Color(0xFF556A9E),
+    unsupportedBg = Color(0xFF04050A), unsupportedBorder = Color(0xFF101525),
+    primary = Color(0xFFB4C2FF), onPrimary = Color(0xFF0C1230), text = Color(0xFFF0F2FF),
+    textMuted = Color(0xFF9DA7C8), textDim = Color(0xFF5A6585), danger = Color(0xFFE86A82), isDark = true,
+    cartridgeShellTop = Color(0xFF2E3654), cartridgeShellBottom = Color(0xFF12172A), cartridgeShellEdge = Color(0xFF5469A3),
+    cartridgeLabel = Color(0xFFEEF0FF), cartridgeLabelBorder = Color(0xFFC8CEFA), cartridgeText = Color(0xFF0F142C),
+    cartridgeTextDim = Color(0xFF586288), cartridgeRimText = Color(0xFFA6B1E3), cartridgeBadge = Color(0xFFB4C2FF),
+    cartridgeUnsupportedShellTop = Color(0xFF171C30), cartridgeUnsupportedShellBottom = Color(0xFF090C17),
+    cartridgeUnsupportedLabel = Color(0xFF212A47), cartridgeCoverFallbackTop = Color(0xFF3F4B94),
+    cartridgeCoverFallbackBottom = Color(0xFF171C3B)
 )
 
 private val MidnightLight = FlipPalette(
-    bg = Color(0xFFF3F0FC), surface = Color(0xFFFFFFFF), surfaceElevated = Color(0xFFE9E4FA),
-    surfaceVariant = Color(0xFFDCD4F6), border = Color(0xFFCFC5EF), borderStrong = Color(0xFF8373D2),
-    unsupportedBg = Color(0xFF151228), unsupportedBorder = Color(0xFF2A2348),
-    primary = Color(0xFF5442B8), onPrimary = Color(0xFFFFFFFF), text = Color(0xFF171224),
-    textMuted = Color(0xFF5A5180), textDim = Color(0xFF857DA6), danger = Color(0xFFD83258), isDark = false,
-    cartridgeShellTop = Color(0xFF34314F), cartridgeShellBottom = Color(0xFF151226), cartridgeShellEdge = Color(0xFF5A4FA0),
-    cartridgeLabel = Color(0xFFF3EFFF), cartridgeLabelBorder = Color(0xFFD3C9FF), cartridgeText = Color(0xFF140F2B),
-    cartridgeTextDim = Color(0xFF625B84), cartridgeRimText = Color(0xFFB2A7E8), cartridgeBadge = Color(0xFF5442B8),
-    cartridgeUnsupportedShellTop = Color(0xFF19152C), cartridgeUnsupportedShellBottom = Color(0xFF0B0917),
-    cartridgeUnsupportedLabel = Color(0xFF241E42), cartridgeCoverFallbackTop = Color(0xFF4C3E9C),
-    cartridgeCoverFallbackBottom = Color(0xFF1B1638)
+    bg = Color(0xFFF1F3FB), surface = Color(0xFFFFFFFF), surfaceElevated = Color(0xFFE6EAF7),
+    surfaceVariant = Color(0xFFD9DFF1), border = Color(0xFFC8D0E7), borderStrong = Color(0xFF7D8DC2),
+    unsupportedBg = Color(0xFF12152A), unsupportedBorder = Color(0xFF272C4A),
+    primary = Color(0xFF3D55B8), onPrimary = Color(0xFFFFFFFF), text = Color(0xFF10152B),
+    textMuted = Color(0xFF4B577C), textDim = Color(0xFF7A86A8), danger = Color(0xFFC93355), isDark = false,
+    cartridgeShellTop = Color(0xFF2E3654), cartridgeShellBottom = Color(0xFF12172A), cartridgeShellEdge = Color(0xFF5469A3),
+    cartridgeLabel = Color(0xFFEEF0FF), cartridgeLabelBorder = Color(0xFFC8CEFA), cartridgeText = Color(0xFF0F142C),
+    cartridgeTextDim = Color(0xFF586288), cartridgeRimText = Color(0xFFA6B1E3), cartridgeBadge = Color(0xFF3D55B8),
+    cartridgeUnsupportedShellTop = Color(0xFF171C30), cartridgeUnsupportedShellBottom = Color(0xFF090C17),
+    cartridgeUnsupportedLabel = Color(0xFF212A47), cartridgeCoverFallbackTop = Color(0xFF3F4B94),
+    cartridgeCoverFallbackBottom = Color(0xFF171C3B)
 )
 
+// Aurora: quiet polar teal with a refined mint accent
 private val AuroraDark = FlipPalette(
-    bg = Color(0xFF030D0E), surface = Color(0xFF091A1B), surfaceElevated = Color(0xFF102A2B),
-    surfaceVariant = Color(0xFF17393A), border = Color(0xFF1D4647), borderStrong = Color(0xFF3C8A87),
-    unsupportedBg = Color(0xFF020909), unsupportedBorder = Color(0xFF0A1B1B),
-    primary = Color(0xFF6FF2D6), onPrimary = Color(0xFF02201C), text = Color(0xFFE7FFFB),
-    textMuted = Color(0xFF97CCC5), textDim = Color(0xFF4D7D78), danger = Color(0xFFFF6B78), isDark = true,
-    cartridgeShellTop = Color(0xFF2B4446), cartridgeShellBottom = Color(0xFF0C1D1F), cartridgeShellEdge = Color(0xFF4C9795),
-    cartridgeLabel = Color(0xFFEAFFFC), cartridgeLabelBorder = Color(0xFFBBF4EA), cartridgeText = Color(0xFF061C1B),
-    cartridgeTextDim = Color(0xFF4D7D78), cartridgeRimText = Color(0xFF95DAD0), cartridgeBadge = Color(0xFF6FF2D6),
-    cartridgeUnsupportedShellTop = Color(0xFF102626), cartridgeUnsupportedShellBottom = Color(0xFF071414),
-    cartridgeUnsupportedLabel = Color(0xFF1A3B3B), cartridgeCoverFallbackTop = Color(0xFF1F7C78),
-    cartridgeCoverFallbackBottom = Color(0xFF0A2F30)
+    bg = Color(0xFF050C0D), surface = Color(0xFF0A1618), surfaceElevated = Color(0xFF102224),
+    surfaceVariant = Color(0xFF173033), border = Color(0xFF1F3D40), borderStrong = Color(0xFF3F7C78),
+    unsupportedBg = Color(0xFF030A0A), unsupportedBorder = Color(0xFF0A1A1B),
+    primary = Color(0xFF93E6CF), onPrimary = Color(0xFF041B18), text = Color(0xFFECF9F6),
+    textMuted = Color(0xFF98C3BC), textDim = Color(0xFF567D78), danger = Color(0xFFE76C74), isDark = true,
+    cartridgeShellTop = Color(0xFF294144), cartridgeShellBottom = Color(0xFF0B1A1C), cartridgeShellEdge = Color(0xFF4B8681),
+    cartridgeLabel = Color(0xFFEBF8F5), cartridgeLabelBorder = Color(0xFFBFE6DE), cartridgeText = Color(0xFF071B19),
+    cartridgeTextDim = Color(0xFF527B75), cartridgeRimText = Color(0xFF9BCFC6), cartridgeBadge = Color(0xFF93E6CF),
+    cartridgeUnsupportedShellTop = Color(0xFF102324), cartridgeUnsupportedShellBottom = Color(0xFF071313),
+    cartridgeUnsupportedLabel = Color(0xFF1A3738), cartridgeCoverFallbackTop = Color(0xFF1F6B66),
+    cartridgeCoverFallbackBottom = Color(0xFF0A2A2A)
 )
 
 private val AuroraLight = FlipPalette(
-    bg = Color(0xFFECF9F7), surface = Color(0xFFFFFFFF), surfaceElevated = Color(0xFFDFF4F1),
-    surfaceVariant = Color(0xFFCDEBE7), border = Color(0xFFBCE1DC), borderStrong = Color(0xFF5DB5AE),
+    bg = Color(0xFFF0F8F6), surface = Color(0xFFFFFFFF), surfaceElevated = Color(0xFFE3F1EE),
+    surfaceVariant = Color(0xFFD5E9E5), border = Color(0xFFC2DDD8), borderStrong = Color(0xFF77ABA4),
     unsupportedBg = Color(0xFF0D1E1F), unsupportedBorder = Color(0xFF1E3A3B),
-    primary = Color(0xFF0C8F82), onPrimary = Color(0xFFFFFFFF), text = Color(0xFF06201F),
-    textMuted = Color(0xFF3E6F6B), textDim = Color(0xFF6C9B97), danger = Color(0xFFD6334C), isDark = false,
-    cartridgeShellTop = Color(0xFF2B4446), cartridgeShellBottom = Color(0xFF0C1D1F), cartridgeShellEdge = Color(0xFF4C9795),
-    cartridgeLabel = Color(0xFFEAFFFC), cartridgeLabelBorder = Color(0xFFBBF4EA), cartridgeText = Color(0xFF061C1B),
-    cartridgeTextDim = Color(0xFF4D7D78), cartridgeRimText = Color(0xFF95DAD0), cartridgeBadge = Color(0xFF0C8F82),
-    cartridgeUnsupportedShellTop = Color(0xFF102626), cartridgeUnsupportedShellBottom = Color(0xFF071414),
-    cartridgeUnsupportedLabel = Color(0xFF1A3B3B), cartridgeCoverFallbackTop = Color(0xFF1F7C78),
-    cartridgeCoverFallbackBottom = Color(0xFF0A2F30)
+    primary = Color(0xFF167A6E), onPrimary = Color(0xFFFFFFFF), text = Color(0xFF0B211F),
+    textMuted = Color(0xFF456E69), textDim = Color(0xFF759B96), danger = Color(0xFFC73A4D), isDark = false,
+    cartridgeShellTop = Color(0xFF294144), cartridgeShellBottom = Color(0xFF0B1A1C), cartridgeShellEdge = Color(0xFF4B8681),
+    cartridgeLabel = Color(0xFFEBF8F5), cartridgeLabelBorder = Color(0xFFBFE6DE), cartridgeText = Color(0xFF071B19),
+    cartridgeTextDim = Color(0xFF527B75), cartridgeRimText = Color(0xFF9BCFC6), cartridgeBadge = Color(0xFF167A6E),
+    cartridgeUnsupportedShellTop = Color(0xFF102324), cartridgeUnsupportedShellBottom = Color(0xFF071313),
+    cartridgeUnsupportedLabel = Color(0xFF1A3738), cartridgeCoverFallbackTop = Color(0xFF1F6B66),
+    cartridgeCoverFallbackBottom = Color(0xFF0A2A2A)
 )
 
 val DarkFlipPalette = MonoDark
@@ -218,19 +221,31 @@ object FlipColors {
         @Composable get() = LocalFlipPalette.current
 }
 
-// In-game dark overlay aliases remain monochrome so gameplay chrome stays neutral
-val FlipBg = MonoDark.bg
-val FlipSurface = MonoDark.surface
-val FlipSurfaceElevated = MonoDark.surfaceElevated
-val FlipSurfaceVariant = MonoDark.surfaceVariant
-val FlipBorder = MonoDark.border
-val FlipBorderStrong = MonoDark.borderStrong
-val FlipPrimary = MonoDark.primary
-val FlipSecondary = Color(0xFFD4D4D8)
-val FlipRed = MonoDark.danger
-val FlipText = MonoDark.text
-val FlipTextMuted = MonoDark.textMuted
-val FlipTextDim = MonoDark.textDim
+// Dynamic theme aliases — every screen and in-game overlay follows the active palette
+val FlipBg: Color
+    @Composable get() = FlipColors.current.bg
+val FlipSurface: Color
+    @Composable get() = FlipColors.current.surface
+val FlipSurfaceElevated: Color
+    @Composable get() = FlipColors.current.surfaceElevated
+val FlipSurfaceVariant: Color
+    @Composable get() = FlipColors.current.surfaceVariant
+val FlipBorder: Color
+    @Composable get() = FlipColors.current.border
+val FlipBorderStrong: Color
+    @Composable get() = FlipColors.current.borderStrong
+val FlipPrimary: Color
+    @Composable get() = FlipColors.current.primary
+val FlipSecondary: Color
+    @Composable get() = FlipColors.current.textMuted
+val FlipRed: Color
+    @Composable get() = FlipColors.current.danger
+val FlipText: Color
+    @Composable get() = FlipColors.current.text
+val FlipTextMuted: Color
+    @Composable get() = FlipColors.current.textMuted
+val FlipTextDim: Color
+    @Composable get() = FlipColors.current.textDim
 
 @Composable
 fun FlipNativeTheme(

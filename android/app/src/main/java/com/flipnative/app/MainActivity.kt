@@ -780,7 +780,8 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onOpenBuildLibrary = { showBuildLibraryState.value = true },
                                         onOpenButtonMapping = { showButtonMappingState.value = true },
-                                        onOpenUserProfile = { showUserProfileState.value = true }
+                                        onOpenUserProfile = { showUserProfileState.value = true },
+                                        onCheckForUpdates = { checkForUpdatesManual() }
                                     )
                                 }
                             }
@@ -831,6 +832,25 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    private fun checkForUpdatesManual() {
+        snackbarMessageState.value = "Checking for updates…"
+        lifecycleScope.launch {
+            UpdateManager.checkForUpdate()
+                .onSuccess { rel ->
+                    if (rel.isNewer) {
+                        availableUpdateState.value = rel
+                        showUpdaterSheetState.value = true
+                        snackbarMessageState.value = "Update available: ${rel.tagName}"
+                    } else {
+                        snackbarMessageState.value = "Flip Native v${BuildConfig.VERSION_NAME} is up to date"
+                    }
+                }
+                .onFailure {
+                    snackbarMessageState.value = "Update check failed — check your connection"
+                }
         }
     }
 

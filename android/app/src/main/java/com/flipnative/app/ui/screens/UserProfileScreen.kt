@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
@@ -89,6 +90,8 @@ fun UserProfileScreen(
     var draftName by remember { mutableStateOf(settings.playerName) }
     var pickerOpen by remember { mutableStateOf(false) }
     var pickerPage by remember { mutableIntStateOf(0) }
+    var iconFilter by remember { mutableStateOf("all") }
+    var focusAsset by remember { mutableStateOf<String?>(null) }
     var statusNote by remember { mutableStateOf<String?>(null) }
 
     val iconAssets = remember {
@@ -96,7 +99,16 @@ fun UserProfileScreen(
             context.assets.list("profile_icons")?.filter { it.endsWith(".png") }?.sorted() ?: emptyList()
         }.getOrDefault(emptyList())
     }
-    val pageCount = ((iconAssets.size + ICONS_PER_PAGE - 1) / ICONS_PER_PAGE).coerceAtLeast(1)
+    val filteredIcons = remember(iconAssets, iconFilter) {
+        when (iconFilter) {
+            "ds" -> iconAssets.filter { it.startsWith("ds_") }
+            "3ds" -> iconAssets.filter { it.startsWith("3ds_") }
+            else -> iconAssets
+        }
+    }
+    val pageCount = ((filteredIcons.size + ICONS_PER_PAGE - 1) / ICONS_PER_PAGE).coerceAtLeast(1)
+    LaunchedEffect(iconFilter) { pickerPage = 0; focusAsset = null }
+    LaunchedEffect(pageCount) { if (pickerPage >= pageCount) pickerPage = (pageCount - 1).coerceAtLeast(0) }
 
     BackHandler(enabled = editingName) { editingName = false }
     BackHandler(enabled = !editingName && pickerOpen) { pickerOpen = false }
@@ -131,13 +143,23 @@ fun UserProfileScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(c.bg)) {
         if (pickerOpen) {
+            val currentAssetName = remember(settings.userAvatarPath) {
+                settings.userAvatarPath?.substringAfterLast("profile_icon_", "")?.takeIf { it.startsWith("ds_") || it.startsWith("3ds_") }?.substringBeforeLast(".png")
+            }
+            val previewName = focusAsset ?: currentAssetName
+            val previewBitmap = remember(previewName) {
+                previewName?.let { n ->
+                    runCatching { context.assets.open("profile_icons/$n").use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
+                }
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(11.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Clean header
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                     ProfileIconButton(
                         icon = Icons.AutoMirrored.Filled.ArrowBack,
                         label = "Back to profile",
@@ -145,12 +167,75 @@ fun UserProfileScreen(
                         onClick = { pickerOpen = false }
                     )
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Profile Icon", color = c.text, fontSize = 19.sp, fontWeight = FontWeight.Black)
-                        Text("Nintendo DS & 3DS home-screen icons • ${iconAssets.size} available", color = c.textMuted, fontSize = 10.5.sp)
+                        Text("Profile Picture", color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                        Text("Choose a Nintendo DS or 3DS home-screen icon", color = c.textMuted, fontSize = 10.5.sp)
                     }
                 }
 
-                // Page controls
+                // Live preview card
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(c.surface)
+                        .border(1.dp, c.border, RoundedCornerShape(18.dp))
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(13.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(76.dp)
+                            .clip(RoundedCornerShape(21.dp))
+                            .background(c.surfaceElevated)
+                            .border(2.dp, c.primary.copy(alpha = 0.8f), RoundedCornerShape(21.dp))
+                            .padding(12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (previewBitmap != null) {
+                            Image(previewBitmap, contentDescription = "Preview", contentScale = ContentScale.Fit, filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Icon(Icons.Default.Person, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(38.dp))
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("LIVE PREVIEW", color = c.textDim, fontSize = 8.5.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                        Text(settings.playerName.ifBlank { "Player" }, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Black)
+                        val sourceLabel = when {
+                            previewName == null -> "No icon selected yet"
+                            previewName.startsWith("ds_") -> "Nintendo DS icon"
+                            else -> "Nintendo 3DS icon"
+                        }
+                        Text(sourceLabel, color = c.textMuted, fontSize = 10.5.sp)
+                        Text("Move focus to preview • press A to use", color = c.textDim, fontSize = 9.5.sp)
+                    }
+                }
+
+                // Source filter + page bar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    listOf("all" to "All", "ds" to "DS", "3ds" to "3DS").forEach { (id, label) ->
+                        val active = iconFilter == id
+                        var pillFocused by remember { mutableStateOf(false) }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
+                                .flipFocusOutline(focused = pillFocused, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(if (active) c.primary else c.surface)
+                                .border(1.dp, if (active) c.primary else c.border, RoundedCornerShape(11.dp))
+                                .onFocusChanged { pillFocused = it.isFocused }
+                                .flipControllerClick(onClickLabel = "Show $label icons") { iconFilter = id },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(label, color = if (active) c.onPrimary else c.textMuted, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 0.4.sp)
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -160,23 +245,36 @@ fun UserProfileScreen(
                         icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         label = "Previous page",
                         enabled = pickerPage > 0
-                    ) { pickerPage = (pickerPage - 1).coerceAtLeast(0) }
-                    Text(
-                        "PAGE ${pickerPage + 1} / $pageCount",
-                        color = c.textMuted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.9.sp
-                    )
+                    ) { pickerPage = (pickerPage - 1).coerceAtLeast(0); focusAsset = null }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            "Page ${pickerPage + 1} of $pageCount",
+                            color = c.text,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text("${filteredIcons.size} icons", color = c.textDim, fontSize = 9.sp)
+                    }
                     PagerButton(
                         icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         label = "Next page",
                         enabled = pickerPage < pageCount - 1
-                    ) { pickerPage = (pickerPage + 1).coerceAtMost(pageCount - 1) }
+                    ) { pickerPage = (pickerPage + 1).coerceAtMost(pageCount - 1); focusAsset = null }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    for (p in 0 until pageCount) {
+                        Box(
+                            modifier = Modifier
+                                .height(4.dp)
+                                .weight(1f)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(if (p == pickerPage) c.primary else c.border)
+                        )
+                    }
                 }
 
                 val start = pickerPage * ICONS_PER_PAGE
-                val pageIcons = iconAssets.drop(start).take(ICONS_PER_PAGE)
+                val pageIcons = filteredIcons.drop(start).take(ICONS_PER_PAGE)
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(9.dp)
@@ -196,11 +294,11 @@ fun UserProfileScreen(
                                             context.assets.open("profile_icons/$assetName").use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
                                         }.getOrNull()
                                     }
-                                    val isDs = assetName.startsWith("ds_")
                                     IconCell(
                                         bitmap = bmp,
-                                        badge = if (isDs) "DS" else "3DS",
+                                        selected = assetName == currentAssetName,
                                         modifier = cellModifier.then(if (idx == 0) Modifier.focusRequester(firstIconFocus) else Modifier),
+                                        onFocused = { focusAsset = assetName },
                                         onClick = { selectIcon(assetName) }
                                     )
                                 } else {
@@ -210,12 +308,6 @@ fun UserProfileScreen(
                         }
                     }
                 }
-                Text(
-                    "Use the D-pad to browse icons, A to choose, B to go back. Pages swap with the arrow buttons.",
-                    color = c.textDim,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp
-                )
                 if (statusNote != null) {
                     Text(statusNote ?: "", color = c.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
@@ -414,22 +506,34 @@ fun UserProfileScreen(
 @Composable
 private fun IconCell(
     bitmap: ImageBitmap?,
-    badge: String,
+    selected: Boolean,
     modifier: Modifier = Modifier,
+    onFocused: () -> Unit = {},
     onClick: () -> Unit
 ) {
     val c = FlipColors.current
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier = modifier
-            .height(72.dp)
+            .height(74.dp)
             .flipFocusOutline(focused = focused, cornerRadius = 16.dp, unfocusedColor = Color.Transparent)
             .clip(RoundedCornerShape(16.dp))
-            .background(if (focused) c.primary.copy(alpha = 0.14f) else c.surface)
-            .border(1.dp, if (focused) c.primary else c.border, RoundedCornerShape(16.dp))
-            .onFocusChanged { focused = it.isFocused }
+            .background(if (focused) c.primary.copy(alpha = 0.13f) else c.surface)
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = when {
+                    focused -> c.primary
+                    selected -> c.primary.copy(alpha = 0.75f)
+                    else -> c.border
+                },
+                shape = RoundedCornerShape(16.dp)
+            )
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
             .flipControllerClick(onClickLabel = "Choose this profile icon") { onClick() }
-            .padding(8.dp),
+            .padding(11.dp),
         contentAlignment = Alignment.Center
     ) {
         if (bitmap != null) {
@@ -443,17 +547,18 @@ private fun IconCell(
         } else {
             Icon(Icons.Default.Person, contentDescription = null, tint = c.textDim, modifier = Modifier.size(28.dp))
         }
-        Text(
-            badge,
-            color = c.textDim,
-            fontSize = 6.5.sp,
-            fontWeight = FontWeight.Black,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .clip(RoundedCornerShape(4.dp))
-                .background(c.surfaceElevated)
-                .padding(horizontal = 3.dp, vertical = 1.dp)
-        )
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(16.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(c.primary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Check, contentDescription = null, tint = c.onPrimary, modifier = Modifier.size(10.dp))
+            }
+        }
     }
 }
 

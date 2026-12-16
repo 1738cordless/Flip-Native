@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Gamepad
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
@@ -104,7 +106,8 @@ fun SettingsScreen(
     onOpenSetupWizard: () -> Unit,
     onOpenBuildLibrary: () -> Unit,
     onOpenButtonMapping: () -> Unit,
-    onOpenUserProfile: () -> Unit
+    onOpenUserProfile: () -> Unit,
+    onCheckForUpdates: () -> Unit = {}
 ) {
     val c = FlipColors.current
     var section by remember { mutableStateOf<SettingsHubSection?>(null) }
@@ -279,37 +282,93 @@ fun SettingsScreen(
                             }
                         }
                         SettingsGroup("Colour Presets") {
-                            var presetFocus by remember { mutableStateOf(false) }
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                com.flipnative.app.ui.theme.ThemePreset.entries.forEach { preset ->
-                                    val selected = com.flipnative.app.ui.theme.ThemePreset.fromId(settings.themePreset) == preset
-                                    val preview = com.flipnative.app.ui.theme.paletteFor(preset, settings.darkTheme)
-                                    var focused by remember { mutableStateOf(false) }
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .flipFocusOutline(focused = focused, cornerRadius = 13.dp, unfocusedColor = Color.Transparent)
-                                            .clip(RoundedCornerShape(13.dp))
-                                            .background(if (selected) preview.primary.copy(alpha = 0.12f) else c.bg)
-                                            .border(1.dp, if (selected) preview.primary.copy(alpha = 0.75f) else c.border, RoundedCornerShape(13.dp))
-                                            .onFocusChanged { focused = it.isFocused }
-                                            .flipControllerClick(onClickLabel = "Select ${preset.label} theme") {
-                                                onUpdateSettings(settings.copy(themePreset = preset.id))
-                                            }
-                                            .padding(horizontal = 11.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            listOf(preview.bg, preview.surfaceElevated, preview.primary).forEach { sw ->
-                                                Box(Modifier.size(18.dp).clip(RoundedCornerShape(5.dp)).background(sw).border(1.dp, c.border, RoundedCornerShape(5.dp)))
+                            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                val presets = com.flipnative.app.ui.theme.ThemePreset.entries
+                                for (row in 0 until 2) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+                                        for (col in 0 until 2) {
+                                            val preset = presets[row * 2 + col]
+                                            val selected = com.flipnative.app.ui.theme.ThemePreset.fromId(settings.themePreset) == preset
+                                            val preview = com.flipnative.app.ui.theme.paletteFor(preset, settings.darkTheme, settings.highContrastBorders)
+                                            var focused by remember { mutableStateOf(false) }
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .flipFocusOutline(focused = focused, cornerRadius = 16.dp, unfocusedColor = Color.Transparent)
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .background(preview.bg)
+                                                    .border(
+                                                        width = if (selected) 2.dp else 1.dp,
+                                                        color = when {
+                                                            focused -> preview.primary
+                                                            selected -> preview.primary.copy(alpha = 0.85f)
+                                                            else -> preview.border
+                                                        },
+                                                        shape = RoundedCornerShape(16.dp)
+                                                    )
+                                                    .onFocusChanged { focused = it.isFocused }
+                                                    .flipControllerClick(onClickLabel = "Select ${preset.label} theme") {
+                                                        onUpdateSettings(settings.copy(themePreset = preset.id))
+                                                    }
+                                                    .padding(9.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                // Miniature interface preview built from the real palette
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(72.dp)
+                                                        .clip(RoundedCornerShape(11.dp))
+                                                        .background(preview.bg)
+                                                        .border(1.dp, preview.border, RoundedCornerShape(11.dp))
+                                                        .padding(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                                ) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                        Box(Modifier.size(16.dp).clip(RoundedCornerShape(5.dp)).background(preview.primary))
+                                                        Box(Modifier.height(5.dp).weight(1f).clip(RoundedCornerShape(3.dp)).background(preview.text.copy(alpha = 0.85f)))
+                                                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(preview.surfaceElevated).border(1.dp, preview.border, RoundedCornerShape(3.dp)))
+                                                    }
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                        Column(
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .height(36.dp)
+                                                                .clip(RoundedCornerShape(8.dp))
+                                                                .background(preview.surface)
+                                                                .border(1.dp, preview.border, RoundedCornerShape(8.dp))
+                                                                .padding(5.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                                        ) {
+                                                            Box(Modifier.height(4.dp).fillMaxWidth(0.7f).clip(RoundedCornerShape(2.dp)).background(preview.text.copy(alpha = 0.75f)))
+                                                            Box(Modifier.height(3.dp).fillMaxWidth(0.45f).clip(RoundedCornerShape(2.dp)).background(preview.textMuted.copy(alpha = 0.7f)))
+                                                        }
+                                                        Column(
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .height(36.dp)
+                                                                .clip(RoundedCornerShape(8.dp))
+                                                                .background(preview.surfaceElevated)
+                                                                .border(1.dp, preview.border, RoundedCornerShape(8.dp))
+                                                                .padding(5.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                                        ) {
+                                                            Box(Modifier.height(4.dp).fillMaxWidth(0.55f).clip(RoundedCornerShape(2.dp)).background(preview.text.copy(alpha = 0.75f)))
+                                                            Box(Modifier.height(12.dp).fillMaxWidth(0.8f).clip(RoundedCornerShape(4.dp)).background(preview.primary))
+                                                        }
+                                                    }
+                                                }
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(preset.label, color = preview.text, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                                                        Text(preset.blurb, color = preview.textMuted, fontSize = 8.5.sp, lineHeight = 11.sp, maxLines = 2)
+                                                    }
+                                                    if (selected) {
+                                                        Icon(Icons.Default.Check, contentDescription = "Active theme", tint = preview.primary, modifier = Modifier.size(15.dp))
+                                                    }
+                                                }
                                             }
                                         }
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(preset.label, color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                                            Text(preset.blurb, color = c.textMuted, fontSize = 9.5.sp, maxLines = 2)
-                                        }
-                                        if (selected) Text("ACTIVE", color = preview.primary, fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
                                     }
                                 }
                             }
@@ -487,14 +546,24 @@ fun SettingsScreen(
                         ) { onOpenSetupWizard() }
                     }
 
-                    SettingsHubSection.ABOUT -> SettingsGroup("About") {
-                        Text("Flip Native v${BuildConfig.VERSION_NAME}", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Native Nintendo DS / DSi player for Android with an ARM64 JIT core, per-game profiles, native build compiler, save states, shaders and full controller navigation.",
-                            color = c.textMuted,
-                            fontSize = 11.5.sp,
-                            lineHeight = 16.sp
-                        )
+                    SettingsHubSection.ABOUT -> {
+                        SettingsGroup("Software Update") {
+                            SettingsActionRow(
+                                icon = Icons.Default.Refresh,
+                                title = "Check for Updates",
+                                description = "You are on Flip Native v${BuildConfig.VERSION_NAME} — tap to check GitHub for a newer release",
+                                onClick = onCheckForUpdates
+                            )
+                        }
+                        SettingsGroup("About") {
+                            Text("Flip Native v${BuildConfig.VERSION_NAME}", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Native Nintendo DS / DSi player for Android with an ARM64 JIT core, per-game profiles, native build compiler, save states, shaders and full controller navigation.",
+                                color = c.textMuted,
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(40.dp))
