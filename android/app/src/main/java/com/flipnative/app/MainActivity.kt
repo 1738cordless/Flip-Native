@@ -121,13 +121,15 @@ class MainActivity : ComponentActivity() {
     private var navKeyCode = 0
     private var navKeyHeld = false
     private var navAxisKey = 0
-    private val NAV_INITIAL_DELAY_MS = 320L
-    private val NAV_REPEAT_MS = 96L
+    private val NAV_INITIAL_DELAY_MS = 420L
+    private val NAV_REPEAT_MS = 150L
+    private var lastRawNavAt = 0L
     private val navRepeatTask = object : Runnable {
         override fun run() {
             if (navKeyCode == 0 || !isUiNavActive()) { stopNav(); return }
             sendNavKeyEvent(KeyEvent.ACTION_DOWN, navKeyCode, 1)
-            navHandler.postDelayed(this, NAV_REPEAT_MS)
+            val interval = if (activeGameState.value != null) 190L else NAV_REPEAT_MS
+            navHandler.postDelayed(this, interval)
         }
     }
 
@@ -440,7 +442,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settings by appSettingsState
-            FlipNativeTheme(darkTheme = settings.darkTheme) {
+            FlipNativeTheme(
+                darkTheme = settings.darkTheme,
+                themePreset = com.flipnative.app.ui.theme.ThemePreset.fromId(settings.themePreset),
+                highContrastBorders = settings.highContrastBorders,
+                reduceMotion = settings.reduceMotion
+            ) {
                 val c = FlipColors.current
                 val snackbarHostState = remember { SnackbarHostState() }
                 val pendingMsg by snackbarMessageState
@@ -1079,6 +1086,10 @@ class MainActivity : ComponentActivity() {
         // D-pad never flies down a list. Analog stick still feeds controlled repeat steps.
         if (isUiNavActive() && isNavDpadKey(event.keyCode)) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                val nowMs = android.os.SystemClock.uptimeMillis()
+                val minGap = if (activeGameState.value != null) 110L else 45L
+                if (nowMs - lastRawNavAt < minGap) return true
+                lastRawNavAt = nowMs
                 return super.dispatchKeyEvent(event)
             }
             return true
@@ -1241,6 +1252,7 @@ class MainActivity : ComponentActivity() {
 
     private fun isUiNavActive(): Boolean {
         if (mappingActionState.value != null) return false
+        if (capturingGameButtonState.value != null) return false
         return if (activeGameState.value != null) {
             quickMenuOpenState.value
         } else {

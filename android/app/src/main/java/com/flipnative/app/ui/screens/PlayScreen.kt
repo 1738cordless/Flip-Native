@@ -3,7 +3,11 @@ package com.flipnative.app.ui.screens
 import android.graphics.BitmapFactory
 import android.view.MotionEvent
 import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -216,7 +220,7 @@ fun PlayScreen(
 
     LaunchedEffect(menuOpen, page) {
         if (menuOpen) {
-            delay(140)
+            delay(60)
             runCatching { menuFirstFocus.requestFocus() }
         }
     }
@@ -381,7 +385,15 @@ fun PlayScreen(
                                     Text(actionNote ?: "", color = FlipText, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
                             }
-                            when (page) {
+                            AnimatedContent(
+                                targetState = page,
+                                transitionSpec = {
+                                    (fadeIn(tween(170)) + slideInHorizontally(tween(190)) { it / 14 }) togetherWith
+                                        (fadeOut(tween(110)) + slideOutHorizontally(tween(140)) { -it / 18 })
+                                },
+                                label = "quickMenuPage"
+                            ) { activePage ->
+                            when (activePage) {
                                 MenuPage.HOME -> QuickMenuHome(
                                     game = game,
                                     profile = currentProfile,
@@ -457,6 +469,7 @@ fun PlayScreen(
                                     onApplyCheats = { text, enabled -> session.setCheats(text, enabled) }
                                 )
                             }
+                            }
                         }
                     }
                 }
@@ -475,23 +488,26 @@ private fun QuickMenuHeader(
     onExit: () -> Unit,
     onScreenshot: () -> Unit
 ) {
-    var backFocused by remember { mutableStateOf(false) }
-    var shotFocused by remember { mutableStateOf(false) }
+    val c = FlipColors.current
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (page != MenuPage.HOME) {
-                TopIconAction(icon = Icons.AutoMirrored.Filled.ArrowBack, label = "Back to menu", size = 42, onClick = onBack)
+                TopIconAction(icon = Icons.AutoMirrored.Filled.ArrowBack, label = "Back to menu", size = 44, onClick = onBack)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(page.title, color = c.text, fontWeight = FontWeight.Black, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(game.cleanTitle, color = c.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             } else {
                 Box(
                     modifier = Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(FlipBg)
-                        .border(1.dp, FlipBorderStrong, RoundedCornerShape(13.dp)),
+                        .size(62.dp)
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(c.surfaceElevated)
+                        .border(1.dp, c.borderStrong, RoundedCornerShape(15.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     if (game.icon != null) {
@@ -499,92 +515,64 @@ private fun QuickMenuHeader(
                             bitmap = game.icon.asImageBitmap(),
                             contentDescription = null,
                             filterQuality = FilterQuality.None,
-                            modifier = Modifier.fillMaxSize().padding(5.dp)
+                            modifier = Modifier.fillMaxSize().padding(6.dp)
                         )
                     } else {
-                        Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(26.dp))
+                        Icon(Icons.Default.VideogameAsset, contentDescription = null, tint = c.primary, modifier = Modifier.size(28.dp))
                     }
                 }
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = if (page == MenuPage.HOME) game.cleanTitle else page.title,
-                    color = FlipText,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 16.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (page == MenuPage.HOME) "${game.gameCode} • ${game.system}" else game.cleanTitle,
-                    color = FlipTextMuted,
-                    fontSize = 10.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            TopIconAction(icon = Icons.Default.Close, label = "Close menu", size = 40, onClick = onResume)
-        }
-        if (page == MenuPage.HOME) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .flipFocusOutline(focused = shotFocused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(FlipBg)
-                        .border(1.dp, FlipBorderStrong, RoundedCornerShape(12.dp))
-                        .onFocusChanged { shotFocused = it.isFocused }
-                        .flipControllerClick(onClickLabel = "Screenshot") { onScreenshot() }
-                        .padding(horizontal = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = FlipPrimary, modifier = Modifier.size(17.dp))
-                    Text("Screenshot", color = FlipText, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = game.cleanTitle,
+                        color = c.text,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 18.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${game.gameCode} • ${game.system}",
+                        color = c.textMuted,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                TopMenuAction(
-                    label = "Resume",
-                    icon = Icons.Default.PlayArrow,
-                    primary = true,
-                    height = 44,
-                    fontSize = 12f,
-                    focusRequester = focusRequester,
-                    modifier = Modifier.weight(1.15f),
-                    onClick = onResume
-                )
-                TopMenuAction(
-                    label = "Close",
-                    icon = Icons.AutoMirrored.Filled.ExitToApp,
-                    danger = true,
-                    height = 44,
-                    fontSize = 12f,
-                    modifier = Modifier.weight(1f),
-                    onClick = onExit
-                )
             }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TopMenuAction(
-                    label = "Resume",
-                    icon = Icons.Default.PlayArrow,
-                    primary = true,
-                    height = 40,
-                    fontSize = 11f,
-                    focusRequester = focusRequester,
-                    modifier = Modifier.weight(1f),
-                    onClick = onResume
-                )
-            }
+        }
+        // Action bar: Resume + Close side by side, then camera box (same size as X), then X
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            TopMenuAction(
+                label = "Resume",
+                icon = Icons.Default.PlayArrow,
+                primary = true,
+                height = 44,
+                fontSize = 12f,
+                focusRequester = focusRequester,
+                modifier = Modifier.weight(1.25f),
+                onClick = onResume
+            )
+            TopMenuAction(
+                label = "Close",
+                icon = Icons.AutoMirrored.Filled.ExitToApp,
+                danger = true,
+                height = 44,
+                fontSize = 12f,
+                modifier = Modifier.weight(1f),
+                onClick = onExit
+            )
+            TopIconAction(
+                icon = Icons.Default.PhotoCamera,
+                label = "Screenshot",
+                size = 44,
+                highlighted = true,
+                onClick = onScreenshot
+            )
+            TopIconAction(icon = Icons.Default.Close, label = "Close menu", size = 44, onClick = onResume)
         }
     }
 }
@@ -1274,15 +1262,16 @@ private fun TopMenuAction(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    val c = FlipColors.current
     val bgColor = when {
-        primary -> FlipPrimary
-        danger -> FlipRed
-        else -> FlipBg
+        primary -> c.primary
+        danger -> c.danger
+        else -> c.surface
     }
     val contentColor = when {
-        primary -> Color.Black
+        primary -> c.onPrimary
         danger -> Color.White
-        else -> FlipText
+        else -> c.text
     }
     Row(
         modifier = modifier
@@ -1291,7 +1280,7 @@ private fun TopMenuAction(
             .flipFocusOutline(focused = focused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
             .clip(RoundedCornerShape(12.dp))
             .background(bgColor)
-            .border(1.dp, if (primary) FlipPrimary else if (danger) FlipRed else FlipBorderStrong, RoundedCornerShape(12.dp))
+            .border(1.dp, if (primary) c.primary else if (danger) c.danger else c.borderStrong, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }
             .flipControllerClick(onClickLabel = label) { onClick() }
             .padding(horizontal = 10.dp),
@@ -1305,20 +1294,21 @@ private fun TopMenuAction(
 }
 
 @Composable
-private fun TopIconAction(icon: ImageVector, label: String, size: Int = 34, onClick: () -> Unit) {
+private fun TopIconAction(icon: ImageVector, label: String, size: Int = 34, highlighted: Boolean = false, onClick: () -> Unit) {
+    val c = FlipColors.current
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .size(size.dp)
             .flipFocusOutline(focused = focused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
             .clip(RoundedCornerShape(12.dp))
-            .background(FlipBg)
-            .border(1.dp, FlipBorderStrong, RoundedCornerShape(12.dp))
+            .background(if (highlighted) c.surfaceElevated else c.surface)
+            .border(1.dp, if (highlighted) c.primary.copy(alpha = 0.7f) else c.borderStrong, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }
             .flipControllerClick(onClickLabel = label) { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = label, tint = FlipText, modifier = Modifier.size((size * 0.42f).dp))
+        Icon(icon, contentDescription = label, tint = if (highlighted) c.primary else c.text, modifier = Modifier.size((size * 0.44f).dp))
     }
 }
 

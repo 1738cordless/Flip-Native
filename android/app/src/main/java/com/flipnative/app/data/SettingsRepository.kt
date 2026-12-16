@@ -15,6 +15,9 @@ class SettingsRepository(context: Context) {
     fun load(): AppSettings = AppSettings(
         setupVersion = prefs.getInt("setup_version", 0),
         darkTheme = prefs.getBoolean("dark_theme", true),
+        themePreset = prefs.getString("theme_preset", "monochrome") ?: "monochrome",
+        highContrastBorders = prefs.getBoolean("high_contrast_borders", false),
+        reduceMotion = prefs.getBoolean("reduce_motion", false),
         alwaysDirectLaunch = prefs.getBoolean("always_direct_launch", false),
         playerName = prefs.getString("player_name", "Player") ?: "Player",
         userAvatarPath = prefs.getString("user_avatar_path", null),
@@ -54,6 +57,9 @@ class SettingsRepository(context: Context) {
         prefs.edit()
             .putInt("setup_version", s.setupVersion)
             .putBoolean("dark_theme", s.darkTheme)
+            .putString("theme_preset", s.themePreset)
+            .putBoolean("high_contrast_borders", s.highContrastBorders)
+            .putBoolean("reduce_motion", s.reduceMotion)
             .putBoolean("always_direct_launch", s.alwaysDirectLaunch)
             .putString("player_name", s.playerName.take(10).ifBlank { "Player" })
             .putString("user_avatar_path", s.userAvatarPath)

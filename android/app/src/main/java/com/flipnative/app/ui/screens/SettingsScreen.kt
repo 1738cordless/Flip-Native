@@ -57,9 +57,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -72,6 +75,7 @@ import com.flipnative.app.model.AppSettings
 import com.flipnative.app.model.FastForwardMode
 import com.flipnative.app.ui.components.FlipKeyboard
 import com.flipnative.app.ui.components.flipControllerClick
+import com.flipnative.app.ui.components.flipControllerConfirm
 import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.theme.FlipColors
 
@@ -106,6 +110,14 @@ fun SettingsScreen(
     var section by remember { mutableStateOf<SettingsHubSection?>(null) }
     var search by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
+    val hubFocus = remember { FocusRequester() }
+    val sectionBackFocus = remember { FocusRequester() }
+    LaunchedEffect(section) {
+        kotlinx.coroutines.delay(80)
+        runCatching {
+            if (section == null) hubFocus.requestFocus() else sectionBackFocus.requestFocus()
+        }
+    }
 
     BackHandler(enabled = noteSearchActive(searchOpen)) {
         if (searchOpen) searchOpen = false else if (section != null) section = null
@@ -195,11 +207,12 @@ fun SettingsScreen(
                         }
                     }
                 } else {
-                    SettingsHubSection.entries.forEach { item ->
+                    SettingsHubSection.entries.forEachIndexed { idx, item ->
                         HubNavRow(
                             icon = item.icon,
                             title = item.title,
                             subtitle = item.subtitle,
+                            modifier = if (idx == 0) Modifier.focusRequester(hubFocus) else Modifier,
                             onClick = { section = item }
                         )
                     }
@@ -227,6 +240,7 @@ fun SettingsScreen(
                     Box(
                         modifier = Modifier
                             .size(36.dp)
+                            .focusRequester(sectionBackFocus)
                             .flipFocusOutline(focused = backFocused, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
                             .clip(RoundedCornerShape(11.dp))
                             .background(c.surface)
@@ -253,14 +267,65 @@ fun SettingsScreen(
                         )
                     }
 
-                    SettingsHubSection.APPEARANCE -> SettingsGroup("Appearance") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            ThemeTogglePill("Dark", Icons.Default.DarkMode, settings.darkTheme, Modifier.weight(1f)) {
-                                onUpdateSettings(settings.copy(darkTheme = true))
+                    SettingsHubSection.APPEARANCE -> {
+                        SettingsGroup("Theme") {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                ThemeTogglePill("Dark", Icons.Default.DarkMode, settings.darkTheme, Modifier.weight(1f)) {
+                                    onUpdateSettings(settings.copy(darkTheme = true))
+                                }
+                                ThemeTogglePill("Light", Icons.Default.LightMode, !settings.darkTheme, Modifier.weight(1f)) {
+                                    onUpdateSettings(settings.copy(darkTheme = false))
+                                }
                             }
-                            ThemeTogglePill("Light", Icons.Default.LightMode, !settings.darkTheme, Modifier.weight(1f)) {
-                                onUpdateSettings(settings.copy(darkTheme = false))
+                        }
+                        SettingsGroup("Colour Presets") {
+                            var presetFocus by remember { mutableStateOf(false) }
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                com.flipnative.app.ui.theme.ThemePreset.entries.forEach { preset ->
+                                    val selected = com.flipnative.app.ui.theme.ThemePreset.fromId(settings.themePreset) == preset
+                                    val preview = com.flipnative.app.ui.theme.paletteFor(preset, settings.darkTheme)
+                                    var focused by remember { mutableStateOf(false) }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .flipFocusOutline(focused = focused, cornerRadius = 13.dp, unfocusedColor = Color.Transparent)
+                                            .clip(RoundedCornerShape(13.dp))
+                                            .background(if (selected) preview.primary.copy(alpha = 0.12f) else c.bg)
+                                            .border(1.dp, if (selected) preview.primary.copy(alpha = 0.75f) else c.border, RoundedCornerShape(13.dp))
+                                            .onFocusChanged { focused = it.isFocused }
+                                            .flipControllerClick(onClickLabel = "Select ${preset.label} theme") {
+                                                onUpdateSettings(settings.copy(themePreset = preset.id))
+                                            }
+                                            .padding(horizontal = 11.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            listOf(preview.bg, preview.surfaceElevated, preview.primary).forEach { sw ->
+                                                Box(Modifier.size(18.dp).clip(RoundedCornerShape(5.dp)).background(sw).border(1.dp, c.border, RoundedCornerShape(5.dp)))
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(preset.label, color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                            Text(preset.blurb, color = c.textMuted, fontSize = 9.5.sp, maxLines = 2)
+                                        }
+                                        if (selected) Text("ACTIVE", color = preview.primary, fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
+                                    }
+                                }
                             }
+                        }
+                        SettingsGroup("Interface polish") {
+                            SettingsToggleRow(
+                                title = "High-Contrast Borders",
+                                subtitle = "Stronger outlines on cards, fields and focus rings",
+                                checked = settings.highContrastBorders
+                            ) { onUpdateSettings(settings.copy(highContrastBorders = it)) }
+                            HorizontalDivider(color = c.border)
+                            SettingsToggleRow(
+                                title = "Reduce Motion",
+                                subtitle = "Calms the focus swirl and 3D cartridge animation",
+                                checked = settings.reduceMotion
+                            ) { onUpdateSettings(settings.copy(reduceMotion = it)) }
                         }
                     }
 
@@ -505,11 +570,11 @@ fun SettingsScreen(
 private fun noteSearchActive(open: Boolean): Boolean = open
 
 @Composable
-private fun HubNavRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+private fun HubNavRow(icon: ImageVector, title: String, subtitle: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = FlipColors.current
     var focused by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .flipFocusOutline(focused = focused, cornerRadius = 14.dp, unfocusedColor = Color.Transparent)
             .clip(RoundedCornerShape(14.dp))
@@ -676,6 +741,7 @@ private fun FocusedOutlinedButton(
         modifier = modifier
             .flipFocusOutline(focused = focused, cornerRadius = 10.dp, unfocusedColor = Color.Transparent)
             .onFocusChanged { focused = it.isFocused }
+            .flipControllerConfirm(onClick = onClick)
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp))

@@ -104,8 +104,10 @@ import com.flipnative.app.model.GameEntry
 import com.flipnative.app.ui.components.DsCartridgeCover
 import com.flipnative.app.ui.components.EmptyDsCartridgeGlyph
 import com.flipnative.app.ui.components.FlipKeyboard
+import com.flipnative.app.ui.components.flipControllerConfirm
 import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.theme.FlipColors
+import com.flipnative.app.ui.theme.LocalFlipReduceMotion
 import kotlinx.coroutines.delay
 
 enum class LibraryFilter(val label: String) {
@@ -159,7 +161,7 @@ fun LibraryScreen(
     fun ensureCardFullyVisible(index: Int) {
         scope.launch {
             withFrameNanos { }
-            val margin = with(density) { 28.dp.toPx() }
+            val margin = with(density) { 40.dp.toPx() }
             var info = gridState.layoutInfo
             var item = info.visibleItemsInfo.firstOrNull { it.index == index }
             if (item == null) {
@@ -406,7 +408,7 @@ fun LibraryScreen(
                     state = gridState,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    contentPadding = PaddingValues(top = 26.dp, bottom = if (manageMode) 150.dp else 110.dp),
+                    contentPadding = PaddingValues(top = 36.dp, bottom = if (manageMode) 150.dp else 110.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     itemsIndexed(filtered, key = { _, game -> game.id }) { index, game ->
@@ -418,6 +420,7 @@ fun LibraryScreen(
                                 focusRequester = requester,
                                 selected = manageMode && isSelected,
                                 manageMode = manageMode,
+                                tiltSide = if (index % 2 == 0) -1f else 1f,
                                 onFocused = { ensureCardFullyVisible(index) },
                                 onClick = {
                                     if (manageMode) {
@@ -809,33 +812,45 @@ private fun LibraryCartridge(
     focusRequester: FocusRequester? = null,
     selected: Boolean = false,
     manageMode: Boolean = false,
+    tiltSide: Float = -1f,
     onFocused: () -> Unit = {},
     onClick: () -> Unit,
     onMenu: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    val reduceMotion = LocalFlipReduceMotion.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val active = (focused || hovered) && !manageMode
+    val active = (focused || hovered) && !manageMode && !reduceMotion
     val scale by animateFloatAsState(
-        targetValue = if (active) 1.055f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (active) 1.09f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow),
         label = "cartridgeFocusScale"
     )
     val lift by animateFloatAsState(
-        targetValue = if (active) -7f else 0f,
-        animationSpec = tween(170),
+        targetValue = if (active) -13f else 0f,
+        animationSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMediumLow),
         label = "cartridgeLift"
     )
     val tiltX by animateFloatAsState(
-        targetValue = if (active) 7f else 0f,
-        animationSpec = tween(190),
+        targetValue = if (active) 13f else 0f,
+        animationSpec = tween(200),
         label = "cartridgeTiltX"
     )
     val tiltY by animateFloatAsState(
-        targetValue = if (active) -4f else 0f,
-        animationSpec = tween(190),
+        targetValue = if (active) 8f * tiltSide else 0f,
+        animationSpec = tween(200),
         label = "cartridgeTiltY"
+    )
+    val roll by animateFloatAsState(
+        targetValue = if (active) 1.8f * tiltSide else 0f,
+        animationSpec = tween(200),
+        label = "cartridgeRoll"
+    )
+    val shadow by animateFloatAsState(
+        targetValue = if (active) 18f else 4f,
+        animationSpec = tween(190),
+        label = "cartridgeShadow"
     )
     val density = LocalDensity.current.density
 
@@ -850,7 +865,11 @@ private fun LibraryCartridge(
                 scaleY = scale
                 rotationX = tiltX
                 rotationY = tiltY
-                cameraDistance = 14f * density
+                rotationZ = roll
+                cameraDistance = 11f * density
+                shadowElevation = shadow * density
+                shape = RoundedCornerShape(7.dp)
+                clip = false
             }
             .hoverable(interaction)
             .fillMaxWidth()
@@ -868,6 +887,7 @@ private fun LibraryCartridge(
                 }
             }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .flipControllerConfirm(onClick = onClick)
             .onFocusChanged { state ->
                 focused = state.isFocused
                 if (state.isFocused) onFocused()

@@ -15,10 +15,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flipnative.app.model.*
+import com.flipnative.app.ui.components.flipControllerClick
+import com.flipnative.app.ui.components.flipControllerConfirm
 import com.flipnative.app.ui.theme.FlipColors
 
 @Composable
@@ -32,6 +36,11 @@ fun ProfileEditorScreen(
 ) {
     val c = FlipColors.current
     var profile by remember(game.gameCode) { mutableStateOf(game.profile) }
+    val backFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(80)
+        runCatching { backFocus.requestFocus() }
+    }
 
     Column(
         modifier = Modifier
@@ -42,7 +51,7 @@ fun ProfileEditorScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, modifier = Modifier.focusRequester(backFocus).flipControllerConfirm(onClick = onBack)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = c.text)
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -76,7 +85,7 @@ fun ProfileEditorScreen(
             if (profile.shadersEnabled) {
                 shaderProfiles.forEach { sp ->
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).flipControllerClick(onClickLabel = "Select ${sp.name}") { profile = profile.copy(shaderProfile = sp.id) },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         RadioButton(
@@ -95,7 +104,7 @@ fun ProfileEditorScreen(
         // Performance & Battery
         ConfigSection("Performance & Battery") {
             BatteryPerfMode.entries.forEach { mode ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().flipControllerClick(onClickLabel = "Select ${mode.label}") { profile = profile.copy(batteryMode = mode) }) {
                     RadioButton(
                         selected = profile.batteryMode == mode,
                         onClick = { profile = profile.copy(batteryMode = mode) }
@@ -122,7 +131,7 @@ fun ProfileEditorScreen(
 
         Button(
             onClick = { onSave(profile) },
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp).flipControllerConfirm { onSave(profile) },
             shape = RoundedCornerShape(12.dp)
         ) {
             Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -153,7 +162,7 @@ private fun ConfigSection(title: String, content: @Composable ColumnScope.() -> 
 private fun ConfigToggleRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val c = FlipColors.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().flipControllerClick(onClickLabel = title) { onChange(!checked) },
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -161,6 +170,6 @@ private fun ConfigToggleRow(title: String, subtitle: String, checked: Boolean, o
             Text(title, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Text(subtitle, color = c.textMuted, fontSize = 11.sp)
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }

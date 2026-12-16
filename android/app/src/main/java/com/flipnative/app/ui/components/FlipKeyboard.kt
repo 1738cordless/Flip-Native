@@ -2,6 +2,7 @@ package com.flipnative.app.ui.components
 
 import android.view.KeyEvent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -170,11 +171,10 @@ fun FlipKeyboard(
     fun moveVertical(delta: Int) {
         val nextRow = (safeRow + delta).coerceIn(0, rows.lastIndex)
         if (nextRow == safeRow) return
-        val oldLen = safeRowKeys.size
         val newLen = rows[nextRow].size
-        val ratio = if (oldLen <= 1) 0f else safeIndex.toFloat() / (oldLen - 1).toFloat()
+        // Keep the same visual column (clamped) so movement is predictable, never jumpy
         selRow = nextRow
-        selIndex = (ratio * (newLen - 1).toFloat()).roundToInt().coerceIn(0, newLen - 1)
+        selIndex = safeIndex.coerceIn(0, newLen - 1)
     }
 
     fun moveHorizontal(delta: Int) {
@@ -232,8 +232,8 @@ fun FlipKeyboard(
                 }
             }
             .focusable()
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(horizontal = 6.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         rows.forEachIndexed { rowIdx, rowKeys ->
             Row(
@@ -241,13 +241,13 @@ fun FlipKeyboard(
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 // Letter row 2 is slightly indented like a real keyboard
-                if (!symbols && rowIdx == 1) Spacer(Modifier.weight(0.5f))
+                if (!symbols && rowIdx == 1) Spacer(Modifier.weight(0.4f))
                 rowKeys.forEachIndexed { keyIdx, key ->
                     val selected = rowIdx == safeRow && keyIdx == safeIndex
                     KeyboardKeyBox(
                         key = key,
                         selected = selected,
-                        height = 40.dp,
+                        height = 43.dp,
                         modifier = Modifier.weight(key.weight)
                     ) {
                         selRow = rowIdx
@@ -255,7 +255,7 @@ fun FlipKeyboard(
                         key.onPress()
                     }
                 }
-                if (!symbols && rowIdx == 1) Spacer(Modifier.weight(0.5f))
+                if (!symbols && rowIdx == 1) Spacer(Modifier.weight(0.4f))
             }
         }
     }
@@ -270,19 +270,27 @@ private fun KeyboardKeyBox(
     onClick: () -> Unit
 ) {
     val c = FlipColors.current
-    val shape = RoundedCornerShape(8.dp)
-    val bg = if (key.accent) c.primary else c.surfaceElevated
-    val fg = if (key.accent) c.onPrimary else c.text
+    val shape = RoundedCornerShape(9.dp)
+    val bg = when {
+        selected -> c.primary
+        key.accent -> c.primary.copy(alpha = 0.9f)
+        else -> c.surfaceElevated
+    }
+    val fg = when {
+        selected || key.accent -> c.onPrimary
+        else -> c.text
+    }
     Box(
         modifier = modifier
             .height(height)
             .flipFocusOutline(
                 focused = selected,
-                cornerRadius = 8.dp,
+                cornerRadius = 9.dp,
                 unfocusedColor = if (key.accent) c.primary else c.border
             )
             .clip(shape)
             .background(bg)
+            .border(1.dp, if (selected) c.primary else c.border.copy(alpha = 0.6f), shape)
             .pointerInput(key.id, key.label) {
                 detectTapGestures(onTap = { onClick() })
             },

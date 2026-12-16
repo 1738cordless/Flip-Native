@@ -36,6 +36,7 @@ fun FlipBackButton(
             .clip(RoundedCornerShape(11.dp))
             .background(c.surface)
             .onFocusChanged { focused = it.isFocused }
+            .flipControllerConfirm(enabled = enabled, onClick = onClick)
             .focusable(enabled)
             .clickable(enabled = enabled, onClickLabel = "Back") { onClick() },
         contentAlignment = Alignment.Center

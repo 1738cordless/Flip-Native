@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +54,7 @@ import com.flipnative.app.model.hotkeyFor
 import com.flipnative.app.model.keyCodeDisplayName
 import com.flipnative.app.model.withDefaultHotkeys
 import com.flipnative.app.ui.components.FlipBackButton
+import com.flipnative.app.ui.components.flipControllerConfirm
 import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.theme.FlipColors
 
@@ -69,6 +73,12 @@ fun ControllerMappingScreen(
     onBack: () -> Unit
 ) {
     val c = FlipColors.current
+    val firstRowFocus = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(80)
+        runCatching { firstRowFocus.requestFocus() }
+    }
 
     BackHandler {
         if (captureAction == null) onBack()
@@ -152,6 +162,7 @@ fun ControllerMappingScreen(
                         title = desc.title,
                         description = desc.description,
                         keyLabel = keyCodeDisplayName(settings.hotkeyFor(desc.action)),
+                        focusRequester = if (desc == HOTKEY_DESCRIPTORS.first()) firstRowFocus else null,
                         onClick = { onBeginCapture(desc.action) }
                     )
                 }
@@ -269,6 +280,7 @@ private fun HotkeyRow(
     title: String,
     description: String,
     keyLabel: String,
+    focusRequester: FocusRequester? = null,
     onClick: () -> Unit
 ) {
     val c = FlipColors.current
@@ -276,6 +288,7 @@ private fun HotkeyRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .flipFocusOutline(
                 focused = focused,
                 cornerRadius = 14.dp,
@@ -284,6 +297,7 @@ private fun HotkeyRow(
             .clip(RoundedCornerShape(14.dp))
             .background(c.surface)
             .onFocusChanged { focused = it.isFocused }
+            .flipControllerConfirm(onClick = onClick)
             .focusable()
             .clickable(onClickLabel = "Remap $title") { onClick() }
             .padding(horizontal = 12.dp, vertical = 11.dp),
@@ -333,6 +347,7 @@ private fun ResetControlsButton(enabled: Boolean, onClick: () -> Unit) {
             .clip(RoundedCornerShape(11.dp))
             .background(c.surface)
             .onFocusChanged { focused = it.isFocused }
+            .flipControllerConfirm(enabled = enabled, onClick = onClick)
             .focusable(enabled)
             .clickable(enabled = enabled, onClickLabel = "Reset controls to defaults") { onClick() }
             .padding(horizontal = 10.dp),

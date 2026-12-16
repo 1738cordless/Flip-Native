@@ -115,6 +115,9 @@ data class GameEntry(
 data class AppSettings(
     val setupVersion: Int = 0,
     val darkTheme: Boolean = true,
+    val themePreset: String = "monochrome",
+    val highContrastBorders: Boolean = false,
+    val reduceMotion: Boolean = false,
     val alwaysDirectLaunch: Boolean = false,
     val playerName: String = "Player",
     val userAvatarPath: String? = null,
