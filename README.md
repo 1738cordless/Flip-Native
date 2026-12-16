@@ -7,7 +7,7 @@
 </p>
 
 <p>
-  <img alt="Release" src="https://img.shields.io/badge/release-0.1.23--alpha-FFFFFF?style=for-the-badge">
+  <img alt="Release" src="https://img.shields.io/badge/release-0.1.24--alpha-FFFFFF?style=for-the-badge">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android%208.0%2B%20(ARM64)-34D399?style=for-the-badge">
   <img alt="Systems" src="https://img.shields.io/badge/systems-DS%20%7C%20DSi--Enhanced-818CF8?style=for-the-badge">
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=for-the-badge">
@@ -23,7 +23,7 @@
 </div>
 
 > [!NOTE]
-> **Flip Native `0.1.23-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
+> **Flip Native `0.1.24-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
 
 ## Contents
 
@@ -100,7 +100,7 @@ Powered by an ARM64 JIT native C++ core, pre-warmed OpenGL ES 3.0 shader profile
 
 <!-- FLIPNATIVE begin: Supported games table generated from profiles/games.tsv -->
 
-Flip Native **0.1.23-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
+Flip Native **0.1.24-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
 
 | Game | Game Code | System | Shader Profile | Default Layout | Battery Profile | Status |
 |---|---|---|---|---|---|---|

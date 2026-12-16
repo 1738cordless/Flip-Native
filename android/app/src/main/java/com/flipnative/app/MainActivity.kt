@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -33,6 +34,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.border
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
@@ -52,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.ui.unit.dp
+import com.flipnative.app.ui.components.flipControllerClick
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
@@ -638,16 +645,38 @@ class MainActivity : ComponentActivity() {
                                         modifier = Modifier.focusRequester(settingsTabFocus)
                                     ) { activeSectionState.value = TopSection.SETTINGS }
 
-                                    TopNavPill(
-                                        icon = Icons.Default.Person,
-                                        label = "Profile",
-                                        selected = false
-                                    ) { showUserProfileState.value = true }
                                 }
 
-                                // Right: Built-in Time & Battery %
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                // Right: built-in time & battery %, then the profile avatar square on the far right
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     SystemStatusReadout()
+                                    val avatarPath = settings.userAvatarPath
+                                    val avatarBitmap = remember(avatarPath) {
+                                        avatarPath?.let { p -> runCatching { BitmapFactory.decodeFile(p)?.asImageBitmap() }.getOrNull() }
+                                    }
+                                    var avatarFocused by remember { mutableStateOf(false) }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .flipFocusOutline(focused = avatarFocused, cornerRadius = 9.dp, unfocusedColor = Color.Transparent)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(c.surface)
+                                            .border(1.dp, if (avatarFocused) c.primary else c.border, RoundedCornerShape(9.dp))
+                                            .onFocusChanged { avatarFocused = it.isFocused }
+                                            .flipControllerClick(onClickLabel = "Open user profile") { showUserProfileState.value = true },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (avatarBitmap != null) {
+                                            Image(
+                                                bitmap = avatarBitmap,
+                                                contentDescription = "User profile",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Icon(Icons.Default.Person, contentDescription = "User profile", tint = c.textMuted, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
                                 }
                             }
                         }
