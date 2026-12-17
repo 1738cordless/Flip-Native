@@ -52,6 +52,8 @@ object LogManager {
             appendLine("--- App Layer Logs ---")
             appLogs.forEach { appendLine(it) }
             appendLine()
+            appendLine(StaticCoreDiagnostics.buildReportSection())
+            appendLine()
             appendLine("--- Native DS/DSi Core & Builder Logs ---")
             appendLine(nativeDump.ifBlank { "(no native logs yet)" })
         }

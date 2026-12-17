@@ -103,6 +103,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import com.flipnative.app.BuildConfig
 import com.flipnative.app.data.BenchmarkHistory
 import com.flipnative.app.data.BenchmarkSnapshot
+import com.flipnative.app.data.StaticCoreDiagnostics
+import com.flipnative.app.data.StaticCoreStats
 import com.flipnative.app.engine.DsButton
 import com.flipnative.app.engine.DsScreenRenderer
 import com.flipnative.app.engine.FlipNativeBridge
@@ -149,6 +151,7 @@ fun PlayScreen(
     gamepadMapper: GamepadMapper,
     gamepadConnected: Boolean,
     settings: AppSettings,
+    onSetStaticCoreExperimental: (Boolean) -> Unit,
     shaderProfiles: List<ShaderProfile>,
     resolveShaderSource: (GameProfile) -> String,
     dualScreenActive: Boolean,
@@ -443,6 +446,8 @@ fun PlayScreen(
                                     game = game,
                                     profile = currentProfile,
                                     savedCount = slotSaved.count { it.value },
+                                    staticCoreEnabled = settings.staticCoreExperimental,
+                                    onDisableStaticCore = { onSetStaticCoreExperimental(false) },
                                     onOpenPage = { onMenuPageChange(it.name) },
                                     onScreenshot = {
                                         val ok = onScreenshot()
@@ -523,6 +528,8 @@ fun PlayScreen(
                                     game = game,
                                     profile = currentProfile,
                                     session = session,
+                                    staticCoreEnabled = settings.staticCoreExperimental,
+                                    onSetStaticCore = onSetStaticCoreExperimental,
                                     menuOpen = menuOpen,
                                     onShareBenchmark = onShareBenchmark
                                 )
@@ -651,6 +658,8 @@ private fun QuickMenuHome(
     game: GameEntry,
     profile: GameProfile,
     savedCount: Int,
+    staticCoreEnabled: Boolean,
+    onDisableStaticCore: () -> Unit,
     onOpenPage: (MenuPage) -> Unit,
     onScreenshot: () -> Unit,
     onShareLogs: () -> Unit
@@ -667,6 +676,36 @@ private fun QuickMenuHome(
     val tileHeight = if (compact) 56 else 88
     val rowGap = if (compact) 6.dp else 9.dp
     Column(verticalArrangement = Arrangement.spacedBy(rowGap), modifier = Modifier.fillMaxWidth()) {
+        if (staticCoreEnabled) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(FlipRed.copy(alpha = 0.12f))
+                    .border(1.dp, FlipRed.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    "STATIC CORE (EXPERIMENTAL) IS ON",
+                    color = FlipRed,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.6.sp
+                )
+                Text(
+                    "Verified ARM/Thumb blocks run as native ARM64 with automatic JIT fallback. If you see glitches, timing/audio problems or crashes, turn it off — the game goes back to the normal ARM64 JIT.",
+                    color = FlipText,
+                    fontSize = 8.5.sp,
+                    lineHeight = 11.sp
+                )
+                MenuActionButton(
+                    label = "TURN OFF STATIC CORE",
+                    icon = Icons.Default.Close,
+                    modifier = Modifier.fillMaxWidth()
+                ) { onDisableStaticCore() }
+            }
+        }
         for (row in 0 until 3) {
             Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 9.dp), modifier = Modifier.fillMaxWidth()) {
                 for (col in 0 until 2) {
@@ -1601,7 +1640,28 @@ private data class BenchmarkResult(
     val avgFrameMs: Double,
     val maxFrameMs: Double,
     val aotBefore: IntArray,
-    val aotAfter: IntArray
+    val aotAfter: IntArray,
+    val staticCoreEnabled: Boolean,
+    val staticBefore: StaticCoreStats,
+    val staticAfter: StaticCoreStats
+)
+
+/** One measured phase of the Static Core A/B smoke test (or a plain benchmark). */
+private data class PhaseSamples(
+    val avgFps: Float,
+    val minFps: Float,
+    val maxFps: Float,
+    val avgFrameMs: Double,
+    val maxFrameMs: Double,
+    val samples: Int,
+    val staticBefore: StaticCoreStats,
+    val staticAfter: StaticCoreStats
+)
+
+private data class StaticCoreSmokeResult(
+    val off: PhaseSamples,
+    val on: PhaseSamples,
+    val restoredEnabled: Boolean
 )
 
 private data class BenchmarkMetrics(
@@ -1766,6 +1826,9 @@ private fun buildBenchmarkReport(
     aotBefore: IntArray,
     aotAfter: IntArray,
     metrics: BenchmarkMetrics,
+    staticCoreEnabled: Boolean,
+    staticBefore: StaticCoreStats,
+    staticAfter: StaticCoreStats,
     baseline: BenchmarkSnapshot? = null
 ): String = buildString {
     val bootSource = if (game.isBuilt) "NATIVE BUILD" else "DIRECT ROM"
@@ -1834,6 +1897,23 @@ private fun buildBenchmarkReport(
     appendLine("Hinted cached blocks: ${aotAfter.getOrElse(0) { 0 }} (before: ${aotBefore.getOrElse(0) { 0 }})")
     appendLine("Hint coverage: ${fmtDec(coverageAfter, 2)}% (before: ${fmtDec(coverageBefore, 2)}%)")
     appendLine("Valid registered hints: ${aotAfter.getOrElse(2) { 0 }} (before: ${aotBefore.getOrElse(2) { 0 }})")
+    appendLine()
+    appendLine("--- Experimental Static Core (EXPERIMENTAL) ---")
+    if (staticCoreEnabled || staticAfter.enabled) {
+        val sd = StaticCoreDiagnostics.delta(staticBefore, staticAfter)
+        StaticCoreDiagnostics.formatRunLines(sd).forEach { appendLine(it) }
+        appendLine(
+            "Fallback ratio = dispatches routed back to the ARM64 JIT (unsupported codegen rejections + " +
+                "non-executable/error declines) over all dispatches offered to the static core. Numbers are " +
+                "per-run deltas of the native counters."
+        )
+    } else {
+        appendLine("Toggle: OFF (default) — ARM64 JIT path only; no static-core dispatches were recorded during this run.")
+    }
+    appendLine(
+        "Note: experimental hybrid static core with automatic JIT fallback; not full static recompilation. " +
+            "Host tests cover the pure codegen/cache/stats modules; on-device behavior is not verified by automated tests."
+    )
     appendLine()
     appendLine("--- Flip Native Scorecard (0-100) ---")
     appendLine("Smoothness: ${metrics.smoothnessScore} (avg FPS / target FPS; weight 35%)")
@@ -1905,11 +1985,54 @@ private fun buildBenchmarkReport(
     appendLine("Battery life and power draw figures are MODEL ESTIMATES from the transparent formula above, not hardware measurements. Real drain also depends on screen brightness, audio, wireless radios, thermals and battery age.")
 }
 
+/** Shareable report for the Static Core OFF-vs-ON smoke test. */
+private fun buildStaticCoreSmokeReport(
+    game: GameEntry,
+    profile: GameProfile,
+    result: StaticCoreSmokeResult
+): String = buildString {
+    val off = result.off
+    val on = result.on
+    val offDelta = StaticCoreDiagnostics.delta(off.staticBefore, off.staticAfter)
+    val onDelta = StaticCoreDiagnostics.delta(on.staticBefore, on.staticAfter)
+    appendLine("=== Flip Native Static Core A/B Smoke Test (EXPERIMENTAL) ===")
+    appendLine("Flip Native version: ${BuildConfig.VERSION_NAME}")
+    appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+    appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+    appendLine("Game: ${game.cleanTitle} (${game.gameCode}) • ${if (game.isBuilt) "NATIVE BUILD" else "DIRECT ROM"}")
+    appendLine("Profile: shader ${profile.shaderProfile}, battery ${profile.batteryMode.label}, frame limit ${profile.frameLimitFps} FPS")
+    appendLine()
+    appendLine("--- Method ---")
+    appendLine("Two consecutive 10s live captures in the same session: phase 1 with Static Core (Experimental) OFF, phase 2 with it ON.")
+    appendLine("Static-core counters are reset at the start of each phase. The original Static Core preference is restored after the test.")
+    appendLine()
+    appendLine("--- Results ---")
+    appendLine("Static Core OFF: avg ${fmtDec(off.avgFps.toDouble(), 2)} FPS, min ${fmtDec(off.minFps.toDouble(), 2)}, max ${fmtDec(off.maxFps.toDouble(), 2)}, avg frame ${fmtDec(off.avgFrameMs, 2)} ms, max frame ${fmtDec(off.maxFrameMs, 2)} ms (${off.samples} samples)")
+    appendLine("Static Core ON:  avg ${fmtDec(on.avgFps.toDouble(), 2)} FPS, min ${fmtDec(on.minFps.toDouble(), 2)}, max ${fmtDec(on.maxFps.toDouble(), 2)}, avg frame ${fmtDec(on.avgFrameMs, 2)} ms, max frame ${fmtDec(on.maxFrameMs, 2)} ms (${on.samples} samples)")
+    appendLine("Delta avg FPS (ON - OFF): ${fmtSigned((on.avgFps - off.avgFps).toDouble(), 2)}")
+    appendLine("Delta avg frame time (ON - OFF): ${fmtSigned(on.avgFrameMs - off.avgFrameMs, 2)} ms")
+    appendLine("Delta min FPS (ON - OFF): ${fmtSigned((on.minFps - off.minFps).toDouble(), 2)}")
+    appendLine()
+    appendLine("--- Static core counters (EXPERIMENTAL) ---")
+    appendLine("Phase OFF (toggle disabled):")
+    StaticCoreDiagnostics.formatRunLines(offDelta, "  ").forEach { appendLine(it) }
+    appendLine("  Dispatches recorded while off: ${offDelta.attempts} (expected 0)")
+    appendLine("Phase ON (toggle enabled):")
+    StaticCoreDiagnostics.formatRunLines(onDelta, "  ").forEach { appendLine(it) }
+    appendLine()
+    appendLine("--- Caveats ---")
+    appendLine("Static Core (Experimental) runs only a verified ARM/Thumb subset as native ARM64 blocks with automatic JIT fallback; it is not full static recompilation.")
+    appendLine("A single short capture is noisy (thermal state, scene content, background load). Host tests cover the pure codegen/cache/stats modules; on-device behavior is not verified by automated tests.")
+    appendLine("Static Core preference after test: ${if (result.restoredEnabled) "ON" else "OFF (default)"}")
+}
+
 @Composable
 private fun BenchmarkPage(
     game: GameEntry,
     profile: GameProfile,
     session: FlipSessionController,
+    staticCoreEnabled: Boolean,
+    onSetStaticCore: (Boolean) -> Unit,
     menuOpen: Boolean,
     onShareBenchmark: (String) -> Unit
 ) {
@@ -1922,6 +2045,7 @@ private fun BenchmarkPage(
     var liveFps by remember { mutableFloatStateOf(0f) }
     var liveFrameMs by remember { mutableStateOf(0.0) }
     var result by remember { mutableStateOf<BenchmarkResult?>(null) }
+    var smokeResult by remember { mutableStateOf<StaticCoreSmokeResult?>(null) }
     var capacityMah by remember { mutableIntStateOf(BENCH_DEFAULT_CAPACITY_MAH) }
     val context = LocalContext.current
     var baseline by remember(game.gameCode) {
@@ -1949,6 +2073,7 @@ private fun BenchmarkPage(
         job = scope.launch {
             try {
                 val aotBefore = runCatching { session.aotCoverage() }.getOrNull() ?: intArrayOf(0, 0, 0)
+                val staticBefore = runCatching { session.staticCoreStats() }.getOrNull() ?: StaticCoreStats()
                 val totalMs = 10_000L
                 val fpsSamples = ArrayList<Float>(40)
                 val msSamples = ArrayList<Double>(40)
@@ -1977,6 +2102,7 @@ private fun BenchmarkPage(
                 progress = 1f
                 runCatching { session.setPaused(true) }
                 val aotAfter = runCatching { session.aotCoverage() }.getOrNull() ?: aotBefore
+                val staticAfter = runCatching { session.staticCoreStats() }.getOrNull() ?: StaticCoreStats()
                 if (fpsSamples.isEmpty() || msSamples.isEmpty()) {
                     status = "No samples collected — the game must be running (not paused or fast-forwarding)"
                     return@launch
@@ -1996,7 +2122,10 @@ private fun BenchmarkPage(
                     avgFrameMs = avgFrameMs,
                     maxFrameMs = maxFrameMs,
                     aotBefore = aotBefore,
-                    aotAfter = aotAfter
+                    aotAfter = aotAfter,
+                    staticCoreEnabled = staticAfter.enabled,
+                    staticBefore = staticBefore,
+                    staticAfter = staticAfter
                 )
                 status = "Complete — ${fmtDec(avgFps.toDouble())} FPS average over ${durationSec}s (${fpsSamples.size} samples)"
             } catch (ce: CancellationException) {
@@ -2007,10 +2136,133 @@ private fun BenchmarkPage(
         }
     }
 
+    suspend fun measureStaticCorePhase(
+        durationMs: Long,
+        phaseLabel: String,
+        progressFrom: Float,
+        progressTo: Float
+    ): PhaseSamples? {
+        val staticBefore = runCatching { session.staticCoreStats() }.getOrNull() ?: StaticCoreStats()
+        val fpsSamples = ArrayList<Float>(40)
+        val msSamples = ArrayList<Double>(40)
+        val startedAt = System.nanoTime()
+        while (true) {
+            delay(250)
+            val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
+            if (elapsedMs >= durationMs) break
+            progress = progressFrom + (progressTo - progressFrom) * (elapsedMs.toFloat() / durationMs.toFloat())
+            val t = runCatching { session.getTelemetry() }.getOrNull() ?: continue
+            liveFps = t.fps
+            liveFrameMs = t.frameMs
+            status = if (elapsedMs < 1_000L) {
+                "$phaseLabel — warming up (${fmtDec(t.fps.toDouble())} FPS)"
+            } else {
+                "$phaseLabel — ${fmtDec(t.fps.toDouble())} FPS / ${fmtDec(t.frameMs, 2)} ms"
+            }
+            if (elapsedMs < 1_500L) continue
+            if (t.fastForward || t.paused) continue
+            if (t.fps <= 0f || t.frameMs <= 0.0) continue
+            fpsSamples.add(t.fps)
+            msSamples.add(t.frameMs)
+        }
+        if (fpsSamples.isEmpty() || msSamples.isEmpty()) return null
+        val staticAfter = runCatching { session.staticCoreStats() }.getOrNull() ?: StaticCoreStats()
+        return PhaseSamples(
+            avgFps = fpsSamples.average().toFloat(),
+            minFps = fpsSamples.minOrNull() ?: 0f,
+            maxFps = fpsSamples.maxOrNull() ?: 0f,
+            avgFrameMs = msSamples.average(),
+            maxFrameMs = msSamples.maxOrNull() ?: 0.0,
+            samples = fpsSamples.size,
+            staticBefore = staticBefore,
+            staticAfter = staticAfter
+        )
+    }
+
+    fun startStaticCoreSmokeTest() {
+        if (running) return
+        result = null
+        smokeResult = null
+        progress = 0f
+        running = true
+        val restoreEnabled = staticCoreEnabled
+        status = "Static Core smoke test — starting…"
+        runCatching { session.setPaused(false) }
+        job = scope.launch {
+            try {
+                status = "1/2 — Static Core OFF (baseline capture)…"
+                onSetStaticCore(false)
+                delay(500)
+                runCatching { session.resetStaticCoreStats() }
+                val off = measureStaticCorePhase(10_000L, "1/2 Static Core OFF", 0f, 0.5f)
+                if (off == null) {
+                    runCatching { session.setPaused(true) }
+                    status = "Smoke test stopped — no samples collected (game must be running, not paused or fast-forwarding)"
+                    return@launch
+                }
+                status = "2/2 — Static Core ON (experimental capture)…"
+                onSetStaticCore(true)
+                delay(500)
+                runCatching { session.resetStaticCoreStats() }
+                val on = measureStaticCorePhase(10_000L, "2/2 Static Core ON", 0.5f, 1f)
+                runCatching { session.setPaused(true) }
+                if (on == null) {
+                    status = "Smoke test stopped — no samples in the Static Core ON phase"
+                    return@launch
+                }
+                progress = 1f
+                smokeResult = StaticCoreSmokeResult(off, on, restoreEnabled)
+                status = "Smoke test complete — OFF ${fmtDec(off.avgFps.toDouble(), 2)} FPS vs ON " +
+                    "${fmtDec(on.avgFps.toDouble(), 2)} FPS (${fmtSigned((on.avgFps - off.avgFps).toDouble(), 2)}); " +
+                    "Static Core restored to ${if (restoreEnabled) "ON" else "OFF"}"
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                status = "Smoke test failed: ${t.javaClass.simpleName}: ${t.message}"
+            } finally {
+                // Always restore the preference the user had before the test,
+                // even on cancellation or error, and leave the game paused.
+                onSetStaticCore(restoreEnabled)
+                runCatching { session.setPaused(true) }
+                running = false
+            }
+        }
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 9.dp)
     ) {
+        if (staticCoreEnabled) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(FlipRed.copy(alpha = 0.12f))
+                    .border(1.dp, FlipRed.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    "STATIC CORE (EXPERIMENTAL) IS ON",
+                    color = FlipRed,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.6.sp
+                )
+                Text(
+                    "Benchmark results below include the experimental static core. If you see glitches, timing/audio problems or crashes, turn it off — the game goes back to the normal ARM64 JIT.",
+                    color = FlipText,
+                    fontSize = 8.5.sp,
+                    lineHeight = 11.sp
+                )
+                MenuActionButton(
+                    label = "TURN OFF STATIC CORE",
+                    icon = Icons.Default.Close,
+                    modifier = Modifier.fillMaxWidth()
+                ) { onSetStaticCore(false) }
+            }
+        }
         MenuSectionBox("Performance Lab") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2104,6 +2356,64 @@ private fun BenchmarkPage(
             }
         }
 
+        MenuSectionBox("Static Core Diagnostic (EXPERIMENTAL)") {
+            Text(
+                "Runs two consecutive 10 s captures in the same session — Static Core OFF, then ON — compares FPS and frame time, and reads the native static-core counters (executions, compilations, fallback ratio, cache). Your Static Core setting is restored afterwards.",
+                color = FlipTextMuted,
+                fontSize = 8.5.sp,
+                lineHeight = 11.sp
+            )
+            MenuActionButton(
+                label = when {
+                    running -> "DIAGNOSTIC RUNNING…"
+                    smokeResult != null -> "RUN A/B SMOKE TEST AGAIN"
+                    else -> "RUN STATIC CORE A/B SMOKE TEST (20s)"
+                },
+                icon = Icons.Default.Memory,
+                enabled = !running,
+                modifier = Modifier.fillMaxWidth()
+            ) { if (!running) startStaticCoreSmokeTest() }
+            smokeResult?.let { s ->
+                val offD = StaticCoreDiagnostics.delta(s.off.staticBefore, s.off.staticAfter)
+                val onD = StaticCoreDiagnostics.delta(s.on.staticBefore, s.on.staticAfter)
+                BenchmarkStatRow("OFF avg FPS (baseline)", fmtDec(s.off.avgFps.toDouble(), 2))
+                BenchmarkStatRow("ON avg FPS (experimental)", fmtDec(s.on.avgFps.toDouble(), 2))
+                BenchmarkStatRow(
+                    "Delta avg FPS (ON - OFF)",
+                    fmtSigned((s.on.avgFps - s.off.avgFps).toDouble(), 2)
+                )
+                BenchmarkStatRow(
+                    "Delta avg frame time",
+                    "${fmtSigned(s.on.avgFrameMs - s.off.avgFrameMs, 2)} ms"
+                )
+                BenchmarkStatRow("Off-phase static dispatches", "${offD.attempts} (expected 0)")
+                BenchmarkStatRow(
+                    "ON static executions",
+                    "${onD.executions} (${StaticCoreDiagnostics.fmtPercent(onD.executionPercent)} of attempts)"
+                )
+                BenchmarkStatRow("ON compilations", "${onD.compilations}")
+                BenchmarkStatRow(
+                    "ON fallback ratio",
+                    "${StaticCoreDiagnostics.fmtPercent(onD.jitFallbackPercent)} JIT-routed (unsupported ${onD.unsupported}, ${StaticCoreDiagnostics.fmtPercent(onD.unsupportedPercent)})"
+                )
+                BenchmarkStatRow(
+                    "ON block cache now",
+                    "${onD.cacheBlocks} blocks • ${StaticCoreDiagnostics.fmtBytes(onD.cacheBytes)}"
+                )
+                Text(
+                    "Restored setting: ${if (s.restoredEnabled) "Static Core ON" else "Static Core OFF (default)"}. A single 10 s capture is noisy — treat deltas as a smoke check, not a benchmark claim. Experimental and unverified by automated on-device tests.",
+                    color = FlipTextDim,
+                    fontSize = 8.sp,
+                    lineHeight = 10.5.sp
+                )
+                MenuActionButton(
+                    label = "SHARE SMOKE TEST REPORT",
+                    icon = Icons.Default.Share,
+                    modifier = Modifier.fillMaxWidth()
+                ) { onShareBenchmark(buildStaticCoreSmokeReport(game, profile, s)) }
+            }
+        }
+
         result?.let { r ->
             val m = computeBenchmarkMetrics(
                 profile = profile,
@@ -2128,6 +2438,9 @@ private fun BenchmarkPage(
                 aotBefore = r.aotBefore,
                 aotAfter = r.aotAfter,
                 metrics = m,
+                staticCoreEnabled = r.staticCoreEnabled,
+                staticBefore = r.staticBefore,
+                staticAfter = r.staticAfter,
                 baseline = baseline
             )
             val coveragePct = aotCoveragePercent(r.aotAfter)
@@ -2152,6 +2465,28 @@ private fun BenchmarkPage(
                 BenchmarkStatRow("Valid registered hints", "${r.aotAfter.getOrElse(2) { 0 }}")
                 BenchmarkStatRow("AOT hints (game)", "ARM9 ${game.arm9AotBlocks} / ARM7 ${game.arm7AotBlocks}")
                 BenchmarkStatRow("Static codegen", staticCodegenStatText(game))
+                BenchmarkStatRow(
+                    "Static Core (EXPERIMENTAL)",
+                    if (r.staticCoreEnabled) "ON — experimental" else "OFF — default (ARM64 JIT)"
+                )
+                if (r.staticCoreEnabled) {
+                    val sd = StaticCoreDiagnostics.delta(r.staticBefore, r.staticAfter)
+                    BenchmarkStatRow(
+                        "Static block executions",
+                        "${sd.executions} (${StaticCoreDiagnostics.fmtPercent(sd.executionPercent)} of attempts)"
+                    )
+                    BenchmarkStatRow("Static block compilations", "${sd.compilations}")
+                    BenchmarkStatRow(
+                        "Static fallback ratio",
+                        "${StaticCoreDiagnostics.fmtPercent(sd.jitFallbackPercent)} JIT-routed (unsupported ${sd.unsupported}, ${StaticCoreDiagnostics.fmtPercent(sd.unsupportedPercent)})"
+                    )
+                    BenchmarkStatRow(
+                        "Static block cache",
+                        "${sd.cacheBlocks} blocks • ${StaticCoreDiagnostics.fmtBytes(sd.cacheBytes)}"
+                    )
+                } else {
+                    BenchmarkStatRow("Static attempts this run", "0 — toggle off, ARM64 JIT only")
+                }
             }
 
             Row(

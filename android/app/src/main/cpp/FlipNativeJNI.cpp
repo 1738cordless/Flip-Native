@@ -6,6 +6,7 @@
 #include "FlipCoreEngine.h"
 #include "FlipLogger.h"
 #include "NdsRomAnalyzer.h"
+#include "StaticAot/StaticAotRuntime.h"
 
 #include <cstdint>
 
@@ -230,6 +231,42 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeSetMicBlow(JNIEnv*, jobjec
 JNIEXPORT void JNICALL
 Java_com_flipnative_app_engine_FlipNativeBridge_nativeSetStaticAotEnabled(JNIEnv*, jobject, jboolean enabled) {
     flip::SetStaticAotEnabled(enabled == JNI_TRUE);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeIsStaticAotEnabled(JNIEnv*, jobject) {
+    return flip::staticaot::IsStaticAotEnabled() ? JNI_TRUE : JNI_FALSE;
+}
+
+// Experimental static core diagnostics. Returns 12 longs:
+//   0 enabled (0/1), 1 executions, 2 compilations, 3 attempts,
+//   4 fallbacks, 5 unsupported, 6 boundary checkpoints, 7 memory operations,
+//   8 cache blocks, 9 cache bytes, 10 cache evictions, 11 cache invalidations.
+JNIEXPORT jlongArray JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeGetStaticAotStats(JNIEnv* env, jobject) {
+    const flip::staticaot::StaticAotStatsSnapshot s = flip::staticaot::StaticGetStats();
+    jlong vals[12] = {
+        s.enabled ? 1 : 0,
+        static_cast<jlong>(s.executions),
+        static_cast<jlong>(s.compilations),
+        static_cast<jlong>(s.attempts),
+        static_cast<jlong>(s.fallbacks),
+        static_cast<jlong>(s.unsupported),
+        static_cast<jlong>(s.checkpoints),
+        static_cast<jlong>(s.memoryOperations),
+        static_cast<jlong>(s.cacheBlocks),
+        static_cast<jlong>(s.cacheBytes),
+        static_cast<jlong>(s.cacheEvictions),
+        static_cast<jlong>(s.cacheInvalidations),
+    };
+    jlongArray out = env->NewLongArray(12);
+    if (out) env->SetLongArrayRegion(out, 0, 12, vals);
+    return out;
+}
+
+JNIEXPORT void JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeResetStaticAotStats(JNIEnv*, jobject) {
+    flip::staticaot::ResetStaticAotStats();
 }
 
 JNIEXPORT jboolean JNICALL

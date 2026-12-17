@@ -37,6 +37,7 @@
 #include "StaticAotRuntime.h"
 #include "StaticAotAlu.h"
 #include "StaticAotCache.h"
+#include "StaticAotStats.h"
 #include "StaticAotCodegen.h"
 #include "StaticAotHooks.h"
 
@@ -74,9 +75,9 @@ constexpr size_t kMaxCodeBytesPerBlock = 1024u * 1024u;
 constexpr size_t kMissSnapshotBytes = 16;
 
 std::atomic<bool> gEnabled{false};
-std::atomic<uint64_t> gExecutions{0};
-std::atomic<uint64_t> gCompilations{0};
-std::atomic<uint64_t> gMemoryOperations{0};
+// Lifetime dispatch-outcome / compilation / memory-op counters (header-only so
+// the host stats tests compile the same logic).
+StaticAotCounters gCounters;
 
 // Per-CPU mutex serialises static-AOT transitions for a given guest CPU and
 // guarantees an entry's executable memory cannot be unmapped while that CPU is
@@ -504,7 +505,7 @@ uint32_t StaticMemoryTrampoline(StaticCpuState* state, uint32_t rawOp,
         case StaticMemoryOp::Write32Sequential: cpu->DataWrite32S(addr, value); break;
     }
 
-    gMemoryOperations.fetch_add(1, std::memory_order_relaxed);
+    gCounters.RecordMemoryOperation();
     if (op == StaticMemoryOp::Read32 || op == StaticMemoryOp::Read32Sequential) {
         const uint32_t rotate = (addr & 3u) * 8u;
         if (rotate != 0u) result = (result >> rotate) | (result << (32u - rotate));
@@ -814,23 +815,58 @@ bool IsStaticAotEnabled() {
 }
 
 void ResetStaticAotStats() {
-    gExecutions.store(0, std::memory_order_relaxed);
-    gCompilations.store(0, std::memory_order_relaxed);
-    gMemoryOperations.store(0, std::memory_order_relaxed);
+    gCounters.Reset();
     std::lock_guard<std::mutex> lock(gCacheMutex);
     gCache.ResetStats();
 }
 
 uint64_t StaticBlockExecutions() {
-    return gExecutions.load(std::memory_order_relaxed);
+    return gCounters.Executions();
 }
 
 uint64_t StaticBlockCompilations() {
-    return gCompilations.load(std::memory_order_relaxed);
+    return gCounters.Compilations();
 }
 
 uint64_t StaticMemoryOperations() {
-    return gMemoryOperations.load(std::memory_order_relaxed);
+    return gCounters.MemoryOperations();
+}
+
+uint64_t StaticAttemptCount() {
+    return gCounters.Attempts();
+}
+
+uint64_t StaticFallbackCount() {
+    return gCounters.Fallbacks();
+}
+
+uint64_t StaticUnsupportedCount() {
+    return gCounters.Unsupported();
+}
+
+uint64_t StaticCheckpointCount() {
+    return gCounters.BoundaryCheckpoints();
+}
+
+StaticAotStatsSnapshot StaticGetStats() {
+    StaticAotStatsSnapshot s;
+    s.enabled = gEnabled.load(std::memory_order_acquire);
+    s.executions = gCounters.Executions();
+    s.compilations = gCounters.Compilations();
+    s.checkpoints = gCounters.BoundaryCheckpoints();
+    s.fallbacks = gCounters.Fallbacks();
+    s.unsupported = gCounters.Unsupported();
+    s.memoryOperations = gCounters.MemoryOperations();
+    s.attempts = s.executions + s.checkpoints + s.fallbacks + s.unsupported;
+    {
+        std::lock_guard<std::mutex> lock(gCacheMutex);
+        s.cacheBlocks = gCache.BlockCount();
+        s.cacheBytes = gCache.ByteCount();
+        const BlockCache::Stats& cs = gCache.GetStats();
+        s.cacheEvictions = cs.evictions + cs.missEvictions;
+        s.cacheInvalidations = cs.invalidations;
+    }
+    return s;
 }
 
 uint64_t StaticCacheBlockCount() {
@@ -854,14 +890,18 @@ uint64_t StaticCacheInvalidations() {
     return gCache.GetStats().invalidations;
 }
 
-bool TryRunStaticBlock(melonDS::ARM* cpu, uint32_t instrAddr, bool thumb) {
-    if (!gEnabled.load(std::memory_order_acquire)) return false;
+// Inner dispatch: runs one guest block (or declines). `outcome` classifies the
+// result for the diagnostics counters; the public TryRunStaticBlock wrapper
+// records the attempt and returns whether the caller must skip the JIT.
+static bool RunStaticBlockInternal(melonDS::ARM* cpu, uint32_t instrAddr, bool thumb,
+                                   StaticRunOutcome& outcome) {
 #if !defined(__aarch64__) || !defined(JIT_ENABLED)
     // Emitted blocks are AArch64 machine code; never try to execute them on
     // another host architecture, and never without the JIT's memory model.
     (void)cpu;
     (void)instrAddr;
     (void)thumb;
+    outcome = StaticRunOutcome::Unsupported;
     return false;
 #else
     if (!cpu) return false;
@@ -875,6 +915,7 @@ bool TryRunStaticBlock(melonDS::ARM* cpu, uint32_t instrAddr, bool thumb) {
     // TriggerIRQ returns immediately and execution continues), so it must not
     // spin here with zero cycles consumed.
     if (cpu->Halted || cpu->IdleLoop || (cpu->IRQ && !(cpu->CPSR & 0x80u))) {
+        outcome = StaticRunOutcome::BoundaryCheckpoint;
         return true;
     }
 
@@ -923,6 +964,7 @@ bool TryRunStaticBlock(melonDS::ARM* cpu, uint32_t instrAddr, bool thumb) {
 
     if (!entry && isMiss) {
         // Guest bytes are unchanged and codegen rejected this block.
+        outcome = StaticRunOutcome::Unsupported;
         return false;
     }
 
@@ -975,6 +1017,7 @@ bool TryRunStaticBlock(melonDS::ARM* cpu, uint32_t instrAddr, bool thumb) {
                                        std::memory_order_relaxed);
                 }
                 ApplyPageChanges(&jit, changes);
+                outcome = StaticRunOutcome::Unsupported;
             }
             return false;
         }
@@ -1026,7 +1069,7 @@ bool TryRunStaticBlock(melonDS::ARM* cpu, uint32_t instrAddr, bool thumb) {
             fresh.reset(); // releases the executable payload
             return false;
         }
-        gCompilations.fetch_add(1, std::memory_order_relaxed);
+        gCounters.RecordCompilation();
         entry = fresh;
       } catch (...) {
         return false;
@@ -1046,9 +1089,17 @@ bool TryRunStaticBlock(melonDS::ARM* cpu, uint32_t instrAddr, bool thumb) {
     }
     SyncFromState(state, cpu);
 
-    gExecutions.fetch_add(1, std::memory_order_relaxed);
+    outcome = StaticRunOutcome::Executed;
     return true;
 #endif
+}
+
+bool TryRunStaticBlock(melonDS::ARM* cpu, uint32_t instrAddr, bool thumb) {
+    if (!gEnabled.load(std::memory_order_acquire)) return false;
+    StaticRunOutcome outcome = StaticRunOutcome::Fallback;
+    const bool skipJit = RunStaticBlockInternal(cpu, instrAddr, thumb, outcome);
+    gCounters.RecordOutcome(outcome);
+    return skipJit;
 }
 
 } // namespace flip::staticaot

@@ -2,6 +2,8 @@ package com.flipnative.app.engine
 
 import android.graphics.Bitmap
 import com.flipnative.app.data.LogManager
+import com.flipnative.app.data.StaticCoreDiagnostics
+import com.flipnative.app.data.StaticCoreStats
 import com.flipnative.app.model.BatteryPerfMode
 import com.flipnative.app.model.GameEntry
 import java.nio.ByteBuffer
@@ -59,6 +61,10 @@ class FlipSessionController {
     fun isFastForward(): Boolean = fastForward.get()
     fun currentFrameSequence(): Long = frameSequence
     fun aotCoverage(): IntArray = runCatching { FlipNativeBridge.nativeGetAotCoverage() }.getOrNull() ?: intArrayOf(0, 0, 0)
+
+    /** Experimental static core diagnostics snapshot (never throws). */
+    fun staticCoreStats(): StaticCoreStats = StaticCoreDiagnostics.read()
+    fun resetStaticCoreStats() = StaticCoreDiagnostics.reset()
 
     fun setPaused(p: Boolean) {
         paused.set(p)

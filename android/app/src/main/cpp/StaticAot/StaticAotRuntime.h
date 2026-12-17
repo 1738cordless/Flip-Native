@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "StaticAotStats.h"
 #include "StaticAotTiming.h"
 
 namespace melonDS { class ARM; }
@@ -178,6 +179,20 @@ void ResetStaticAotStats();
 uint64_t StaticBlockExecutions();
 uint64_t StaticBlockCompilations();
 uint64_t StaticMemoryOperations();
+
+// Diagnostics: dispatch outcomes offered to the static core while enabled.
+// attempts = executions + checkpoints + unsupported + fallbacks. Unsupported
+// counts blocks codegen rejected (cached misses); fallbacks covers every other
+// decline (non-executable region, error). The caller runs the JIT for both
+// unsupported and fallback outcomes.
+uint64_t StaticAttemptCount();
+uint64_t StaticFallbackCount();
+uint64_t StaticUnsupportedCount();
+uint64_t StaticCheckpointCount();
+
+// Combined snapshot of the toggle state, counters and bounded block cache for
+// the Diagnostics report and Performance Lab (JNI nativeGetStaticAotStats).
+StaticAotStatsSnapshot StaticGetStats();
 
 // Diagnostics: bounded static block cache state (see StaticAotCache.h).
 uint64_t StaticCacheBlockCount();

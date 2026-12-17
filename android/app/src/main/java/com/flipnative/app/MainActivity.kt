@@ -564,6 +564,17 @@ class MainActivity : ComponentActivity() {
                         gamepadMapper = gamepadMapper,
                         gamepadConnected = gamepadConnectedState.value || gamepadActiveState.value,
                         settings = settings,
+                        onSetStaticCoreExperimental = { enabled ->
+                            val updated = appSettingsState.value.copy(staticCoreExperimental = enabled)
+                            appSettingsState.value = updated
+                            settingsRepo.save(updated)
+                            runCatching {
+                                FlipNativeBridge.nativeSetStaticAotEnabled(enabled)
+                            }.onFailure { t ->
+                                LogManager.w("App", "Static core preference not applied: ${t.javaClass.simpleName}: ${t.message}")
+                            }
+                            LogManager.i("StaticAot", "Static Core (Experimental) set ${if (enabled) "ON" else "OFF"} by user")
+                        },
                         shaderProfiles = profileRepo.getShaderProfiles(),
                         resolveShaderSource = { prof -> profileRepo.loadActiveShaderSource(prof) },
                         dualScreenActive = dualActive,

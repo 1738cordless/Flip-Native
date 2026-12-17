@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Gamepad
@@ -646,6 +647,36 @@ fun SettingsScreen(
                                             subtitle = "Compiles supported ARM/Thumb basic blocks to native ARM64 with per-instruction cycle accounting, IRQ/halt/exception checkpoints and a self-modifying-code-safe block cache, falling back to the existing ARM64 JIT for unsupported or non-executable code. Experimental and unverified on-device — may affect timing and stability.",
                                             checked = settings.staticCoreExperimental
                                         ) { onUpdateSettings(settings.copy(staticCoreExperimental = it)) }
+                                        if (settings.staticCoreExperimental) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(11.dp))
+                                                    .background(c.danger.copy(alpha = 0.10f))
+                                                    .border(1.dp, c.danger.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
+                                                    .padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    "EXPERIMENTAL STATIC CORE IS ON",
+                                                    color = c.danger,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Black,
+                                                    letterSpacing = 0.6.sp
+                                                )
+                                                Text(
+                                                    "Verified ARM/Thumb blocks run as native ARM64 with automatic JIT fallback; this is not full static recompilation and on-device behavior is not verified by automated tests. If you see glitches, timing or audio problems, save-state issues or crashes, turn it off to return to the normal ARM64 JIT immediately. The default is off.",
+                                                    color = c.text,
+                                                    fontSize = 11.sp,
+                                                    lineHeight = 15.sp
+                                                )
+                                                FocusedOutlinedButton(
+                                                    text = "Disable Static Core (return to ARM64 JIT)",
+                                                    icon = Icons.Default.Close,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) { onUpdateSettings(settings.copy(staticCoreExperimental = false)) }
+                                            }
+                                        }
                                     }
                                 }
 

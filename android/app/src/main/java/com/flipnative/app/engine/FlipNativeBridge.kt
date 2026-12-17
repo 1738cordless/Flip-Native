@@ -47,6 +47,9 @@ object FlipNativeBridge {
     ): Boolean
 
     external fun nativeSetStaticAotEnabled(enabled: Boolean)
+    external fun nativeIsStaticAotEnabled(): Boolean
+    external fun nativeGetStaticAotStats(): LongArray?
+    external fun nativeResetStaticAotStats()
 
     external fun nativeSetCheats(cheatText: String, enabled: Boolean)
     external fun nativeSetMicSource(mode: Int)
