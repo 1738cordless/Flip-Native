@@ -26,15 +26,39 @@
 2. Build; verify with `aapt2 dump badging`.
 3. Run `bash scripts/verify_toolchain.sh` and `bash scripts/verify_core_patch.sh`.
 4. Commit with `git -c core.safecrlf=false commit -m ...`; annotated tag with notes file; push `HEAD:main` and tag.
-5. Push auth (never print the token):
+5. Push auth (never print the token). Preferred path — the verified helper `scripts/release_push_helpers.sh` loads the token from `git credential fill` into `FLIP_TOKEN`, creates a throwaway mode-700 `GIT_ASKPASS` script (passed to git as a Windows-native path) that only reads that env var, sets `GH_TOKEN` for `gh`, and removes the askpass file on exit:
    ```bash
-   export FLIP_TOKEN=$(printf 'protocol=https\nhost=github.com\nusername=1738cordless\n\n' | GIT_TERMINAL_PROMPT=0 timeout 15 git credential fill 2>/dev/null | awk -F= '/^password=/{print $2}')
-   # create an executable GIT_ASKPASS script that echoes $FLIP_TOKEN, then:
-   export GIT_ASKPASS=<askpass script> GIT_TERMINAL_PROMPT=0
-   git push "https://1738cordless@github.com/1738cordless/Flip-Native.git" HEAD:main
-   git push "https://1738cordless@github.com/1738cordless/Flip-Native.git" refs/tags/vX.Y.Z-alpha
+   ./scripts/release_push_helpers.sh check             # credential fill + ls-remote + gh api user/scopes
+   ./scripts/release_push_helpers.sh push HEAD:main refs/tags/vX.Y.Z-alpha
+   ./scripts/release_push_helpers.sh verify-release vX.Y.Z-alpha X.Y.Z   # main + tag CI green, release asset present
    ```
-6. GitHub CLI auth uses `GH_TOKEN=$FLIP_TOKEN`; workflow `android-build.yml` builds APK and publishes prerelease on tags. Check `gh run list` / `gh run watch` and verify release asset exists.
+   Raw equivalent (verified from a fresh `bash` shell for the coder profile; never run with `set -x`):
+   ```bash
+   export FLIP_TOKEN=$(printf 'protocol=https\nhost=github.com\nusername=1738cordless\n\n' \
+     | GIT_TERMINAL_PROMPT=0 timeout 15 git credential fill 2>/dev/null \
+     | awk -F= '/^password=/{print substr($0, index($0,"=")+1)}')
+   [ -n "$FLIP_TOKEN" ] || { echo 'ERROR: no GitHub credential; ask Phat for credential setup'; exit 1; }
+   ASKPASS=$(mktemp "${TMPDIR:-/tmp}/flip-askpass.XXXXXX"); chmod 700 "$ASKPASS"
+   printf '#!/bin/sh\ncase "$1" in *Username*) echo 1738cordless ;; *) echo "$FLIP_TOKEN" ;; esac\n' > "$ASKPASS"
+   # Native Windows git cannot spawn an MSYS /tmp/... path: pass a native path.
+   export GIT_ASKPASS="$(cygpath -m "$ASKPASS" 2>/dev/null || echo "$ASKPASS")" GIT_TERMINAL_PROMPT=0
+   git -c credential.helper= push --dry-run https://github.com/1738cordless/Flip-Native.git HEAD:refs/heads/flip-native-auth-probe   # real auth proof, writes nothing
+   git -c credential.helper= push https://github.com/1738cordless/Flip-Native.git HEAD:main
+   git -c credential.helper= push https://github.com/1738cordless/Flip-Native.git refs/tags/vX.Y.Z-alpha
+   rm -f "$ASKPASS"
+   ```
+   Notes from the verified run:
+   - The remote URL carries no credentials and the token is only ever in the environment (the askpass script echoes `$FLIP_TOKEN`; it never contains the value).
+   - `-c credential.helper=` is required on every auth-using git command (`ls-remote` **and** `push`): it bypasses the OS credential manager (`manager` on this machine, which is what `git credential fill` reads from but which can pop a GUI prompt or hang in a headless worker shell) so `GIT_ASKPASS` answers directly. Without it `git push` hangs waiting on the credential manager.
+   - `git ls-remote` on this public repo succeeds **anonymously**, so it only proves transport — NOT that the token works. The auth proof is a `push --dry-run` (or the real push), which requires an authenticated user with push permission; `scripts/release_push_helpers.sh check` runs one automatically against a throwaway `flip-native-auth-probe` ref and writes nothing.
+   - On Windows/MSYS, `GIT_ASKPASS` must be a native path (`cygpath -m` → `C:/Users/.../Temp/flip-askpass.xxx`); passing the POSIX `/tmp/...` path makes native git fail with `cannot spawn /tmp/flip-askpass...: No such file or directory`.
+   - Pushing to an explicit URL does not update `refs/remotes/origin/*`; `git status` can still report "ahead N" after a successful push. Trust `ls-remote` and the CI run's `headSha`, not the stale tracking ref.
+6. GitHub CLI auth uses `GH_TOKEN=$FLIP_TOKEN` (verified: `gh auth status` reports account `1738cordless`, token scopes `gist, repo, workflow`; the missing `read:org` scope is harmless here). Workflow `android-build.yml` builds APK and publishes a prerelease on tags. Check `gh run list --limit 5`, watch with `gh run watch <id> --exit-status`, and verify the release asset with `gh release view <tag> --json url,isPrerelease,assets` or `scripts/release_push_helpers.sh verify-release <tag> <version>`.
+
+### If push auth fails (diagnose without exposing secrets)
+- `git credential fill` returns an empty password → the credential helper has no GitHub credential for this profile/shell. Safe fallback: **ask Phat** to run `git config --global credential.helper manager` and sign in to GitHub, or to add a PAT with `repo` + `workflow` scopes through the credential manager. Never paste a token into chat, a commit, a file in the repo, or a remote URL.
+- `git ls-remote`/`git push` fails with 403 / `Permission denied` → the stored token lacks the `repo` scope or belongs to another account. Diagnose with `gh api user --jq .login` and the `X-OAuth-Scopes` response header (`gh api -i user`); never print the token itself.
+- `gh` warns about missing `read:org` → expected for this personal repo; push, workflows and releases only need `repo` (+ `workflow` for `.github/` changes).
 
 ## Core submodule patch (IMPORTANT)
 `android/app/src/main/cpp/third_party/melonDS` is an upstream-pinned git submodule. Local changes inside it (currently `src/ARM.cpp`, `src/ARMJIT.h`, `src/ARMJIT.cpp`, `src/ARMJIT_Memory.h`, `src/ARMJIT_Memory.cpp`) are **not** part of the parent repo commit. They are stored in `android/app/src/main/cpp/patches/melonDS-flipnative.patch` and applied by `.github/workflows/android-build.yml` before Gradle build.
