@@ -21,3 +21,9 @@ Thumbs.db
 bios*.bin
 firmware*.bin
 nand*.bin
+
+# Signing material must stay outside the repository
+*.keystore
+*.jks
+*.p12
+signing.properties

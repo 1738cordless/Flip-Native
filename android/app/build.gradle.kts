@@ -1,3 +1,5 @@
+import java.util.Properties
+import java.io.FileInputStream
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -13,8 +15,8 @@ android {
         applicationId = "com.flipnative.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 46
-        versionName = "0.1.45"
+        versionCode = 47
+        versionName = "0.1.46"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -28,28 +30,41 @@ android {
         }
     }
 
-    // Persistent signing config shared across debug, release, and CI so in-app updates
-    // NEVER fail with "package conflicts with an existing package"
+    // Signing material lives outside the repository (and in GitHub Actions secrets for CI).
+    // Local builds read $HOME/.flipnative-signing/signing.properties or FLIP_SIGNING_PROPERTIES.
+    // If no private signing configuration exists, fall back to the standard Android debug key
+    // so builds still succeed without ever embedding credentials or a keystore in git.
+    val signingPropsFile = file(
+        System.getenv("FLIP_SIGNING_PROPERTIES")
+            ?: File(System.getProperty("user.home"), ".flipnative-signing/signing.properties").absolutePath
+    )
+    val signingProps = Properties()
+    val hasPrivateSigning = signingPropsFile.exists()
+    if (hasPrivateSigning) {
+        FileInputStream(signingPropsFile).use { signingProps.load(it) }
+    }
     signingConfigs {
-        create("flipNative") {
-            storeFile = file("flip-native.keystore")
-            storePassword = System.getenv("FLIP_KS_PASS") ?: "flipnative2026"
-            keyAlias = System.getenv("FLIP_KEY_ALIAS") ?: "flipnative"
-            keyPassword = System.getenv("FLIP_KEY_PASS") ?: "flipnative2026"
+        if (hasPrivateSigning) {
+            create("flipNative") {
+                storeFile = file(signingProps.getProperty("storeFile"))
+                storePassword = signingProps.getProperty("storePassword")
+                keyAlias = signingProps.getProperty("keyAlias")
+                keyPassword = signingProps.getProperty("keyPassword")
+            }
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("flipNative")
+            signingConfig = if (hasPrivateSigning) signingConfigs.getByName("flipNative") else signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
         }
         debug {
-            signingConfig = signingConfigs.getByName("flipNative")
+            signingConfig = if (hasPrivateSigning) signingConfigs.getByName("flipNative") else signingConfigs.getByName("debug")
         }
     }
 

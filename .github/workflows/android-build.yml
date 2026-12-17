@@ -43,6 +43,23 @@ jobs:
         with:
           gradle-version: 8.14.3
 
+      - name: Configure Flip Native signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.FLIP_NATIVE_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.FLIP_KS_PASS }}
+          KEY_PASS: ${{ secrets.FLIP_KEY_PASS }}
+          KEY_ALIAS: ${{ secrets.FLIP_KEY_ALIAS }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/signing"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/signing/flip-native-release.p12"
+          {
+            echo "storeFile=$RUNNER_TEMP/signing/flip-native-release.p12"
+            echo "storePassword=$KS_PASS"
+            echo "keyAlias=${KEY_ALIAS:-flipnative}"
+            echo "keyPassword=$KEY_PASS"
+          } > "$RUNNER_TEMP/signing/signing.properties"
+          echo "FLIP_SIGNING_PROPERTIES=$RUNNER_TEMP/signing/signing.properties" >> "$GITHUB_ENV"
+
       - name: Build Flip Native APK
         working-directory: android
         run: gradle :app:assembleDebug --no-daemon

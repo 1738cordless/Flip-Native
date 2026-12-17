@@ -1479,11 +1479,9 @@ class MainActivity : ComponentActivity() {
                 navStickArmFrames = 0
                 return true
             }
-            // Require a few consecutive deflected frames: one clean push = exactly one step.
-            if (navStickArmFrames < NAV_STICK_ARM_FRAMES) {
-                navStickArmFrames++
-                return true
-            }
+            // Require NAV_STICK_ARM_FRAMES consecutive deflected frames (count includes this one).
+            navStickArmFrames++
+            if (navStickArmFrames < NAV_STICK_ARM_FRAMES) return true
             if (navKeyCode != 0) {
                 // A key from another source is still held; wait for a neutral stick.
                 return true

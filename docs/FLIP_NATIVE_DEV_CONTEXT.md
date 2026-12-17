@@ -21,6 +21,7 @@
 - No Android device/emulator is attached on this machine; validate codegen on host with Unicorn 2.1.4 (`E:/Hermes/profiles/designer/cache/scratch/aotvenv/Scripts/python.exe`), Kotlin/native compile, and CI. State unverified on-device behavior honestly.
 
 ## Release / git flow
+- Kanban workers: coder/reviewer profiles are configured with `approvals.single_query_mode: approve` so one-shot worker runs can push to git; always verify push/CI/release asset and never print tokens.
 1. Bump `versionCode`/`versionName` in `android/app/build.gradle.kts`, update `profiles/VERSION`, `README.md` version/changelog.
 2. Build; verify with `aapt2 dump badging`.
 3. Commit with `git -c core.safecrlf=false commit -m ...`; annotated tag with notes file; push `HEAD:main` and tag.
@@ -39,7 +40,7 @@
 - After editing anything under `third_party/melonDS`, regenerate the patch:
   ```bash
   cd android/app/src/main/cpp/third_party/melonDS
-  git diff > ../patches/melonDS-flipnative.patch
+  git diff > ../../patches/melonDS-flipnative.patch
   ```
   and commit the patch file. Keep local submodule dirty state matching the patch so local builds and CI match.
 - Before pushing, check the patch applies cleanly to a clean submodule (`git apply --check`) or run CI.
@@ -60,6 +61,11 @@
 ## UI/controller nav
 - UI navigation uses native Compose D-pad key events (physical D-pad passes through; `repeatCount > 0` swallowed so one press = one step); analog stick uses damped synthetic pulses (threshold 0.55, 2 frames, 340 ms hold delay, 130 ms repeat, release 0.42) and bypasses `dispatchKeyEvent`. Generic motion is gated to joystick/gamepad sources.
 - Focus rings, L1/R1 tab switching, quick-menu popup gating, Benchmark focus retention are already in place. Preserve them.
+
+## Signing material
+- The keystore and passwords are NOT in the repository. Local builds read `C:/Users/Orion/.flipnative-signing/signing.properties` (or `FLIP_SIGNING_PROPERTIES`); if absent, Gradle falls back to the Android debug keystore so builds still succeed.
+- CI workflow decodes `FLIP_NATIVE_KEYSTORE_B64` / `FLIP_KS_PASS` / `FLIP_KEY_PASS` / `FLIP_KEY_ALIAS` GitHub Actions secrets into a temp signing.properties and passes `FLIP_SIGNING_PROPERTIES`. Never commit a keystore, `.p12`/`.jks`, password, or token.
+- Old exposed keystore moved outside the repo to `C:/Users/Orion/.flipnative-signing/OLD-EXPOSED-flip-native.keystore`; it is dead and must not be reused. Existing installs signed with the old key require a one-time uninstall/reinstall under the new key.
 
 ## Team conventions
 - Working profile for implementation tasks: `coder`; review/QA tasks: `reviewer`; UI/design: `designer`.
