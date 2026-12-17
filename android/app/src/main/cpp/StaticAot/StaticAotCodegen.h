@@ -26,13 +26,22 @@ struct CompiledBlock {
 //   state->CPSR reflects flags / T bit, and state->InstrCount is incremented per
 //   executed guest instruction.
 //
-// The Phase-5 subset includes conservative ARM/Thumb data transfers. Every data
-// access is emitted as a call through StaticCpuState::MemoryHelper; MMIO is never
-// traced or hoisted. Unsupported blocks return
-// supported=false so the caller falls back to the existing ARM64 JIT.
-CompiledBlock CompileBlockArm(const uint8_t* bytes, uint32_t maxBytes, uint32_t guestAddr);
+// `cpuNum` selects ARM9 (0) or ARM7 (1) semantics for the few instructions
+// where melonDS's ARMv5 and ARMv4 cores differ (MUL carry handling on ARM7,
+// Thumb BLX availability and POP {PC} interworking).
+//
+// Phase 6 covers predicated ARM ALU, shifted register operands, MUL/MLA and
+// long multiplies, MRS/MSR/MRC/MCR and SVC through the runtime special helper,
+// Thumb-1 shifts/ADR/LDMIA/STMIA/PUSH/POP with LR and PC, hi-register ops and
+// BL/BLX pairs, plus the Phase-5 conservative data transfers. Every data
+// access and every helper-dependent instruction calls back into the runtime;
+// unsupported blocks (other Thumb-2 encodings, PC-loading transfers, ...)
+// return supported=false so the caller falls back to the existing ARM64 JIT.
+CompiledBlock CompileBlockArm(const uint8_t* bytes, uint32_t maxBytes, uint32_t guestAddr,
+                              uint32_t cpuNum);
 
 // Thumb-1 counterpart. Entry state->R[15] = guestAddr + 2, CPSR.T set.
-CompiledBlock CompileBlockThumb(const uint8_t* bytes, uint32_t maxBytes, uint32_t guestAddr);
+CompiledBlock CompileBlockThumb(const uint8_t* bytes, uint32_t maxBytes, uint32_t guestAddr,
+                                uint32_t cpuNum);
 
 } // namespace flip::staticaot

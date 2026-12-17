@@ -18,6 +18,7 @@ inline Mnemonic DpMnemonic(uint32_t opcode) {
         case 0x4: return Mnemonic::Add;
         case 0x5: return Mnemonic::Adc;
         case 0x6: return Mnemonic::Sbc;
+        case 0x7: return Mnemonic::Rsc;
         case 0x8: return Mnemonic::Tst;
         case 0x9: return Mnemonic::Teq;
         case 0xA: return Mnemonic::Cmp;
@@ -136,17 +137,16 @@ bool ArmEligible(uint32_t instr) {
 }
 
 // Thumb-1 stage-1 eligibility. Mirrors IsThumb16InstrStaticEligible() in
-// NdsRomAnalyzer.cpp, except that shift-by-immediate (format 1 LSL/LSR/ASR) and the
-// register-shift ALU ops (LSL/LSR/ASR) are reported ineligible here: the stage-1
-// Mnemonic enum has no shift entries, so those decode as Unsupported and are kept
-// conservative (eligibleStage1 == false). Every other form matches the scanner.
+// NdsRomAnalyzer.cpp exactly: the stage-1 subset excludes format-1 shifts,
+// register shifts/NEG in format 4, format 12 (ADR/ADD Rd,SP), format 15
+// (LDMIA/STMIA), BL/BLX pairs and Thumb-2 encodings. The decoder now names
+// those instructions, so eligibility is keyed off the encoding directly.
 bool Thumb16Eligible(uint16_t hw, Mnemonic mnemonic, uint32_t length) {
     if (length != 2u) return false;
     if (mnemonic == Mnemonic::Unsupported) return false;
     if ((hw & 0xE000u) == 0x0000u) {
-        // Format 1/2: shift-by-immediate decodes as Unsupported (handled above);
-        // format 2 ADD/SUB register/imm3 is eligible.
-        return true;
+        // Format 1 (shift by immediate) is excluded; format 2 ADD/SUB is eligible.
+        return ((hw >> 11) & 0x3u) == 0x3u;
     }
     if ((hw & 0xE000u) == 0x2000u) return true; // MOV/CMP/ADD/SUB imm8
     if ((hw & 0xFC00u) == 0x4000u) {
@@ -280,6 +280,37 @@ DecodedInstr DecodeArm(uint32_t instr, uint32_t addr) {
         return d;
     }
 
+    // MRS / MSR (register and immediate). These share the data-processing
+    // encoding space (impossible TST/TEQ forms with S=0), so match them first.
+    if ((instr & 0x0FBF0FFFu) == 0x010F0000u) {
+        d.mnemonic = Mnemonic::Mrs;
+        d.rd = static_cast<uint8_t>(rdField);
+        d.eligibleStage1 = ArmEligible(instr);
+        return d;
+    }
+    if ((instr & 0x0FB0FFF0u) == 0x0120F000u) {
+        d.mnemonic = Mnemonic::Msr;
+        d.rm = static_cast<uint8_t>(instr & 0xFu);
+        d.eligibleStage1 = ArmEligible(instr);
+        return d;
+    }
+    if ((instr & 0x0FB0F000u) == 0x0320F000u) {
+        d.mnemonic = Mnemonic::Msr;
+        d.immediate = true;
+        d.imm = Ror32(instr & 0xFFu, ((instr >> 8) & 0xFu) * 2u);
+        d.eligibleStage1 = ArmEligible(instr);
+        return d;
+    }
+
+    // MRC / MCR (coprocessor register transfer, bit 4 set). CDP / LDC / STC
+    // stay Unsupported.
+    if (op == 0xEu && (instr & 0x10u) != 0u) {
+        d.mnemonic = ((instr & 0x00100000u) != 0u) ? Mnemonic::Mrc : Mnemonic::Mcr;
+        d.rd = static_cast<uint8_t>(rdField);
+        d.eligibleStage1 = false;
+        return d;
+    }
+
     if (bits27_26 == 0x0u) {
         const bool isMulOrExtra = ((instr & 0x0E000090u) == 0x00000090u);
         if (isMulOrExtra) {
@@ -291,8 +322,30 @@ DecodedInstr DecodeArm(uint32_t instr, uint32_t addr) {
                     d.rd = static_cast<uint8_t>((instr >> 16) & 0xFu);
                     d.rs = static_cast<uint8_t>((instr >> 8) & 0xFu);
                     d.rm = static_cast<uint8_t>(instr & 0xFu);
+                } else if ((instr & 0x0FE000F0u) == 0x00200090u) {
+                    // MLA Rd, Rm, Rs, Rn.
+                    d.mnemonic = Mnemonic::Mla;
+                    d.accumulate = true;
+                    d.rd = static_cast<uint8_t>((instr >> 16) & 0xFu);
+                    d.rn = static_cast<uint8_t>(rdField);
+                    d.rs = static_cast<uint8_t>((instr >> 8) & 0xFu);
+                    d.rm = static_cast<uint8_t>(instr & 0xFu);
+                } else if ((instr & 0x0F8000F0u) == 0x00800090u) {
+                    // UMULL/UMLAL/SMULL/SMLAL RdHi, RdLo, Rm, Rs.
+                    const uint32_t kind = (instr >> 21) & 0x7u;
+                    d.mnemonic = (kind == 0x4u) ? Mnemonic::Umull
+                               : (kind == 0x5u) ? Mnemonic::Umlal
+                               : (kind == 0x6u) ? Mnemonic::Smull
+                                                : Mnemonic::Smlal;
+                    d.longMul = true;
+                    d.signedMul = kind >= 0x6u;
+                    d.accumulate = (kind & 1u) != 0u;
+                    d.rd = static_cast<uint8_t>((instr >> 16) & 0xFu); // RdHi
+                    d.rn = static_cast<uint8_t>(rdField);              // RdLo
+                    d.rs = static_cast<uint8_t>((instr >> 8) & 0xFu);
+                    d.rm = static_cast<uint8_t>(instr & 0xFu);
                 } else {
-                    // MLA / long multiplies / SWP: not in the stage-1 subset.
+                    // SWP and other extra-space encodings remain unsupported.
                     d.mnemonic = Mnemonic::Unsupported;
                 }
                 d.eligibleStage1 = ArmEligible(instr);
@@ -335,10 +388,7 @@ DecodedInstr DecodeArm(uint32_t instr, uint32_t addr) {
                    : static_cast<uint8_t>((instr >> 16) & 0xFu);
         const bool isImm = (instr & 0x02000000u) != 0u;
         const bool unshiftedReg = !isImm && ((instr & 0x00000FF0u) == 0u);
-        if (opcode == 0x7u) {
-            d.mnemonic = Mnemonic::Unsupported; // RSC excluded
-            d.eligibleStage1 = false;
-        } else if (isImm) {
+        if (isImm) {
             d.mnemonic = DpMnemonic(opcode);
             d.immediate = true;
             d.imm = Ror32(instr & 0xFFu, ((instr >> 8) & 0xFu) * 2u);
@@ -348,10 +398,18 @@ DecodedInstr DecodeArm(uint32_t instr, uint32_t addr) {
             d.rm = static_cast<uint8_t>(instr & 0xFu);
             d.eligibleStage1 = ArmEligible(instr);
         } else {
-            // Shifted-register operand (shift immediate or register shift): excluded.
-            d.mnemonic = Mnemonic::Unsupported;
+            // Register operand with an explicit shift (immediate amount, or by register).
+            d.mnemonic = DpMnemonic(opcode);
             d.rm = static_cast<uint8_t>(instr & 0xFu);
-            d.eligibleStage1 = false;
+            d.shifted = true;
+            d.shiftType = static_cast<uint8_t>((instr >> 5) & 0x3u);
+            if ((instr & 0x10u) != 0u) {
+                d.shiftByReg = true;
+                d.rs = static_cast<uint8_t>((instr >> 8) & 0xFu);
+            } else {
+                d.shiftAmount = static_cast<uint8_t>((instr >> 7) & 0x1Fu);
+            }
+            d.eligibleStage1 = ArmEligible(instr);
         }
         if (!testOp && rdField == 0xFu) {
             d.writesPc = true;
@@ -466,18 +524,22 @@ DecodedInstr DecodeThumb16(uint16_t instr, uint32_t addr) {
     // Formats 1 and 2: shift by immediate, ADD/SUB register/imm3.
     if ((instr & 0xE000u) == 0x0000u) {
         const uint32_t fmt = (instr >> 11) & 0x3u;
+        d.rd = static_cast<uint8_t>(instr & 0x7u);
         if (fmt != 0x3u) {
-            // LSL/LSR/ASR immediate: no Mnemonic entry; conservative ineligible.
-            d.rd = static_cast<uint8_t>(instr & 0x7u);
+            // Format 1: LSL/LSR/ASR immediate.
             d.rm = static_cast<uint8_t>((instr >> 3) & 0x7u);
             d.imm = (instr >> 6) & 0x1Fu;
             d.immediate = true;
-            return finish(Mnemonic::Unsupported, Flow::Seq);
+            d.shifted = true;
+            d.shiftType = static_cast<uint8_t>(fmt);
+            const Mnemonic sm = (fmt == 0u) ? Mnemonic::Lsl
+                               : (fmt == 1u) ? Mnemonic::Lsr
+                                             : Mnemonic::Asr;
+            return finish(sm, Flow::Seq);
         }
         const bool isSub = (instr & 0x0200u) != 0u;
         const bool isImm = (instr & 0x0400u) != 0u;
         const uint32_t operand = (instr >> 6) & 0x7u;
-        d.rd = static_cast<uint8_t>(instr & 0x7u);
         d.rn = static_cast<uint8_t>((instr >> 3) & 0x7u);
         if (isImm) {
             d.imm = operand;
@@ -513,16 +575,20 @@ DecodedInstr DecodeThumb16(uint16_t instr, uint32_t addr) {
         switch (alu) {
             case 0x0: m = Mnemonic::And; break;
             case 0x1: m = Mnemonic::Eor; break;
+            case 0x2: m = Mnemonic::Lsl; d.shiftType = kShiftLsl; d.shifted = true; d.shiftByReg = true; break;
+            case 0x3: m = Mnemonic::Lsr; d.shiftType = kShiftLsr; d.shifted = true; d.shiftByReg = true; break;
+            case 0x4: m = Mnemonic::Asr; d.shiftType = kShiftAsr; d.shifted = true; d.shiftByReg = true; break;
             case 0x5: m = Mnemonic::Adc; break;
             case 0x6: m = Mnemonic::Sbc; break;
+            case 0x7: m = Mnemonic::Ror; d.shiftType = kShiftRor; d.shifted = true; d.shiftByReg = true; break;
             case 0x8: m = Mnemonic::Tst; break;
+            case 0x9: m = Mnemonic::Neg; break;
             case 0xA: m = Mnemonic::Cmp; break;
             case 0xB: m = Mnemonic::Cmn; break;
             case 0xC: m = Mnemonic::Orr; break;
             case 0xD: m = Mnemonic::Mul; break;
             case 0xE: m = Mnemonic::Bic; break;
             case 0xF: m = Mnemonic::Mvn; break;
-            default: m = Mnemonic::Unsupported; break; // LSL/LSR/ASR/ROR/NEG
         }
         return finish(m, Flow::Seq);
     }
@@ -618,12 +684,13 @@ DecodedInstr DecodeThumb16(uint16_t instr, uint32_t addr) {
         return finish(load ? Mnemonic::Ldr : Mnemonic::Str, Flow::Seq);
     }
 
-    // Format 12: load address (ADR / ADD Rd, SP, #imm) excluded.
+    // Format 12: load address (ADR Rd, PC-relative / ADD Rd, SP, #imm).
     if ((instr & 0xF000u) == 0xA000u) {
         d.rd = static_cast<uint8_t>((instr >> 8) & 0x7u);
+        d.rn = ((instr & 0x0800u) != 0u) ? 13u : 15u;
         d.imm = (instr & 0xFFu) * 4u;
         d.immediate = true;
-        return finish(Mnemonic::Unsupported, Flow::Seq);
+        return finish(Mnemonic::Add, Flow::Seq);
     }
 
     // Format 13: add offset to SP.
@@ -693,6 +760,48 @@ DecodedInstr DecodeThumb16(uint16_t instr, uint32_t addr) {
     return finish(Mnemonic::Unsupported, Flow::Seq);
 }
 
+DecodedInstr DecodeThumb32(uint16_t hw1, uint16_t hw2, uint32_t addr) {
+    DecodedInstr d;
+    d.addr = addr;
+    d.raw = static_cast<uint32_t>(hw1) | (static_cast<uint32_t>(hw2) << 16);
+    d.length = 4;
+    d.isa = Isa::Thumb;
+    d.cond = 0xE;
+    d.rd = kNoReg;
+    d.rn = kNoReg;
+    d.rm = kNoReg;
+    d.rs = kNoReg;
+
+    // Thumb-1 BL/BLX pair: prefix 11110 (hw1 bits 15:11), suffix in the
+    // 11101..11111 space (melonDS's THUMBInstrTable maps 0xE800-0xFFFF to
+    // T_BL_LONG_2; bit 12 of the suffix selects BL (1) / BLX (0)). Everything
+    // else in the 32-bit Thumb space is rejected conservatively (whole block
+    // falls back to the JIT).
+    if ((hw1 & 0xF800u) == 0xF000u && (hw2 & 0xF800u) >= 0xE800u) {
+        // Mirrors T_BL_LONG_1 / T_BL_LONG_2 in melonDS's ARMInterpreter_Branch:
+        // offset_hi is a sign-extended 11-bit value shifted left by 12, added
+        // to the pipeline PC (addr + 4); offset_lo is an 11-bit value shifted
+        // left by 1. Bit 12 of the suffix selects BL (1) / BLX (0).
+        const int32_t offHi =
+            static_cast<int32_t>(static_cast<int32_t>((hw1 & 0x7FFu) << 21) >> 9);
+        const uint32_t lrMid = addr + 4u + static_cast<uint32_t>(offHi);
+        const uint32_t offLo = static_cast<uint32_t>(hw2 & 0x7FFu) << 1;
+        const uint32_t target = lrMid + offLo;
+        const bool isBl = (hw2 & 0x1000u) != 0u;
+        d.mnemonic = isBl ? Mnemonic::Bl : Mnemonic::Blx;
+        d.flow = Flow::Call;
+        d.imm = target;
+        d.immediate = true;
+        d.writesPc = true;
+        d.eligibleStage1 = false;
+        return d;
+    }
+
+    d.mnemonic = Mnemonic::Unsupported;
+    d.eligibleStage1 = false;
+    return d;
+}
+
 bool IsStage1Eligible(const DecodedInstr& d) { return d.eligibleStage1; }
 
 std::vector<DecodedInstr> DecodeBlock(const uint8_t* bytes, size_t size, bool thumb,
@@ -705,13 +814,24 @@ std::vector<DecodedInstr> DecodeBlock(const uint8_t* bytes, size_t size, bool th
         if (thumb) {
             if (off + 2u > size) break;
             const uint16_t hw = static_cast<uint16_t>(ReadU16LE(&bytes[off]));
-            d = DecodeThumb16(hw, baseAddr + static_cast<uint32_t>(off));
-            if (d.length == 4u) {
-                // Thumb-2 encoding: never stage-1 code; stop the block here.
-                out.push_back(d);
-                break;
+            if ((hw & 0xF800u) == 0xF000u && off + 4u <= size) {
+                // Thumb-1 BL/BLX pair (or a Thumb-2 encoder that mimics it).
+                const uint16_t hw2 = static_cast<uint16_t>(ReadU16LE(&bytes[off + 2u]));
+                d = DecodeThumb32(hw, hw2, baseAddr + static_cast<uint32_t>(off));
+                if (d.mnemonic == Mnemonic::Unsupported) {
+                    out.push_back(d);
+                    break;
+                }
+                d.length = 4;
+            } else {
+                d = DecodeThumb16(hw, baseAddr + static_cast<uint32_t>(off));
+                if (d.length == 4u) {
+                    // Thumb-2 encoding: never stage-1 code; stop the block here.
+                    out.push_back(d);
+                    break;
+                }
+                d.length = 2;
             }
-            d.length = 2;
         } else {
             if (off + 4u > size) break;
             const uint32_t w = ReadU32LE(&bytes[off]);

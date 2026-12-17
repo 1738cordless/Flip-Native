@@ -218,4 +218,71 @@ void AArch64Emitter::EmitCset32(uint32_t rd, uint32_t cond) {
     Emit32(0x1A800400u | (31u << 16) | (invCond << 12) | (31u << 5) | rd);
 }
 
+void AArch64Emitter::EmitMadd32(uint32_t rd, uint32_t rn, uint32_t rm, uint32_t ra) {
+    assert(rd < 32u && rn < 32u && rm < 32u && ra < 32u);
+    // MADD Wd, Wn, Wm, Wa (32-bit data-processing 3-source, o0 = 0)
+    Emit32(0x1B000000u | (rm << 16) | (ra << 10) | (rn << 5) | rd);
+}
+
+void AArch64Emitter::EmitUmaddl64(uint32_t rd, uint32_t rn, uint32_t rm, uint32_t ra) {
+    assert(rd < 32u && rn < 32u && rm < 32u && ra < 32u);
+    // UMADDL Xd, Wn, Wm, Xa
+    Emit32(0x9BA00000u | (rm << 16) | (ra << 10) | (rn << 5) | rd);
+}
+
+void AArch64Emitter::EmitSmaddl64(uint32_t rd, uint32_t rn, uint32_t rm, uint32_t ra) {
+    assert(rd < 32u && rn < 32u && rm < 32u && ra < 32u);
+    // SMADDL Xd, Wn, Wm, Xa
+    Emit32(0x9B200000u | (rm << 16) | (ra << 10) | (rn << 5) | rd);
+}
+
+void AArch64Emitter::EmitLsrImm64(uint32_t rd, uint32_t rn, uint32_t shift) {
+    assert(rd < 32u && rn < 32u);
+    assert(shift >= 1u && shift <= 63u);
+    // UBFM Xd, Xn, #shift, #63  (LSR #shift)
+    Emit32(0xD3400000u | (shift << 16) | (63u << 10) | (rn << 5) | rd);
+}
+
+void AArch64Emitter::EmitOrrShifted64(uint32_t rd, uint32_t rn, uint32_t rm, uint32_t shift) {
+    assert(rd < 32u && rn < 32u && rm < 32u);
+    assert(shift <= 63u);
+    // ORR Xd, Xn, Xm, LSL #shift
+    Emit32(0xAA000000u | (rm << 16) | (shift << 10) | (rn << 5) | rd);
+}
+
+size_t AArch64Emitter::EmitBPlaceholder() {
+    const size_t at = code_.size();
+    Emit32(0x14000000u); // B .
+    return at;
+}
+
+size_t AArch64Emitter::EmitBCondPlaceholder(uint32_t cond) {
+    assert(cond <= 15u);
+    const size_t at = code_.size();
+    Emit32(0x54000000u | cond); // B.cond .
+    return at;
+}
+
+void AArch64Emitter::PatchBranch(size_t at, int32_t byteOffset) {
+    assert((at % 4u) == 0u && at + 4u <= code_.size());
+    assert((byteOffset % 4) == 0);
+    uint32_t word = static_cast<uint32_t>(code_[at]) |
+                    (static_cast<uint32_t>(code_[at + 1u]) << 8) |
+                    (static_cast<uint32_t>(code_[at + 2u]) << 16) |
+                    (static_cast<uint32_t>(code_[at + 3u]) << 24);
+    const int32_t imm = byteOffset / 4;
+    if ((word & 0x7C000000u) == 0x14000000u) {
+        assert(imm >= -(1 << 25) && imm < (1 << 25));
+        word = (word & 0xFC000000u) | (static_cast<uint32_t>(imm) & 0x03FFFFFFu);
+    } else {
+        assert((word & 0xFF000000u) == 0x54000000u);
+        assert(imm >= -(1 << 18) && imm < (1 << 18));
+        word = (word & 0xFF00001Fu) | ((static_cast<uint32_t>(imm) & 0x7FFFFu) << 5);
+    }
+    code_[at] = static_cast<uint8_t>(word & 0xFFu);
+    code_[at + 1u] = static_cast<uint8_t>((word >> 8) & 0xFFu);
+    code_[at + 2u] = static_cast<uint8_t>((word >> 16) & 0xFFu);
+    code_[at + 3u] = static_cast<uint8_t>((word >> 24) & 0xFFu);
+}
+
 } // namespace flip::staticaot

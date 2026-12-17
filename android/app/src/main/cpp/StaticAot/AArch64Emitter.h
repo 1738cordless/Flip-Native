@@ -69,6 +69,26 @@ public:
     // CSET Wd, cond (cond 0..14). Does not modify flags.
     void EmitCset32(uint32_t rd, uint32_t cond);
 
+    // ---- Phase 6 multiply / long-shift helpers ----
+    // MADD Wd, Wn, Wm, Wa  (Rd = Rn * Rm + Ra)
+    void EmitMadd32(uint32_t rd, uint32_t rn, uint32_t rm, uint32_t ra);
+    // UMADDL Xd, Wn, Wm, Xa  (unsigned 32x32+64 -> 64)
+    void EmitUmaddl64(uint32_t rd, uint32_t rn, uint32_t rm, uint32_t ra);
+    // SMADDL Xd, Wn, Wm, Xa  (signed 32x32+64 -> 64)
+    void EmitSmaddl64(uint32_t rd, uint32_t rn, uint32_t rm, uint32_t ra);
+    // LSR Xd, Xn, #shift (shift 1..63)
+    void EmitLsrImm64(uint32_t rd, uint32_t rn, uint32_t shift);
+    // ORR Xd, Xn, Xm, LSL #shift (shift 0..63)
+    void EmitOrrShifted64(uint32_t rd, uint32_t rn, uint32_t rm, uint32_t shift);
+
+    // Branch placeholders for forward/backward patching. Both emit a branch
+    // with a zero displacement and return its byte offset; PatchBranch writes
+    // the displacement (relative to the returned offset) once the target is
+    // known.
+    size_t EmitBPlaceholder();
+    size_t EmitBCondPlaceholder(uint32_t cond);
+    void PatchBranch(size_t at, int32_t byteOffset);
+
 private:
     std::vector<uint8_t> code_;
 };

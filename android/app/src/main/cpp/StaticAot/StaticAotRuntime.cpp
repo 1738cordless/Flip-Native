@@ -15,10 +15,12 @@
 //    the mutable ARM core fetch state saved and restored around the reads.
 
 #include "StaticAotRuntime.h"
+#include "StaticAotAlu.h"
 #include "StaticAotCodegen.h"
 
 #include "ARM.h"
 #include "NDS.h"
+#include "Platform.h"
 
 #include <algorithm>
 #include <atomic>
@@ -403,6 +405,169 @@ uint32_t StaticMemoryTrampoline(StaticCpuState* state, uint32_t rawOp,
     return result;
 }
 
+uint32_t StaticShiftTrampoline(StaticCpuState* state, uint32_t rawOp, uint32_t value,
+                               uint32_t amount) {
+    if (!state) return 0;
+    uint32_t cpsrOut = state->CPSR;
+    const uint32_t result = ApplyShiftOperand(state->CPSR, rawOp, value, amount, cpsrOut);
+    state->CPSR = cpsrOut;
+    return result;
+}
+
+namespace {
+
+// Mirrors A_UNK / T_UNK in melonDS's ARMInterpreter.cpp: enter the
+// undefined-instruction exception vector with LR pointing at the offending
+// instruction. `pcAddr` is the guest address of the faulting instruction.
+void EnterUndefinedException(melonDS::ARM* cpu, bool thumb, uint32_t pcAddr) {
+    const uint32_t oldcpsr = cpu->CPSR;
+    cpu->CPSR &= ~0xBFu;
+    cpu->CPSR |= 0x9Bu;
+    cpu->UpdateMode(oldcpsr, cpu->CPSR);
+
+    cpu->R_UND[2] = oldcpsr;
+    cpu->R[14] = thumb ? (pcAddr + 2u) : pcAddr;
+    cpu->JumpTo(cpu->ExceptionBase + 0x04u);
+}
+
+} // namespace
+
+// Mirror of the melonDS interpreter paths that need full core state:
+//   Svc -> A_SVC / T_SVC (ARMInterpreter.cpp)
+//   Mrs -> A_MRS, Msr -> A_MSR_REG / A_MSR_IMM
+//   Mrc -> A_MRC, Mcr -> A_MCR (CP15 on ARM9, CP14 debug no-op on ARM7,
+//          undefined-instruction exception otherwise)
+uint32_t StaticSpecialTrampoline(StaticCpuState* state, uint32_t rawOp, uint32_t raw,
+                                 uint32_t pcAddr) {
+    if (!state || !state->CpuContext) return 0;
+    if (rawOp > static_cast<uint32_t>(StaticSpecialOp::Mcr)) return 0;
+
+    auto* cpu = static_cast<melonDS::ARM*>(state->CpuContext);
+    for (int i = 0; i < 16; ++i) cpu->R[i] = state->R[i];
+    cpu->CPSR = state->CPSR;
+    const bool thumb = (state->CPSR & 0x20u) != 0u;
+    const auto op = static_cast<StaticSpecialOp>(rawOp);
+
+    // Return value: 1 when the helper changed PC (SVC, or an undefined
+    // instruction exception raised by MRC/MCR); 0 for plain register/CP15
+    // updates where execution falls through to the next instruction.
+    uint32_t tookException = 0;
+    switch (op) {
+        case StaticSpecialOp::Svc: {
+            const uint32_t oldcpsr = cpu->CPSR;
+            cpu->CPSR &= ~0xBFu;
+            cpu->CPSR |= 0x93u;
+            cpu->UpdateMode(oldcpsr, cpu->CPSR);
+
+            cpu->R_SVC[2] = oldcpsr;
+            cpu->R[14] = thumb ? (pcAddr + 2u) : pcAddr;
+            cpu->JumpTo(cpu->ExceptionBase + 0x08u);
+            tookException = 1;
+            break;
+        }
+        case StaticSpecialOp::Mrs: {
+            uint32_t psr;
+            if (raw & (1u << 22)) {
+                switch (cpu->CPSR & 0x1Fu) {
+                    case 0x11: psr = cpu->R_FIQ[7]; break;
+                    case 0x12: psr = cpu->R_IRQ[2]; break;
+                    case 0x13: psr = cpu->R_SVC[2]; break;
+                    case 0x14:
+                    case 0x15:
+                    case 0x16:
+                    case 0x17: psr = cpu->R_ABT[2]; break;
+                    case 0x18:
+                    case 0x19:
+                    case 0x1A:
+                    case 0x1B: psr = cpu->R_UND[2]; break;
+                    default: psr = cpu->CPSR; break;
+                }
+            } else {
+                psr = cpu->CPSR;
+            }
+            cpu->R[(raw >> 12) & 0xFu] = psr;
+            break;
+        }
+        case StaticSpecialOp::Msr: {
+            uint32_t* psr = nullptr;
+            if (raw & (1u << 22)) {
+                switch (cpu->CPSR & 0x1Fu) {
+                    case 0x11: psr = &cpu->R_FIQ[7]; break;
+                    case 0x12: psr = &cpu->R_IRQ[2]; break;
+                    case 0x13: psr = &cpu->R_SVC[2]; break;
+                    case 0x14:
+                    case 0x15:
+                    case 0x16:
+                    case 0x17: psr = &cpu->R_ABT[2]; break;
+                    case 0x18:
+                    case 0x19:
+                    case 0x1A:
+                    case 0x1B: psr = &cpu->R_UND[2]; break;
+                    default: psr = nullptr; break;
+                }
+                if (psr == nullptr) break; // melonDS: AddCycles_C(); return;
+            } else {
+                psr = &cpu->CPSR;
+            }
+
+            const uint32_t oldpsr = *psr;
+            uint32_t mask = 0;
+            if (raw & (1u << 16)) mask |= 0x000000FFu;
+            if (raw & (1u << 17)) mask |= 0x0000FF00u;
+            if (raw & (1u << 18)) mask |= 0x00FF0000u;
+            if (raw & (1u << 19)) mask |= 0xFF000000u;
+            if (!(raw & (1u << 22))) mask &= 0xFFFFFFDFu; // MSR CPSR cannot change T
+            if ((cpu->CPSR & 0x1Fu) == 0x10u) mask &= 0xFFFFFF00u;
+
+            uint32_t val;
+            if (raw & (1u << 25)) {
+                const uint32_t imm8 = raw & 0xFFu;
+                const uint32_t rot = ((raw >> 7) & 0x1Eu);
+                val = rot ? ((imm8 >> rot) | (imm8 << (32u - rot))) : imm8;
+            } else {
+                val = cpu->R[raw & 0xFu];
+            }
+            val |= 0x00000010u; // bit4 is forced to 1
+
+            *psr &= ~mask;
+            *psr |= (val & mask);
+            if (!(raw & (1u << 22))) cpu->UpdateMode(oldpsr, cpu->CPSR);
+            break;
+        }
+        case StaticSpecialOp::Mrc:
+        case StaticSpecialOp::Mcr: {
+            if ((cpu->CPSR & 0x1Fu) == 0x10u) {
+                EnterUndefinedException(cpu, thumb, pcAddr);
+                tookException = 1;
+                break;
+            }
+            const uint32_t cp = (raw >> 8) & 0xFu;
+            const uint32_t cn = (raw >> 16) & 0xFu;
+            const uint32_t cm = raw & 0xFu;
+            const uint32_t cpinfo = (raw >> 5) & 0x7u;
+            const uint32_t rt = (raw >> 12) & 0xFu;
+            if (cpu->Num == 0 && cp == 15u) {
+                auto* v5 = static_cast<melonDS::ARMv5*>(cpu);
+                if (op == StaticSpecialOp::Mrc) {
+                    cpu->R[rt] = v5->CP15Read((cn << 8) | (cm << 4) | cpinfo);
+                } else {
+                    v5->CP15Write((cn << 8) | (cm << 4) | cpinfo, cpu->R[rt]);
+                }
+            } else if (cpu->Num == 1 && cp == 14u) {
+                // melonDS logs and continues for ARM7 CP14 debug accesses.
+            } else {
+                EnterUndefinedException(cpu, thumb, pcAddr);
+                tookException = 1;
+            }
+            break;
+        }
+    }
+
+    for (int i = 0; i < 16; ++i) state->R[i] = cpu->R[i];
+    state->CPSR = cpu->CPSR;
+    return tookException;
+}
+
 void SyncToState(StaticCpuState& out, melonDS::ARM* cpu, bool thumb) {
     (void)thumb;
     if (!cpu) {
@@ -416,6 +581,8 @@ void SyncToState(StaticCpuState& out, melonDS::ARM* cpu, bool thumb) {
     out.InstrCount = 0;
     out.CpuContext = cpu;
     out.MemoryHelper = &StaticMemoryTrampoline;
+    out.ShiftHelper = &StaticShiftTrampoline;
+    out.SpecialHelper = &StaticSpecialTrampoline;
 }
 
 void SyncFromState(const StaticCpuState& in, melonDS::ARM* cpu) {
@@ -535,10 +702,10 @@ bool TryRunStaticBlock(melonDS::ARM* cpu, uint32_t instrAddr, bool thumb) {
         try {
             if (thumb) {
                 compiled = CompileBlockThumb(bytes, static_cast<uint32_t>(kMaxGuestBytes),
-                                             instrAddr);
+                                             instrAddr, cpuNum);
             } else {
                 compiled = CompileBlockArm(bytes, static_cast<uint32_t>(kMaxGuestBytes),
-                                           instrAddr);
+                                           instrAddr, cpuNum);
             }
         } catch (...) {
             compileThrew = true;

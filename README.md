@@ -7,7 +7,7 @@
 </p>
 
 <p>
-  <img alt="Release" src="https://img.shields.io/badge/release-0.1.47--alpha-FFFFFF?style=for-the-badge">
+  <img alt="Release" src="https://img.shields.io/badge/release-0.1.48--alpha-FFFFFF?style=for-the-badge">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android%208.0%2B%20(ARM64)-34D399?style=for-the-badge">
   <img alt="Systems" src="https://img.shields.io/badge/systems-DS%20%7C%20DSi--Enhanced-818CF8?style=for-the-badge">
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=for-the-badge">
@@ -23,7 +23,7 @@
 </div>
 
 > [!NOTE]
-> **Flip Native `0.1.47-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
+> **Flip Native `0.1.48-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
 
 ## Contents
 
@@ -35,7 +35,7 @@
 
 **Flip Native** is a native Android handheld experience built for **maximum performance, crisp visuals, and long battery life** on Nintendo DS and DSi-Enhanced games — built around clean, profile-driven workflows and a console-like library experience.
 
-Powered by an ARM64 JIT C++ core, pre-warmed OpenGL ES 3.0 shader profiles, and curated per-game optimization profiles, Flip Native lets you either **Direct Play** any `.nds` file immediately or create a **Native Build** package in a clean named folder (`Builds/<Game Name>/`) containing a verified `game.fnrom` payload, ARM9/ARM7 AOT basic-block index (`aot_index.bin`, FLIPAOT3), build manifest and optional cleanup of the original `.nds` file. With Direct ROM off, launching a built game boots its build payload; Direct ROM boots the original `.nds`. Both paths use the same core. Normal execution remains ARM64 JIT; the default-off **Static Core (Experimental)** setting can execute a verified ARM/Thumb subset as native ARM64 blocks—including data-bus loads/stores and stack/multiple transfers—with automatic JIT fallback for everything else. This is a hybrid experimental path, not full static recompilation.
+Powered by an ARM64 JIT C++ core, pre-warmed OpenGL ES 3.0 shader profiles, and curated per-game optimization profiles, Flip Native lets you either **Direct Play** any `.nds` file immediately or create a **Native Build** package in a clean named folder (`Builds/<Game Name>/`) containing a verified `game.fnrom` payload, ARM9/ARM7 AOT basic-block index (`aot_index.bin`, FLIPAOT3), build manifest and optional cleanup of the original `.nds` file. With Direct ROM off, launching a built game boots its build payload; Direct ROM boots the original `.nds`. Both paths use the same core. Normal execution remains ARM64 JIT; the default-off **Static Core (Experimental)** setting can execute a verified ARM/Thumb subset as native ARM64 blocks—including predicated conditional ALU, register-shifted operands, MUL/MLA and long multiplies, Thumb-1 shifts/ADR/STMIA/LDMIA/PUSH/POP-with-LR/PC/hi-register ops and BL/BLX pairs, data-bus loads/stores and stack/multiple transfers, plus runtime-helper SVC, MRS/MSR and CP15 MRC/MCR—with automatic JIT fallback for everything else. This is a hybrid experimental path, not full static recompilation; on-device behavior is not yet verified.
 
 ---
 
@@ -72,6 +72,7 @@ Powered by an ARM64 JIT C++ core, pre-warmed OpenGL ES 3.0 shader profiles, and 
 - **v0.1.44 — Responsive D-pad/Stick Navigation & Dev Context** — Physical D-pad now passes natively to Compose (OS auto-repeat swallowed so one press = one step) instead of synthetic key pulses; analog stick damping retuned for responsiveness (0.55 arm threshold, 2 frames, 340 ms hold delay, 130 ms repeat, 0.42 release). Added docs/FLIP_NATIVE_DEV_CONTEXT.md with full build/release/git-core-patch/static-recompiler context for Kanban workers.
 - **v0.1.45 — Static Core Native Memory Codegen (Phase 5)** — The experimental Static Core now emits ARM64 for conservative ARM/Thumb LDR/STR byte/halfword/word forms, pre/post-index writeback, literal loads, LDM/STM and PUSH/POP. Every access uses a stable runtime trampoline into the real ARM data bus (including MMIO side effects, sequential transfers, interpreter-matching cycle hooks and ARM unaligned-word rotation); unsupported or PC-loading forms remain on JIT fallback. Added committed Unicorn helper-ABI coverage and dynamic static-memory diagnostics. On-device behavior remains unverified.
 - **v0.1.46 — Signing Security Fix & Static Core Memory Codegen Polish** — Removed the exposed signing keystore and hard-coded password fallback from the repository; local builds read ~/.flipnative-signing/signing.properties and CI uses GitHub Actions secrets with a rotated key (existing installs need one uninstall/reinstall). Fixed joystick arming off-by-one (now steps after exactly 2 deflected frames), corrected docs submodule patch path, and clarified Performance Lab/README hybrid-static status.
+- **v0.1.48 — Static Recompiler Phase 6 (Conditional ALU, Shifts, Multiplies, Thumb-1 Coverage, SVC/CP15 Helpers)** — The experimental Static Core now emits native ARM64 for predicated ARM data-processing instructions across all 16 condition codes and for register operands shifted by immediate or register (LSL/LSR/ASR/ROR/RRX with exact shifter-carry semantics through a runtime shift helper), MUL/MLA and UMULL/UMLAL/SMULL/SMLAL (with ARM9/ARM7 carry-model differences), non-S ALU writes to PC, and Thumb-1 shifts, NEG, MUL, ADR, ADD Rd,SP, high-register ops, PC-writing MOV/ADD, PUSH/POP with LR/PC (interworking per core), BL/BLX 32-bit pairs and conditional branches. SVC, MRS/MSR (flags fields) and CP15 MRC/MCR execute through a runtime special helper that mirrors the melonDS interpreter paths; control-field PSR writes, other Thumb-2 encodings, PC-loading transfers and unsupported coprocessor forms still reject the whole block to the JIT. Host verification now runs 1,539 legacy block executions plus 16,596 Phase 6 differential/helper-ABI executions on Unicorn against an ARM reference. No on-device validation was performed for this release.
 - **v0.1.47 — CI Core Patch Verification & Build Integrity Checks** — CI now verifies the committed local core patch applies cleanly to the pristine pinned core submodule commit before building, asserts the Static Core integration hooks are present after patching, and fails early with a clear error/regeneration instruction if the patch is stale or truncated. Added `scripts/verify_core_patch.sh` (clean-tree `git apply --cached --check` via temporary index, hook assertion, and local dirty-submodule-matches-patch guard) and `scripts/verify_toolchain.sh` (SDK/NDK/CMake/Gradle version consistency plus `flip-native.<version>.apk` release asset naming check). Toolchain versions are declared once in the workflow, CI verifies the built APK version with aapt2 before upload/release, and docs/README now document patch regeneration, local submodule dirty-state expectations, and exact build requirements. No on-device behavior changed in this release.
 - **Single Build in Your Chosen Builds Folder** — When a Builds folder is selected in Settings, native compilation streams `game.fnrom`, `aot_index.bin` and `build_manifest.json` directly into that folder only (one build, no duplicate in app storage), the library discovers builds from that folder, and games launch straight from its payload via a SAF file descriptor (no cache copy). App storage is used only as a fallback if the selected folder is unavailable.
 - **OLED-black Game Canvas** — Every single-screen layout (Stacked, Side-by-Side, Hybrid, Book, Single Focus) renders over pure `#000000` OLED black, including dual-screen Presentation displays.
@@ -123,7 +124,7 @@ Powered by an ARM64 JIT C++ core, pre-warmed OpenGL ES 3.0 shader profiles, and 
 
 <!-- FLIPNATIVE begin: Supported games table generated from profiles/games.tsv -->
 
-Flip Native **0.1.47-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
+Flip Native **0.1.48-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
 
 | Game | Game Code | System | Shader Profile | Default Layout | Battery Profile | Status |
 |---|---|---|---|---|---|---|
