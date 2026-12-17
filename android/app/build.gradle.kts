@@ -13,8 +13,8 @@ android {
         applicationId = "com.flipnative.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 45
-        versionName = "0.1.44"
+        versionCode = 46
+        versionName = "0.1.45"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")

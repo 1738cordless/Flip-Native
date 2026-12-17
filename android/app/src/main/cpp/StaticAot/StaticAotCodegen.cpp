@@ -2,6 +2,7 @@
 // Conservative pure-AArch64 block codegen for a small ARM/Thumb-1 subset.
 // See StaticAotCodegen.h for the entry/exit convention and ABI.
 #include "StaticAotCodegen.h"
+#include "StaticAotRuntime.h"
 
 #include "AArch64Emitter.h"
 #include "ArmDecode.h"
@@ -13,12 +14,13 @@ constexpr uint32_t kOffR14 = 56;         // LR, byte offset in StaticCpuState
 constexpr uint32_t kOffR15 = 60;         // PC, byte offset in StaticCpuState
 constexpr uint32_t kOffCpsr = 64;
 constexpr uint32_t kOffInstrCount = 76;
+constexpr uint32_t kOffMemoryHelper = 88;
 
 constexpr uint32_t kMaxBlockInstrs = 32;
 constexpr uint32_t kMaxBlockBytes = 128;
 
-// Host scratch registers (all caller-saved; x0 holds the StaticCpuState pointer).
-constexpr uint32_t kState = 0;   // x0
+// x19 is callee-saved and owns the state pointer across runtime helper calls.
+constexpr uint32_t kState = 19;
 constexpr uint32_t kW1 = 1;      // guest Rn / Rd
 constexpr uint32_t kW2 = 2;      // guest operand (Rm or immediate)
 constexpr uint32_t kW3 = 3;      // guest result
@@ -31,6 +33,7 @@ constexpr uint32_t kW9 = 9;
 constexpr uint32_t kW10 = 10;
 constexpr uint32_t kW11 = 11;
 constexpr uint32_t kW12 = 12;
+constexpr uint32_t kHelper = 16;
 constexpr uint32_t kWZR = 31;
 
 // AArch64 condition codes (identical numeric values to ARM condition codes).
@@ -87,11 +90,27 @@ void EmitStoreR14(AArch64Emitter& e, uint32_t value) {
     e.EmitStr32Imm(kW5, kState, kOffR14);
 }
 
+void EmitPrologue(AArch64Emitter& e) {
+    e.Emit32(0xA9BF7BF3u); // STP X19, X30, [SP, #-16]!
+    e.EmitAddImm(kState, 0, 0); // MOV X19, X0
+}
+
 void EmitEpilogue(AArch64Emitter& e, uint32_t totalInstr) {
     e.EmitLdr32Imm(kW5, kState, kOffInstrCount);
     e.EmitAddImm32(kW5, kW5, totalInstr);
     e.EmitStr32Imm(kW5, kState, kOffInstrCount);
+    e.Emit32(0xA8C17BF3u); // LDP X19, X30, [SP], #16
     e.EmitRet(30);
+}
+
+void EmitMemoryCall(AArch64Emitter& e, StaticMemoryOp op, uint32_t addressReg,
+                    uint32_t valueReg = kWZR) {
+    e.EmitAddImm(0, kState, 0); // x0 = StaticCpuState*
+    EmitMovImm32(e, 1, static_cast<uint32_t>(op));
+    EmitMovReg32(e, 2, addressReg);
+    EmitMovReg32(e, 3, valueReg);
+    e.EmitLdrImm(kHelper, kState, kOffMemoryHelper);
+    e.EmitBlr(kHelper);
 }
 
 // Export AArch64 NZCV flags into the guest CPSR (preserving all other bits).
@@ -386,6 +405,103 @@ void EmitArmAlu(AArch64Emitter& e, const DecodedInstr& d, uint32_t raw) {
     EmitAlu(e, s);
 }
 
+bool IsSingleMemory(Mnemonic m) {
+    return m == Mnemonic::Ldr || m == Mnemonic::Str || m == Mnemonic::Ldrb ||
+           m == Mnemonic::Strb || m == Mnemonic::Ldrh || m == Mnemonic::Strh;
+}
+
+bool IsLoadMemory(Mnemonic m) {
+    return m == Mnemonic::Ldr || m == Mnemonic::Ldrb || m == Mnemonic::Ldrh ||
+           m == Mnemonic::Ldm || m == Mnemonic::Pop;
+}
+
+StaticMemoryOp ReadOpFor(Mnemonic m, bool sequential = false) {
+    if (m == Mnemonic::Ldrb) return StaticMemoryOp::Read8;
+    if (m == Mnemonic::Ldrh) return StaticMemoryOp::Read16;
+    return sequential ? StaticMemoryOp::Read32Sequential : StaticMemoryOp::Read32;
+}
+
+StaticMemoryOp WriteOpFor(Mnemonic m, bool sequential = false) {
+    if (m == Mnemonic::Strb) return StaticMemoryOp::Write8;
+    if (m == Mnemonic::Strh) return StaticMemoryOp::Write16;
+    return sequential ? StaticMemoryOp::Write32Sequential : StaticMemoryOp::Write32;
+}
+
+void EmitAddSigned(AArch64Emitter& e, uint32_t dst, uint32_t base, int32_t offset) {
+    EmitMovImm32(e, kW12, static_cast<uint32_t>(offset));
+    e.EmitAluReg32(AArch64Emitter::AluOp32::Add, dst, base, kW12, false);
+}
+
+void EmitArmSingleMemory(AArch64Emitter& e, const DecodedInstr& d, uint32_t raw,
+                         uint32_t addr) {
+    const bool load = IsLoadMemory(d.mnemonic);
+    const bool pre = (raw & (1u << 24)) != 0;
+    const bool writeback = !pre || (raw & (1u << 21)) != 0;
+    const int32_t offset = static_cast<int32_t>(d.imm);
+
+    if (d.rn == 15u) EmitMovImm32(e, kW1, addr + 8u);
+    else EmitLoadGuestReg(e, d.rn, kW1);
+    if (pre) EmitAddSigned(e, kW2, kW1, offset);
+    else EmitMovReg32(e, kW2, kW1);
+
+    if (load) {
+        EmitMemoryCall(e, ReadOpFor(d.mnemonic), kW2);
+        if (writeback) {
+            EmitLoadGuestReg(e, d.rn, kW1);
+            EmitAddSigned(e, kW2, kW1, offset);
+            EmitStoreGuestReg(e, d.rn, kW2);
+        }
+        EmitStoreGuestReg(e, d.rd, 0);
+        EmitMemoryCall(e, StaticMemoryOp::CompleteLoad, kWZR);
+    } else {
+        EmitLoadGuestReg(e, d.rd, kW3);
+        EmitMemoryCall(e, WriteOpFor(d.mnemonic), kW2, kW3);
+        if (writeback) {
+            EmitLoadGuestReg(e, d.rn, kW1);
+            EmitAddSigned(e, kW2, kW1, offset);
+            EmitStoreGuestReg(e, d.rn, kW2);
+        }
+        EmitMemoryCall(e, StaticMemoryOp::CompleteStore, kWZR);
+    }
+}
+
+uint32_t PopCount16(uint32_t value) {
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < 16u; ++i) count += (value >> i) & 1u;
+    return count;
+}
+
+void EmitMultipleMemory(AArch64Emitter& e, bool load, uint32_t rn, uint32_t regList,
+                        bool pre, bool up, bool writeback, bool thumbList) {
+    const uint32_t count = PopCount16(regList);
+    const int32_t firstOffset = up ? (pre ? 4 : 0)
+                                   : (pre ? -static_cast<int32_t>(4u * count)
+                                          : -static_cast<int32_t>(4u * count) + 4);
+    uint32_t ordinal = 0;
+    for (uint32_t encoded = 0; encoded < 16u; ++encoded) {
+        if ((regList & (1u << encoded)) == 0) continue;
+        const uint32_t guestReg = (thumbList && encoded == 8u) ? 14u : encoded;
+        EmitLoadGuestReg(e, rn, kW1);
+        EmitAddSigned(e, kW2, kW1, firstOffset + static_cast<int32_t>(ordinal * 4u));
+        if (load) {
+            EmitMemoryCall(e, ReadOpFor(Mnemonic::Ldr, ordinal != 0), kW2);
+            EmitStoreGuestReg(e, guestReg, 0);
+        } else {
+            EmitLoadGuestReg(e, guestReg, kW3);
+            EmitMemoryCall(e, WriteOpFor(Mnemonic::Str, ordinal != 0), kW2, kW3);
+        }
+        ++ordinal;
+    }
+    if (writeback) {
+        EmitLoadGuestReg(e, rn, kW1);
+        EmitAddSigned(e, kW2, kW1, up ? static_cast<int32_t>(4u * count)
+                                      : -static_cast<int32_t>(4u * count));
+        EmitStoreGuestReg(e, rn, kW2);
+    }
+    EmitMemoryCall(e, load ? StaticMemoryOp::CompleteLoad : StaticMemoryOp::CompleteStore,
+                   kWZR);
+}
+
 bool ArmSupported(const DecodedInstr& d, uint32_t raw) {
     switch (d.mnemonic) {
         case Mnemonic::Mov:
@@ -428,6 +544,27 @@ bool ArmSupported(const DecodedInstr& d, uint32_t raw) {
             }
             return true;
         }
+        case Mnemonic::Ldr:
+        case Mnemonic::Str:
+        case Mnemonic::Ldrb:
+        case Mnemonic::Strb:
+        case Mnemonic::Ldrh:
+        case Mnemonic::Strh: {
+            if (d.cond != 0xEu || !d.eligibleStage1 || d.writesPc) return false;
+            if (!d.immediate || d.rd == 0xFFu || d.rn == 0xFFu) return false;
+            return true;
+        }
+        case Mnemonic::Ldm:
+        case Mnemonic::Stm:
+        case Mnemonic::Push:
+        case Mnemonic::Pop: {
+            if (d.cond != 0xEu || !d.eligibleStage1 || d.writesPc) return false;
+            const uint32_t list = raw & 0xFFFFu;
+            if (list == 0u || (raw & (1u << 22)) != 0u || d.rn >= 15u) return false;
+            if (IsLoadMemory(d.mnemonic) && (list & (1u << d.rn)) != 0u) return false;
+            if ((raw & (1u << 21)) != 0u && (list & (1u << d.rn)) != 0u) return false;
+            return true;
+        }
         case Mnemonic::B:
         case Mnemonic::Bl:
             return d.cond <= 0xEu;
@@ -440,6 +577,16 @@ bool ArmSupported(const DecodedInstr& d, uint32_t raw) {
         default:
             return false;
     }
+}
+
+void EmitArmMemory(AArch64Emitter& e, const DecodedInstr& d, uint32_t raw, uint32_t addr) {
+    if (IsSingleMemory(d.mnemonic)) {
+        EmitArmSingleMemory(e, d, raw, addr);
+        return;
+    }
+    EmitMultipleMemory(e, IsLoadMemory(d.mnemonic), d.rn, raw & 0xFFFFu,
+                       (raw & (1u << 24)) != 0u, (raw & (1u << 23)) != 0u,
+                       (raw & (1u << 21)) != 0u, false);
 }
 
 void EmitArmBranch(AArch64Emitter& e, const DecodedInstr& d, uint32_t addr,
@@ -505,6 +652,19 @@ void EmitArmTerminator(AArch64Emitter& e, const DecodedInstr& d, uint32_t addr,
 bool ThumbSupported(const DecodedInstr& d, uint16_t hw) {
     if (d.length != 2u) return false;
     if (d.mnemonic == Mnemonic::Unsupported) return false;
+    if (IsSingleMemory(d.mnemonic)) {
+        const bool literal = (hw & 0xF800u) == 0x4800u;
+        const bool reg = (hw & 0xF200u) == 0x5000u || (hw & 0xF600u) == 0x5200u;
+        const bool imm = (hw & 0xE000u) == 0x6000u || (hw & 0xF000u) == 0x8000u ||
+                         (hw & 0xF000u) == 0x9000u;
+        return (literal || reg || imm) && !d.writesPc && d.rd != 0xFFu && d.rn != 0xFFu;
+    }
+    if (d.mnemonic == Mnemonic::Push || d.mnemonic == Mnemonic::Pop) {
+        return d.imm != 0u && !d.writesPc;
+    }
+    if (d.mnemonic == Mnemonic::Ldm || d.mnemonic == Mnemonic::Stm) {
+        return d.imm != 0u && d.rn < 8u && (d.imm & (1u << d.rn)) == 0u;
+    }
     if ((hw & 0xE000u) == 0x2000u) {
         // Format 3: MOV/CMP/ADD/SUB imm8
         return d.mnemonic == Mnemonic::Mov || d.mnemonic == Mnemonic::Cmp ||
@@ -565,6 +725,42 @@ bool ThumbSupported(const DecodedInstr& d, uint16_t hw) {
         return d.mnemonic == Mnemonic::B;
     }
     return false;
+}
+
+void EmitThumbMemory(AArch64Emitter& e, const DecodedInstr& d, uint16_t hw, uint32_t addr) {
+    if (IsSingleMemory(d.mnemonic)) {
+        const bool load = IsLoadMemory(d.mnemonic);
+        if ((hw & 0xF800u) == 0x4800u) {
+            EmitMovImm32(e, kW2, ((addr + 4u) & ~3u) + d.imm);
+        } else {
+            EmitLoadGuestReg(e, d.rn, kW1);
+            if (d.immediate) {
+                EmitAddSigned(e, kW2, kW1, static_cast<int32_t>(d.imm));
+            } else {
+                EmitLoadGuestReg(e, d.rm, kW12);
+                e.EmitAluReg32(AArch64Emitter::AluOp32::Add, kW2, kW1, kW12, false);
+            }
+        }
+        if (load) {
+            EmitMemoryCall(e, ReadOpFor(d.mnemonic), kW2);
+            EmitStoreGuestReg(e, d.rd, 0);
+            EmitMemoryCall(e, StaticMemoryOp::CompleteLoad, kWZR);
+        } else {
+            EmitLoadGuestReg(e, d.rd, kW3);
+            EmitMemoryCall(e, WriteOpFor(d.mnemonic), kW2, kW3);
+            EmitMemoryCall(e, StaticMemoryOp::CompleteStore, kWZR);
+        }
+        return;
+    }
+
+    if (d.mnemonic == Mnemonic::Push) {
+        EmitMultipleMemory(e, false, 13u, d.imm, true, false, true, true);
+    } else if (d.mnemonic == Mnemonic::Pop) {
+        EmitMultipleMemory(e, true, 13u, d.imm, false, true, true, true);
+    } else {
+        EmitMultipleMemory(e, d.mnemonic == Mnemonic::Ldm, d.rn, d.imm,
+                           false, true, true, false);
+    }
 }
 
 void EmitThumbAlu(AArch64Emitter& e, const DecodedInstr& d, uint16_t hw) {
@@ -688,9 +884,11 @@ CompiledBlock CompileBlockArm(const uint8_t* bytes, uint32_t maxBytes, uint32_t 
     if (bytes == nullptr) return result;
 
     AArch64Emitter e;
+    EmitPrologue(e);
     const uint32_t limitBytes = maxBytes < kMaxBlockBytes ? maxBytes : kMaxBlockBytes;
     uint32_t offset = 0;
     uint32_t instrCount = 0;
+    uint32_t memoryOpCount = 0;
     bool terminated = false;
 
     while (offset + 4u <= limitBytes && instrCount < kMaxBlockInstrs) {
@@ -706,7 +904,16 @@ CompiledBlock CompileBlockArm(const uint8_t* bytes, uint32_t maxBytes, uint32_t 
             terminated = true;
             break;
         }
-        EmitArmAlu(e, d, raw);
+        if (IsSingleMemory(d.mnemonic)) {
+            EmitArmMemory(e, d, raw, addr);
+            ++memoryOpCount;
+        } else if (d.mnemonic == Mnemonic::Ldm || d.mnemonic == Mnemonic::Stm ||
+                   d.mnemonic == Mnemonic::Push || d.mnemonic == Mnemonic::Pop) {
+            EmitArmMemory(e, d, raw, addr);
+            memoryOpCount += PopCount16(raw & 0xFFFFu);
+        } else {
+            EmitArmAlu(e, d, raw);
+        }
     }
 
     if (instrCount == 0u) return result;
@@ -718,6 +925,7 @@ CompiledBlock CompileBlockArm(const uint8_t* bytes, uint32_t maxBytes, uint32_t 
     result.supported = true;
     result.bytesConsumed = offset;
     result.instrCount = instrCount;
+    result.memoryOpCount = memoryOpCount;
     result.code = e.Code();
     return result;
 }
@@ -727,9 +935,11 @@ CompiledBlock CompileBlockThumb(const uint8_t* bytes, uint32_t maxBytes, uint32_
     if (bytes == nullptr) return result;
 
     AArch64Emitter e;
+    EmitPrologue(e);
     const uint32_t limitBytes = maxBytes < kMaxBlockBytes ? maxBytes : kMaxBlockBytes;
     uint32_t offset = 0;
     uint32_t instrCount = 0;
+    uint32_t memoryOpCount = 0;
     bool terminated = false;
 
     while (offset + 2u <= limitBytes && instrCount < kMaxBlockInstrs) {
@@ -745,7 +955,16 @@ CompiledBlock CompileBlockThumb(const uint8_t* bytes, uint32_t maxBytes, uint32_
             terminated = true;
             break;
         }
-        EmitThumbAlu(e, d, hw);
+        if (IsSingleMemory(d.mnemonic)) {
+            EmitThumbMemory(e, d, hw, addr);
+            ++memoryOpCount;
+        } else if (d.mnemonic == Mnemonic::Ldm || d.mnemonic == Mnemonic::Stm ||
+                   d.mnemonic == Mnemonic::Push || d.mnemonic == Mnemonic::Pop) {
+            EmitThumbMemory(e, d, hw, addr);
+            memoryOpCount += PopCount16(d.imm);
+        } else {
+            EmitThumbAlu(e, d, hw);
+        }
     }
 
     if (instrCount == 0u) return result;
@@ -757,6 +976,7 @@ CompiledBlock CompileBlockThumb(const uint8_t* bytes, uint32_t maxBytes, uint32_
     result.supported = true;
     result.bytesConsumed = offset;
     result.instrCount = instrCount;
+    result.memoryOpCount = memoryOpCount;
     result.code = e.Code();
     return result;
 }

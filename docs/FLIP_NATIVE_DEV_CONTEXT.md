@@ -44,14 +44,14 @@
   and commit the patch file. Keep local submodule dirty state matching the patch so local builds and CI match.
 - Before pushing, check the patch applies cleanly to a clean submodule (`git apply --check`) or run CI.
 
-## Static recompiler status (v0.1.43)
+## Static recompiler status (v0.1.45)
 - `android/app/src/main/cpp/StaticAot/ArmDecode.{h,cpp}`: ARMv4T/ARMv5TE + Thumb-1 decoder, `Flow`/`Mnemonic` classification, conservative stage-1 eligibility.
 - `StaticAot/AArch64Emitter.{h,cpp}`: AArch64 little-endian encoding primitives (32- and 64-bit helpers).
-- `StaticAot/StaticAotCodegen.{h,cpp}`: compiles a pure subset (unconditional ARM ALU/flags, direct/conditional branches, B/BL/BX/BLX, Thumb-1 ALU/branches) to inline AArch64 operating on `StaticCpuState`; unsupported blocks return `supported=false` so JIT fallback runs. Host-verified with Unicorn (1539 block executions, 17 groups).
+- `StaticAot/StaticAotCodegen.{h,cpp}`: compiles unconditional ARM/Thumb ALU/branches plus conservative word/byte/halfword loads/stores, literal loads, writeback, LDM/STM and PUSH/POP to AArch64. Memory operations call the documented `StaticCpuState` trampoline ABI and unsupported/PC-loading forms return `supported=false` for JIT fallback. Host-verified with Unicorn (1539 legacy block executions plus the memory-helper model suite).
 - `StaticAot/StaticAotRuntime.{h,cpp}`: block cache keyed `(cpuNum, addr, thumb)`, guest-byte snapshot check for SMC, executable memory (mmap RW→RX, 16 MB / 8192 block caps), state sync, cycle estimate, atomic enable flag/counters.
 - Integration: `third_party/melonDS/src/ARM.cpp` calls `flip::staticaot::TryRunStaticBlock` before `LookUpBlock` in `ARMv5::Execute<JIT>` and `ARMv4::Execute<JIT>` when enabled; JNI `nativeSetStaticAotEnabled` toggles from Kotlin setting `static_core_experimental` (Settings → System & Display → Experimental → "Static Core (Experimental)", default **off**).
 - Build-time analysis: `NdsRomAnalyzer.cpp` writes FLIPAOT3 CFG (`aotFormat:3`, `aotScanner:4`) and Phase 4a eligibility stats (`staticEligibleBlocks/staticTotalBlocks/staticEligibleBytes`), surfaced in Performance Lab and popup.
-- **Not done yet**: memory instructions (LDR/STR/LDM/STM/PUSH/POP), Thumb-2, conditional ALU/shifts/MUL, cycle-accurate timing/IRQ/Halt checkpoints, full SMC invalidation, CP15/MMIO/coprocessor, device validation. Do not claim full static recompilation until these land and pass verification.
+- **Not done yet**: Thumb-2, conditional ALU/shifts/MUL, full block-level cycle accuracy/IRQ/Halt checkpoints, full SMC invalidation, CP15/coprocessor, and device validation. MMIO memory accesses are supported conservatively through one real bus helper call per access. Do not claim full static recompilation until the remaining items land and pass verification.
 
 ## Performance Lab
 - In-game quick menu → Benchmark: 10s live capture, FPS/frame-time stats, AOT hint coverage, battery-life model estimate with 3500/4500/5000 mAh pills, Flip Native Scorecard, per-game saved baseline + delta comparison, shareable text report (`LogManager.shareText`).

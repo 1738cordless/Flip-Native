@@ -1,22 +1,43 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace melonDS { class ARM; }
 
 namespace flip::staticaot {
 
+struct StaticCpuState;
+
+// Stable generated-code -> runtime trampoline ABI. The block passes its state
+// pointer in x0, operation in w1, address in w2, and store value in w3; reads
+// return their value in w0. The trampoline is called once per bus access, plus
+// once with CompleteLoad/CompleteStore per guest memory instruction so melonDS's
+// matching AddCycles_CDI/AddCycles_CD path runs exactly once.
+enum class StaticMemoryOp : uint32_t {
+    Read8, Read16, Read32, Read32Sequential,
+    Write8, Write16, Write32, Write32Sequential,
+    CompleteLoad, CompleteStore,
+};
+using StaticMemoryHelper = uint32_t (*)(StaticCpuState*, uint32_t, uint32_t, uint32_t);
+
 // Stable, ABI-simple guest CPU state passed to statically compiled ARM64 blocks.
 // Generated blocks receive a pointer to this struct in x0 and address all guest
 // registers/flags via fixed byte offsets (0..63 = R[0..15], 64 = CPSR,
-// 68 = Cycles, 72 = CodeCycles, 76 = InstrCount).
+// 68 = Cycles, 72 = CodeCycles, 76 = InstrCount, 80 = CpuContext,
+// 88 = MemoryHelper). The block signature remains `void(StaticCpuState*)`.
 struct StaticCpuState {
     uint32_t R[16];
     uint32_t CPSR;
     int32_t Cycles;
     int32_t CodeCycles;
     uint32_t InstrCount;
+    void* CpuContext;
+    StaticMemoryHelper MemoryHelper;
 };
+
+static_assert(offsetof(StaticCpuState, CpuContext) == 80, "StaticCpuState ABI drift");
+static_assert(offsetof(StaticCpuState, MemoryHelper) == 88, "StaticCpuState ABI drift");
 
 using BlockFn = void (*)(StaticCpuState*);
 
@@ -42,5 +63,6 @@ bool TryRunStaticBlock(melonDS::ARM* cpu, uint32_t instrAddr, bool thumb);
 void ResetStaticAotStats();
 uint64_t StaticBlockExecutions();
 uint64_t StaticBlockCompilations();
+uint64_t StaticMemoryOperations();
 
 } // namespace flip::staticaot

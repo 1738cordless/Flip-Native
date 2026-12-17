@@ -1792,8 +1792,8 @@ private fun buildBenchmarkReport(
         appendLine("Static codegen (Phase 4a): n/a — manifest has no static eligibility data; rebuild game to measure")
     }
     appendLine(
-        "Phase 4a readiness = build-time eligibility for the planned ARMv4T/Thumb-1 static recompiler subset only. " +
-            "Execution is still the ARM64 JIT; no static-compiled code runs yet."
+        "Phase 4a readiness is build-time eligibility for the experimental ARMv4T/Thumb-1 static subset. " +
+            "Normal execution remains ARM64 JIT; Static Core (Experimental) can run verified blocks with automatic JIT fallback."
     )
     appendLine()
     appendLine("--- Profile settings ---")
@@ -1901,7 +1901,7 @@ private fun buildBenchmarkReport(
     }
     appendLine()
     appendLine("--- Core architecture & caveats ---")
-    appendLine("Flip Native is currently an ARM64 JIT core with AOT hint coverage. It is not yet a static recompiler: guest ARM9/ARM7 code is translated to ARM64 at runtime, and AOT hints only seed and accelerate the JIT block cache.")
+    appendLine("Flip Native normally uses its ARM64 JIT. The default-off Static Core (Experimental) can execute a verified ARM/Thumb subset as native ARM64 blocks, including conservative memory transfers, and falls back to the JIT for unsupported code. This is not full static recompilation.")
     appendLine("Battery life and power draw figures are MODEL ESTIMATES from the transparent formula above, not hardware measurements. Real drain also depends on screen brightness, audio, wireless radios, thermals and battery age.")
 }
 
@@ -2349,7 +2349,7 @@ private fun BenchmarkPage(
                 BenchmarkStatRow("This run's boot source", if (game.isBuilt) "NATIVE BUILD" else "DIRECT ROM")
                 BenchmarkStatRow("Hint coverage", "${fmtDec(coveragePct, 1)}%")
                 Text(
-                    "Flip Native is currently an ARM64 JIT core with AOT hint coverage — not yet a static recompiler. Battery/power numbers above are model estimates, not hardware measurements.",
+                    "Normal execution uses the ARM64 JIT. Static Core (Experimental) runs only its verified subset with automatic JIT fallback; it is not full static recompilation. Battery/power numbers above are model estimates, not hardware measurements.",
                     color = FlipTextMuted,
                     fontSize = 8.5.sp,
                     lineHeight = 11.sp

@@ -50,6 +50,7 @@ constexpr size_t kMissSnapshotBytes = 16;
 std::atomic<bool> gEnabled{false};
 std::atomic<uint64_t> gExecutions{0};
 std::atomic<uint64_t> gCompilations{0};
+std::atomic<uint64_t> gMemoryOperations{0};
 
 // Per-CPU mutex serialises static-AOT transitions for a given guest CPU and
 // guarantees an entry's executable memory cannot be unmapped while that CPU is
@@ -358,6 +359,50 @@ void InsertMiss(uint64_t key, const CachePtr& entry) {
 
 } // namespace
 
+uint32_t StaticMemoryTrampoline(StaticCpuState* state, uint32_t rawOp,
+                                uint32_t addr, uint32_t value) {
+    if (!state || !state->CpuContext ||
+        rawOp > static_cast<uint32_t>(StaticMemoryOp::CompleteStore)) {
+        return 0;
+    }
+    auto* cpu = static_cast<melonDS::ARM*>(state->CpuContext);
+    for (int i = 0; i < 16; ++i) cpu->R[i] = state->R[i];
+    cpu->CPSR = state->CPSR;
+
+    const auto op = static_cast<StaticMemoryOp>(rawOp);
+    uint32_t result = 0;
+    switch (op) {
+        case StaticMemoryOp::Read8: cpu->DataRead8(addr, &result); break;
+        case StaticMemoryOp::Read16: cpu->DataRead16(addr, &result); break;
+        case StaticMemoryOp::Read32: cpu->DataRead32(addr, &result); break;
+        case StaticMemoryOp::Read32Sequential: cpu->DataRead32S(addr, &result); break;
+        case StaticMemoryOp::Write8: cpu->DataWrite8(addr, value); break;
+        case StaticMemoryOp::Write16: cpu->DataWrite16(addr, value); break;
+        case StaticMemoryOp::Write32: cpu->DataWrite32(addr, value); break;
+        case StaticMemoryOp::Write32Sequential: cpu->DataWrite32S(addr, value); break;
+        case StaticMemoryOp::CompleteLoad:
+        case StaticMemoryOp::CompleteStore: {
+            const int32_t before = static_cast<int32_t>(cpu->Cycles);
+            if (op == StaticMemoryOp::CompleteLoad) cpu->AddCycles_CDI();
+            else cpu->AddCycles_CD();
+            const int64_t delta = static_cast<int64_t>(cpu->Cycles) - before;
+            cpu->Cycles = before;
+            int64_t total = static_cast<int64_t>(state->Cycles) + delta;
+            if (total > INT32_MAX) total = INT32_MAX;
+            if (total < INT32_MIN) total = INT32_MIN;
+            state->Cycles = static_cast<int32_t>(total);
+            return 0;
+        }
+    }
+
+    gMemoryOperations.fetch_add(1, std::memory_order_relaxed);
+    if (op == StaticMemoryOp::Read32 || op == StaticMemoryOp::Read32Sequential) {
+        const uint32_t rotate = (addr & 3u) * 8u;
+        if (rotate != 0u) result = (result >> rotate) | (result << (32u - rotate));
+    }
+    return result;
+}
+
 void SyncToState(StaticCpuState& out, melonDS::ARM* cpu, bool thumb) {
     (void)thumb;
     if (!cpu) {
@@ -369,6 +414,8 @@ void SyncToState(StaticCpuState& out, melonDS::ARM* cpu, bool thumb) {
     out.Cycles = 0;
     out.CodeCycles = static_cast<int32_t>(cpu->CodeCycles);
     out.InstrCount = 0;
+    out.CpuContext = cpu;
+    out.MemoryHelper = &StaticMemoryTrampoline;
 }
 
 void SyncFromState(const StaticCpuState& in, melonDS::ARM* cpu) {
@@ -413,6 +460,7 @@ bool IsStaticAotEnabled() {
 void ResetStaticAotStats() {
     gExecutions.store(0, std::memory_order_relaxed);
     gCompilations.store(0, std::memory_order_relaxed);
+    gMemoryOperations.store(0, std::memory_order_relaxed);
 }
 
 uint64_t StaticBlockExecutions() {
@@ -421,6 +469,10 @@ uint64_t StaticBlockExecutions() {
 
 uint64_t StaticBlockCompilations() {
     return gCompilations.load(std::memory_order_relaxed);
+}
+
+uint64_t StaticMemoryOperations() {
+    return gMemoryOperations.load(std::memory_order_relaxed);
 }
 
 bool TryRunStaticBlock(melonDS::ARM* cpu, uint32_t instrAddr, bool thumb) {
