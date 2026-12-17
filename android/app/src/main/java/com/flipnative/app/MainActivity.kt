@@ -132,11 +132,11 @@ class MainActivity : ComponentActivity() {
     private var navAxisKey = 0
     private val NAV_INITIAL_DELAY_MS = 440L
     private val NAV_REPEAT_MS = 160L
-    private val NAV_STICK_ARM_MS = 520L
-    private val NAV_STICK_REPEAT_MS = 190L
-    private val NAV_STICK_ARM_THRESHOLD = 0.72f
-    private val NAV_STICK_RELEASE_THRESHOLD = 0.30f
-    private val NAV_STICK_ARM_FRAMES = 3
+    private val NAV_STICK_ARM_MS = 340L
+    private val NAV_STICK_REPEAT_MS = 130L
+    private val NAV_STICK_ARM_THRESHOLD = 0.55f
+    private val NAV_STICK_RELEASE_THRESHOLD = 0.42f
+    private val NAV_STICK_ARM_FRAMES = 2
     private var navStickArmFrames = 0
     private var navStickDirection = 0
     private var lastRawNavAt = 0L
@@ -150,7 +150,7 @@ class MainActivity : ComponentActivity() {
             sendNavKeyEvent(KeyEvent.ACTION_UP, navKeyCode, 0)
             sendNavKeyEvent(KeyEvent.ACTION_DOWN, navKeyCode, 0)
             val interval = when {
-                navAxisKey != 0 -> if (activeGameState.value != null) 270L else NAV_STICK_REPEAT_MS
+                navAxisKey != 0 -> if (activeGameState.value != null) 190L else NAV_STICK_REPEAT_MS
                 activeGameState.value != null -> 190L
                 else -> NAV_REPEAT_MS
             }
@@ -1264,23 +1264,12 @@ class MainActivity : ComponentActivity() {
         // All raw D-pad key events are consumed here so OS auto-repeat or stick-to-D-pad
         // translation can never machine-gun the focus across 3-4 tiles at once.
         if (isUiNavActive() && isNavDpadKey(event.keyCode)) {
-            val nowMs = android.os.SystemClock.uptimeMillis()
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                if (event.repeatCount == 0) {
-                    // Suppress DPAD events synthesised by the analog stick or its debounce tail.
-                    if (navStickDirection != 0) return true
-                    if (nowMs - lastStickMotionAt < 140L) return true
-                    if (navKeyHeld && navKeyCode == event.keyCode) return true
-                    lastRawNavAt = nowMs
-                    onNavKeyDown(event.keyCode)
-                }
-                return true
-            }
-            if (event.action == KeyEvent.ACTION_UP) {
-                onNavKeyUp(event.keyCode)
-                return true
-            }
-            return true
+            // Physical D-pad is delivered natively to Compose so the focused item receives
+            // a genuine device key event (focus outline + click behavior stay standard).
+            // Hardware/OS auto-repeat (repeatCount > 0) is swallowed so one press = one step;
+            // the analog stick's controlled pulses remain synthetic and bypass this branch.
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) return true
+            return super.dispatchKeyEvent(event)
         }
 
         // Per-game button mapping capture intercepts the next key press

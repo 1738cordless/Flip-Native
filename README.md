@@ -23,7 +23,7 @@
 </div>
 
 > [!NOTE]
-> **Flip Native `0.1.43-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
+> **Flip Native `0.1.44-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
 
 ## Contents
 
@@ -69,6 +69,7 @@ Powered by an ARM64 JIT C++ core, pre-warmed OpenGL ES 3.0 shader profiles, and 
 - **v0.1.41 — Performance Lab Baseline Compare, Static Eligibility Profiler (Phase 4a) & Navigation/Benchmark Hardening** — Benchmark page can now save a per-game baseline and shows deltas vs baseline (avg/min FPS, avg frame time, estimated battery life, overall score) with clear-baseline action, included in the share report. Build-time FLIPAOT3 analysis now classifies every basic block against the Phase-4 ARMv4T/Thumb-1 codegen subset and writes staticEligibleBlocks/staticTotalBlocks/staticEligibleBytes manifest stats. Fixed benchmark warmup sampling and focus loss while running, mouse/pointer no longer triggers joystick nav, stick drift no longer blocks physical D-pad, and navigation repeats stop cleanly on focus loss/menu close.
 - **v0.1.42 — Static Codegen Readiness Surface & Phase 4b Decoder/Encoder Foundation** — Build manifests now surface staticEligibleBlocks/staticTotalBlocks/staticEligibleBytes into the app; Performance Lab shows a Static codegen stat row and report lines (with explicit 'planned subset, execution still ARM64 JIT' caveat), and the game popup build page shows compact eligibility info. Added StaticAot/ArmDecode (ARMv4T/ARMv5TE/Thumb-1 decode + stage-1 eligibility) and StaticAot/AArch64Emitter (AArch64 encoding primitives) with host tests (452 checks) compiled into the native library; runtime codegen dispatch remains the next step.
 - **v0.1.43 — Experimental Hybrid Static Core (Native ARM64 Block Codegen)** — Added StaticAotCodegen (ARM/Thumb pure ALU + branch subset inline AArch64, host-verified on Unicorn: 1539 block executions) and StaticAotRuntime (executable block cache, guest-byte SMC check, mmap W^X toggling, cycle estimate sync) integrated into ARMv5/ARMv4 Execute<JIT> before JIT lookup with automatic JIT fallback for unsupported blocks. New Settings > System & Display > Experimental toggle 'Static Core (Experimental)' (default off). CI now applies the local melonDS core patch file so release builds include the integration. This is a working hybrid static-codegen path for the verified subset, not yet full static recompilation of all DS code.
+- **v0.1.44 — Responsive D-pad/Stick Navigation & Dev Context** — Physical D-pad now passes natively to Compose (OS auto-repeat swallowed so one press = one step) instead of synthetic key pulses; analog stick damping retuned for responsiveness (0.55 arm threshold, 2 frames, 340 ms hold delay, 130 ms repeat, 0.42 release). Added docs/FLIP_NATIVE_DEV_CONTEXT.md with full build/release/git-core-patch/static-recompiler context for Kanban workers.
 - **Single Build in Your Chosen Builds Folder** — When a Builds folder is selected in Settings, native compilation streams `game.fnrom`, `aot_index.bin` and `build_manifest.json` directly into that folder only (one build, no duplicate in app storage), the library discovers builds from that folder, and games launch straight from its payload via a SAF file descriptor (no cache copy). App storage is used only as a fallback if the selected folder is unavailable.
 - **OLED-black Game Canvas** — Every single-screen layout (Stacked, Side-by-Side, Hybrid, Book, Single Focus) renders over pure `#000000` OLED black, including dual-screen Presentation displays.
 - **Controller-Friendly In-Game Menu** — The quick menu is fully navigable with D-pad/stick and A/B, opens on the first save slot, and features four clean Save State slots with live SAVED/EMPTY status at the top, inline save/load feedback, Resume on the left and equal-size Exit Game right beside it, and clear Mic Blow / Close Lid explanations.
@@ -119,7 +120,7 @@ Powered by an ARM64 JIT C++ core, pre-warmed OpenGL ES 3.0 shader profiles, and 
 
 <!-- FLIPNATIVE begin: Supported games table generated from profiles/games.tsv -->
 
-Flip Native **0.1.43-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
+Flip Native **0.1.44-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
 
 | Game | Game Code | System | Shader Profile | Default Layout | Battery Profile | Status |
 |---|---|---|---|---|---|---|
