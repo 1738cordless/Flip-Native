@@ -1901,7 +1901,7 @@ private fun buildBenchmarkReport(
     }
     appendLine()
     appendLine("--- Core architecture & caveats ---")
-    appendLine("Flip Native normally uses its ARM64 JIT. The default-off Static Core (Experimental) can execute a verified ARM/Thumb subset as native ARM64 blocks, including conservative memory transfers, per-instruction cycle accounting and IRQ/halt/data-abort checkpoints, and falls back to the JIT for unsupported code. This is not full static recompilation.")
+    appendLine("Flip Native normally uses its ARM64 JIT. The default-off Static Core (Experimental) can execute a verified ARM/Thumb subset as native ARM64 blocks, including conservative memory transfers, per-instruction cycle accounting, IRQ/halt/data-abort checkpoints and a self-modifying-code-safe page-generation block cache with JIT cache invalidation, and falls back to the JIT for unsupported or non-executable code. This is not full static recompilation.")
     appendLine("Battery life and power draw figures are MODEL ESTIMATES from the transparent formula above, not hardware measurements. Real drain also depends on screen brightness, audio, wireless radios, thermals and battery age.")
 }
 
@@ -2349,7 +2349,7 @@ private fun BenchmarkPage(
                 BenchmarkStatRow("This run's boot source", if (game.isBuilt) "NATIVE BUILD" else "DIRECT ROM")
                 BenchmarkStatRow("Hint coverage", "${fmtDec(coveragePct, 1)}%")
                 Text(
-                    "Normal execution uses the ARM64 JIT. Static Core (Experimental) runs only its verified subset with per-instruction cycle timing, IRQ/halt/exception checkpoints and automatic JIT fallback; it is not full static recompilation and is unverified on-device. Battery/power numbers above are model estimates, not hardware measurements.",
+                    "Normal execution uses the ARM64 JIT. Static Core (Experimental) runs only its verified subset with per-instruction cycle timing, IRQ/halt/exception checkpoints, a self-modifying-code-safe page-generation cache and automatic JIT fallback; it is not full static recompilation and is unverified on-device. Battery/power numbers above are model estimates, not hardware measurements.",
                     color = FlipTextMuted,
                     fontSize = 8.5.sp,
                     lineHeight = 11.sp

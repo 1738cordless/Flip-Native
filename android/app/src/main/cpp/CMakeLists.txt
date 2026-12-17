@@ -48,6 +48,7 @@ endif()
 set(FLIP_STATICAOT_SOURCES
     StaticAot/ArmDecode.cpp
     StaticAot/AArch64Emitter.cpp
+    StaticAot/StaticAotCache.cpp
     StaticAot/StaticAotRuntime.cpp
 )
 # StaticAotCodegen.cpp is owned by the codegen half of the hybrid core. Globbing
@@ -71,6 +72,7 @@ target_link_options(flipnative PRIVATE -flto=thin)
 
 target_include_directories(flipnative PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/StaticAot
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/melonDS/src
 )
 

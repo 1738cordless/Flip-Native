@@ -8,21 +8,47 @@
 //  - When disabled (default), ARM::Execute<JIT> takes the stock ARM64 JIT path.
 //  - Every failure path is non-fatal: TryRunStaticBlock returns false so the
 //    caller falls back to the existing JIT.
-//  - Guest code bytes are re-fetched and compared against the compile-time
-//    snapshot on every execution (basic self-modifying-code safety); a mismatch
-//    invalidates and recompiles the block.
+//  - Self-modifying-code safety uses the page-generation cache in
+//    StaticAotCache.h: every block/miss records the generation of the logical
+//    4 KiB code pages it was compiled from, and every core invalidation path
+//    (CPU/DMA/CP15 writes via ARMJIT::CheckAndInvalidate, JIT InvalidateByAddr
+//    / ResetBlockCache / ITCM+WVRAM bulk invalidation) bumps those generations
+//    and drops dependent entries. There is no per-execution raw byte compare.
+//  - Pages holding static blocks are pinned so the JIT's fastmem write
+//    protection stays enabled on them; JIT fastmem stores that would bypass
+//    the normal write path fault into the slow path and therefore reach the
+//    same invalidation hook. Protection state is reconciled against the JIT's
+//    own code index through ARMJIT::ReconcileCodeProtection.
+//  - Generated blocks are keyed by (cpuNum, thumb mode, executable region,
+//    localized physical offset, guest virtual address). Non-executable
+//    regions, unmapped mirrors and empty/unfetchable code return false and
+//    fall back to the JIT unchanged.
 //  - Cycles are accounted per instruction by StaticCycleTrampoline, calling the
 //    core's own AddCycles_* methods with live region timings.
 //  - Guest fetches go through the CPU's CodeRead32/16 with a full snapshot of
 //    the mutable ARM core fetch state saved and restored around the reads.
+//  - Reentrancy: helpers invoked by a running block may write code memory,
+//    trigger DMA or raise IRQs, which invalidates (or evicts) cache entries
+//    from inside the block's execution. Entries are handed out as shared_ptr
+//    and own their executable payload, so the block being executed is never
+//    unmapped while it runs; the cache lock is never held across a call into
+//    the core.
 
 #include "StaticAotRuntime.h"
 #include "StaticAotAlu.h"
+#include "StaticAotCache.h"
 #include "StaticAotCodegen.h"
+#include "StaticAotHooks.h"
 
 #include "ARM.h"
 #include "NDS.h"
 #include "Platform.h"
+
+#if defined(JIT_ENABLED)
+#include "ARMJIT.h"
+#include "ARMJIT_Memory.h"
+#include "ARMJIT_Internal.h"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -31,7 +57,6 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
-#include <unordered_map>
 #include <vector>
 
 #include <sys/mman.h>
@@ -45,10 +70,7 @@ namespace flip::staticaot {
 namespace {
 
 constexpr size_t kMaxGuestBytes = 128;
-constexpr size_t kMaxCacheBlocks = 8192;
-constexpr size_t kMaxExecutableBytes = 16u * 1024u * 1024u;
 constexpr size_t kMaxCodeBytesPerBlock = 1024u * 1024u;
-constexpr size_t kMaxMissEntries = 4096;
 constexpr size_t kMissSnapshotBytes = 16;
 
 std::atomic<bool> gEnabled{false};
@@ -58,36 +80,31 @@ std::atomic<uint64_t> gMemoryOperations{0};
 
 // Per-CPU mutex serialises static-AOT transitions for a given guest CPU and
 // guarantees an entry's executable memory cannot be unmapped while that CPU is
-// executing it. Cache maps have their own mutex; lock order is always
-// cpu mutex -> cache mutex.
+// executing it. Lock order is always cpu mutex -> cache mutex, and the cache
+// mutex is never held while calling into the core.
 std::mutex gCpuMutex[2];
 std::mutex gCacheMutex;
+BlockCache gCache;
+std::atomic<bool> gCacheActive{false};
 
-struct CacheEntry {
-    // Guest code snapshot verified before every execution / negative rejection.
-    std::vector<uint8_t> snapshot;
-    uint32_t bytesConsumed = 0;
-    uint32_t instrCount = 0;
+// Concrete payload owned by each CacheEntry (released by ~CacheEntry).
+struct BlockPayload {
     void* mem = nullptr;
     size_t memSize = 0;
     BlockFn fn = nullptr;
-    bool supported = false;
 };
 
-using CachePtr = std::shared_ptr<CacheEntry>;
-
-// Supported blocks (executable memory + guest byte snapshot).
-std::unordered_map<uint64_t, CachePtr> gBlocks;
-// Blocks the codegen rejected; avoids re-fetching/recompiling on every JIT
-// dispatch until the guest bytes change.
-std::unordered_map<uint64_t, CachePtr> gMisses;
-size_t gExecutableBytes = 0;
-
-uint64_t MakeKey(uint32_t cpuNum, uint32_t addr, bool thumb) {
-    return (static_cast<uint64_t>(cpuNum & 1u) << 33) |
-           (static_cast<uint64_t>(thumb ? 1u : 0u) << 32) |
-           static_cast<uint64_t>(addr);
+void ReleaseBlockPayload(void* raw) {
+    auto* payload = static_cast<BlockPayload*>(raw);
+    if (!payload) return;
+    if (payload->mem) {
+        munmap(payload->mem, payload->memSize);
+        payload->mem = nullptr;
+    }
+    delete payload;
 }
+
+using CachePtr = std::shared_ptr<CacheEntry>;
 
 size_t HostPageSize() {
     static const size_t page = []() -> size_t {
@@ -96,6 +113,24 @@ size_t HostPageSize() {
     }();
     return page;
 }
+
+#ifdef JIT_ENABLED
+// The JIT instance currently executing guest code on this thread. Hooks may
+// fire while NDS::Current is not yet set (boot/reset); in that case the cache
+// is empty (ResetBlockCache flushed it) and there is no protection to sync.
+melonDS::ARMJIT* ActiveJit() {
+    melonDS::NDS* nds = melonDS::NDS::Current;
+    return nds ? &nds->JIT : nullptr;
+}
+
+void ApplyPageChanges(melonDS::ARMJIT* jit, const std::vector<PageChange>& changes) {
+    if (!jit) return;
+    for (const PageChange& change : changes) {
+        jit->ReconcileCodeProtection(static_cast<int>(change.region),
+                                     change.page << kCodePageShift);
+    }
+}
+#endif
 
 // Snapshot of the mutable ARM core state that code fetches can observe or
 // mutate (CodeRead32 updates CodeCycles; SetupCodeMem updates CodeMem; bus reads
@@ -245,7 +280,7 @@ bool AllocateExecutable(const std::vector<uint8_t>& code, BlockFn& outFn,
     const size_t page = HostPageSize();
     if (codeSize > SIZE_MAX - (page - 1)) return false;
     const size_t allocSize = (codeSize + page - 1) & ~(page - 1);
-    if (allocSize == 0 || allocSize > kMaxExecutableBytes) return false;
+    if (allocSize == 0 || allocSize > kDefaultCacheLimits.maxBytes) return false;
 
     void* mem = mmap(nullptr, allocSize, PROT_READ | PROT_WRITE,
                      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -271,97 +306,151 @@ bool AllocateExecutable(const std::vector<uint8_t>& code, BlockFn& outFn,
     return true;
 }
 
-void FreeExecutable(CacheEntry& entry) {
-    if (entry.mem) {
-        munmap(entry.mem, entry.memSize);
-        entry.mem = nullptr;
-        entry.memSize = 0;
-        entry.fn = nullptr;
-    }
-}
+#if defined(JIT_ENABLED)
+// Collect the distinct logical code pages touched by the guest byte range
+// [instrAddr, instrAddr + nbytes). Addresses are sampled at instruction
+// granularity with the same classify/localise rules the fetch uses, so
+// region-end wrap (MainRAM/SharedWRAM/ITCM mask wrapping) maps to the pages
+// that actually supplied the bytes. Returns false when the range leaves the
+// executable region, hits an unmapped mirror, or spans too many pages; the
+// caller then leaves the block to the JIT.
+bool ComputeCodePages(melonDS::ARMJIT* jit, uint32_t cpuNum, int baseRegion,
+                      uint32_t instrAddr, uint32_t nbytes, bool thumb, BlockPages& out) {
+    out.count = 0;
+    if (!jit || nbytes == 0) return false;
+    const uint32_t step = thumb ? 2u : 4u;
+    melonDS::ARMJIT_Memory& memory = jit->Memory;
 
-CachePtr FindEntry(uint64_t key, bool& isMiss) {
-    std::lock_guard<std::mutex> lock(gCacheMutex);
-    isMiss = false;
-    auto it = gBlocks.find(key);
-    if (it != gBlocks.end()) return it->second;
-    it = gMisses.find(key);
-    if (it != gMisses.end()) {
-        isMiss = true;
-        return it->second;
-    }
-    return nullptr;
-}
-
-void InvalidateKey(uint64_t key) {
-    CachePtr retired;
-    {
-        std::lock_guard<std::mutex> lock(gCacheMutex);
-        auto it = gBlocks.find(key);
-        if (it != gBlocks.end()) {
-            retired = it->second;
-            if (retired->mem && gExecutableBytes >= retired->memSize) {
-                gExecutableBytes -= retired->memSize;
+    for (uint32_t off = 0; off < nbytes; off += step) {
+        const uint32_t a = instrAddr + off;
+        const int region = (cpuNum == 0) ? memory.ClassifyAddress9(a)
+                                         : memory.ClassifyAddress7(a);
+        if (region != baseRegion || region <= 0 ||
+            region >= melonDS::ARMJIT_Memory::memregions_Count) {
+            return false;
+        }
+        if (!jit->CodeMemRegions[region]) return false;
+        uint32_t mirrorOffset = 0, mirrorStart = 0, mirrorSize = 0;
+        if (!memory.GetMirrorLocation(region, cpuNum, a, mirrorOffset, mirrorStart, mirrorSize)) {
+            return false;
+        }
+        const uint32_t localAddr = memory.LocaliseAddress(region, cpuNum, a);
+        if ((localAddr >> 27) != static_cast<uint32_t>(region)) return false;
+        const PageId pid{static_cast<uint32_t>(region),
+                         (localAddr & 0x7FFFFFFu) >> kCodePageShift};
+        bool seen = false;
+        for (uint32_t i = 0; i < out.count; ++i) {
+            if (out.pages[i] == pid) {
+                seen = true;
+                break;
             }
-            gBlocks.erase(it);
         }
-        gMisses.erase(key);
-    }
-    if (retired) FreeExecutable(*retired);
-}
-
-bool HasBlockCapacity(size_t memNeed) {
-    std::lock_guard<std::mutex> lock(gCacheMutex);
-    if (gBlocks.size() >= kMaxCacheBlocks) return false;
-    if (memNeed > kMaxExecutableBytes) return false;
-    if (gExecutableBytes > kMaxExecutableBytes - memNeed) return false;
-    return true;
-}
-
-bool InsertBlock(uint64_t key, const CachePtr& entry) {
-    CachePtr old;
-    {
-        std::lock_guard<std::mutex> lock(gCacheMutex);
-        auto it = gBlocks.find(key);
-        size_t oldMem = 0;
-        if (it != gBlocks.end()) {
-            old = it->second;
-            oldMem = old->memSize;
+        if (!seen) {
+            if (out.count >= kMaxBlockPages) return false;
+            out.pages[out.count++] = pid;
         }
-        const size_t baseBlocks = gBlocks.size() - (old ? 1u : 0u);
-        const size_t baseBytes = gExecutableBytes - std::min(oldMem, gExecutableBytes);
-        if (baseBlocks >= kMaxCacheBlocks) return false;
-        if (!entry->mem || entry->memSize > kMaxExecutableBytes) return false;
-        if (baseBytes > kMaxExecutableBytes - entry->memSize) return false;
-
-        if (old) gBlocks.erase(it);
-        gMisses.erase(key);
-        gExecutableBytes = baseBytes + entry->memSize;
-        gBlocks.emplace(key, entry);
     }
-    if (old) FreeExecutable(*old);
-    return true;
+    return out.count > 0;
 }
-
-void InsertMiss(uint64_t key, const CachePtr& entry) {
-    CachePtr old;
-    {
-        std::lock_guard<std::mutex> lock(gCacheMutex);
-        if (gBlocks.find(key) != gBlocks.end()) return;
-        auto it = gMisses.find(key);
-        if (it != gMisses.end()) {
-            if (gMisses.size() >= kMaxMissEntries) return;
-            old = it->second;
-            gMisses.erase(it);
-        } else if (gMisses.size() >= kMaxMissEntries) {
-            return;
-        }
-        gMisses.emplace(key, entry);
-    }
-    if (old) FreeExecutable(*old);
-}
+#endif
 
 } // namespace
+
+// ---------------------------------------------------------------------------
+// Core <-> static cache hooks (see StaticAotHooks.h).
+// ---------------------------------------------------------------------------
+
+void NotifyCodeWrite(uint32_t cpuNum, uint32_t region, uint32_t localAddr) noexcept {
+    (void)cpuNum;
+    if (!gCacheActive.load(std::memory_order_relaxed)) return;
+    try {
+        std::vector<PageChange> changes;
+        {
+            std::lock_guard<std::mutex> lock(gCacheMutex);
+            if ((localAddr >> 27) == region) {
+                gCache.InvalidateBytes(region, localAddr & 0x7FFFFFFu, 1u);
+            } else {
+                // LocaliseAddress can resolve to the zero-filled "Other"
+                // region (unmapped NWRAM slot); invalidate the whole region
+                // to stay conservative.
+                gCache.InvalidateRegion(region);
+            }
+            changes = gCache.TakePageChanges();
+            gCacheActive.store(gCache.BlockCount() != 0 || gCache.MissCount() != 0,
+                               std::memory_order_relaxed);
+        }
+#if defined(JIT_ENABLED)
+        ApplyPageChanges(ActiveJit(), changes);
+#endif
+    } catch (...) {
+    }
+}
+
+void NotifyJitInvalidateByAddr(uint32_t localAddr) noexcept {
+    if (!gCacheActive.load(std::memory_order_relaxed)) return;
+    try {
+        const uint32_t region = localAddr >> 27;
+        const uint32_t offset = localAddr & 0x7FFFFFFu;
+        std::vector<PageChange> changes;
+        {
+            std::lock_guard<std::mutex> lock(gCacheMutex);
+            // The JIT invalidates a 512-byte range; bumping the containing
+            // logical page drops every static block that could alias it.
+            gCache.InvalidateBytes(region, offset, 1u);
+            changes = gCache.TakePageChanges();
+            gCacheActive.store(gCache.BlockCount() != 0 || gCache.MissCount() != 0,
+                               std::memory_order_relaxed);
+        }
+#if defined(JIT_ENABLED)
+        ApplyPageChanges(ActiveJit(), changes);
+#endif
+    } catch (...) {
+    }
+}
+
+void NotifyJitInvalidateRegion(uint32_t region) noexcept {
+    if (!gCacheActive.load(std::memory_order_relaxed)) return;
+    try {
+        std::vector<PageChange> changes;
+        {
+            std::lock_guard<std::mutex> lock(gCacheMutex);
+            gCache.InvalidateRegion(region);
+            changes = gCache.TakePageChanges();
+            gCacheActive.store(gCache.BlockCount() != 0 || gCache.MissCount() != 0,
+                               std::memory_order_relaxed);
+        }
+#if defined(JIT_ENABLED)
+        ApplyPageChanges(ActiveJit(), changes);
+#endif
+    } catch (...) {
+    }
+}
+
+void NotifyJitCacheReset() noexcept {
+    try {
+        std::vector<PageChange> changes;
+        {
+            std::lock_guard<std::mutex> lock(gCacheMutex);
+            gCache.FlushAll();
+            changes = gCache.TakePageChanges();
+            gCacheActive.store(false, std::memory_order_relaxed);
+        }
+#if defined(JIT_ENABLED)
+        ApplyPageChanges(ActiveJit(), changes);
+#endif
+    } catch (...) {
+    }
+}
+
+bool IsCodePagePinned(uint32_t region, uint32_t offset, uint32_t size) noexcept {
+    if (!gCacheActive.load(std::memory_order_relaxed)) return false;
+    try {
+        std::lock_guard<std::mutex> lock(gCacheMutex);
+        return gCache.IsPagePinned(region, offset, size);
+    } catch (...) {
+        return false;
+    }
+}
 
 namespace {
 
@@ -728,6 +817,8 @@ void ResetStaticAotStats() {
     gExecutions.store(0, std::memory_order_relaxed);
     gCompilations.store(0, std::memory_order_relaxed);
     gMemoryOperations.store(0, std::memory_order_relaxed);
+    std::lock_guard<std::mutex> lock(gCacheMutex);
+    gCache.ResetStats();
 }
 
 uint64_t StaticBlockExecutions() {
@@ -742,11 +833,32 @@ uint64_t StaticMemoryOperations() {
     return gMemoryOperations.load(std::memory_order_relaxed);
 }
 
+uint64_t StaticCacheBlockCount() {
+    std::lock_guard<std::mutex> lock(gCacheMutex);
+    return gCache.BlockCount();
+}
+
+uint64_t StaticCacheByteCount() {
+    std::lock_guard<std::mutex> lock(gCacheMutex);
+    return gCache.ByteCount();
+}
+
+uint64_t StaticCacheEvictions() {
+    std::lock_guard<std::mutex> lock(gCacheMutex);
+    const BlockCache::Stats& s = gCache.GetStats();
+    return s.evictions + s.missEvictions;
+}
+
+uint64_t StaticCacheInvalidations() {
+    std::lock_guard<std::mutex> lock(gCacheMutex);
+    return gCache.GetStats().invalidations;
+}
+
 bool TryRunStaticBlock(melonDS::ARM* cpu, uint32_t instrAddr, bool thumb) {
     if (!gEnabled.load(std::memory_order_acquire)) return false;
-#if !defined(__aarch64__)
+#if !defined(__aarch64__) || !defined(JIT_ENABLED)
     // Emitted blocks are AArch64 machine code; never try to execute them on
-    // another host architecture.
+    // another host architecture, and never without the JIT's memory model.
     (void)cpu;
     (void)instrAddr;
     (void)thumb;
@@ -768,39 +880,54 @@ bool TryRunStaticBlock(melonDS::ARM* cpu, uint32_t instrAddr, bool thumb) {
 
     instrAddr &= thumb ? ~1u : ~3u;
 
+    melonDS::ARMJIT& jit = cpu->NDS.JIT;
+    melonDS::ARMJIT_Memory& memory = jit.Memory;
+
+    // Resolve the guest PC to a physical executable identity. Non-executable
+    // regions (DTCM, IO, unmapped ranges) and wrong-CPU mirrors return false
+    // so ARM.cpp keeps using the JIT path unchanged.
+    const int region = (cpuNum == 0) ? memory.ClassifyAddress9(instrAddr)
+                                     : memory.ClassifyAddress7(instrAddr);
+    if (region <= 0 || region >= melonDS::ARMJIT_Memory::memregions_Count) return false;
+    if (!jit.CodeMemRegions[region]) return false;
+    uint32_t mirrorOffset = 0, mirrorStart = 0, mirrorSize = 0;
+    if (!memory.GetMirrorLocation(region, cpuNum, instrAddr, mirrorOffset, mirrorStart, mirrorSize)) {
+        return false;
+    }
+    const uint32_t localAddr = memory.LocaliseAddress(region, cpuNum, instrAddr);
+    if ((localAddr >> 27) != static_cast<uint32_t>(region)) return false;
+
+    BlockKey key;
+    key.cpuNum = cpuNum;
+    key.region = static_cast<uint32_t>(region);
+    key.offset = localAddr & 0x7FFFFFFu;
+    key.addr = instrAddr;
+    key.thumb = thumb ? 1u : 0u;
+
     std::lock_guard<std::mutex> cpuLock(gCpuMutex[cpuNum]);
-    const uint64_t key = MakeKey(cpuNum, instrAddr, thumb);
 
+    CachePtr entry;
     bool isMiss = false;
-    CachePtr entry = FindEntry(key, isMiss);
-
-    if (entry) {
-        const uint32_t checkLen = static_cast<uint32_t>(entry->snapshot.size());
-        bool changed = false;
-        if (checkLen == 0 || checkLen > kMaxGuestBytes) {
-            changed = true;
-        } else {
-            uint8_t current[kMaxGuestBytes];
-            if (!FetchGuestBytes(cpu, instrAddr, thumb, current, checkLen)) {
-                return false;
-            }
-            if (std::memcmp(current, entry->snapshot.data(), checkLen) != 0) {
-                changed = true;
-            }
+    {
+        std::vector<PageChange> changes;
+        {
+            std::lock_guard<std::mutex> lock(gCacheMutex);
+            entry = gCache.Find(key);
+            if (!entry) isMiss = gCache.IsMiss(key);
+            changes = gCache.TakePageChanges();
+            gCacheActive.store(gCache.BlockCount() != 0 || gCache.MissCount() != 0,
+                               std::memory_order_relaxed);
         }
-        if (changed) {
-            InvalidateKey(key);
-            entry.reset();
-            isMiss = false;
-        }
+        ApplyPageChanges(&jit, changes);
     }
 
-    if (isMiss && entry) {
+    if (!entry && isMiss) {
         // Guest bytes are unchanged and codegen rejected this block.
         return false;
     }
 
     if (!entry) {
+      try {
         uint8_t bytes[kMaxGuestBytes];
         if (!FetchGuestBytes(cpu, instrAddr, thumb, bytes,
                              static_cast<uint32_t>(kMaxGuestBytes))) {
@@ -832,21 +959,36 @@ bool TryRunStaticBlock(melonDS::ARM* cpu, uint32_t instrAddr, bool thumb) {
 
         if (!valid) {
             if (!compileThrew) {
-                auto miss = std::make_shared<CacheEntry>();
-                miss->supported = false;
-                const uint32_t snapLen = static_cast<uint32_t>(
-                    std::min<size_t>(kMissSnapshotBytes, kMaxGuestBytes));
-                miss->snapshot.assign(bytes, bytes + snapLen);
-                InsertMiss(key, miss);
+                BlockPages missPages;
+                if (!ComputeCodePages(&jit, cpuNum, region, instrAddr,
+                                      static_cast<uint32_t>(kMissSnapshotBytes), thumb, missPages)) {
+                    missPages.count = 1;
+                    missPages.pages[0] = PageId{static_cast<uint32_t>(region),
+                                                key.offset >> kCodePageShift};
+                }
+                std::vector<PageChange> changes;
+                {
+                    std::lock_guard<std::mutex> lock(gCacheMutex);
+                    gCache.InsertMiss(key, missPages);
+                    changes = gCache.TakePageChanges();
+                    gCacheActive.store(gCache.BlockCount() != 0 || gCache.MissCount() != 0,
+                                       std::memory_order_relaxed);
+                }
+                ApplyPageChanges(&jit, changes);
             }
             return false;
         }
 
-        const size_t page = HostPageSize();
-        const size_t codeSize = compiled.code.size();
-        if (codeSize > SIZE_MAX - (page - 1)) return false;
-        const size_t allocSize = (codeSize + page - 1) & ~(page - 1);
-        if (!HasBlockCapacity(allocSize)) return false;
+        BlockPages blockPages;
+        if (!ComputeCodePages(&jit, cpuNum, region, instrAddr, compiled.bytesConsumed,
+                              thumb, blockPages)) {
+            return false;
+        }
+
+        // Own the payload through a guard before allocating executable memory so
+        // every rejection/exception path unmaps it exactly once.
+        std::unique_ptr<BlockPayload, void (*)(void*)> payload(
+            new BlockPayload(), &ReleaseBlockPayload);
 
         BlockFn fn = nullptr;
         void* mem = nullptr;
@@ -854,30 +996,51 @@ bool TryRunStaticBlock(melonDS::ARM* cpu, uint32_t instrAddr, bool thumb) {
         if (!AllocateExecutable(compiled.code, fn, mem, memSize)) {
             return false;
         }
+        payload->mem = mem;
+        payload->memSize = memSize;
+        payload->fn = fn;
 
         auto fresh = std::make_shared<CacheEntry>();
-        fresh->supported = true;
-        fresh->fn = fn;
-        fresh->mem = mem;
-        fresh->memSize = memSize;
+        fresh->key = key;
+        fresh->pages = blockPages;
         fresh->bytesConsumed = compiled.bytesConsumed;
         fresh->instrCount = compiled.instrCount;
-        fresh->snapshot.assign(bytes, bytes + compiled.bytesConsumed);
+        fresh->cost = memSize;
+        fresh->payload = payload.get();
+        fresh->release = &ReleaseBlockPayload;
+        payload.release(); // ownership moved into the CacheEntry
 
-        if (!InsertBlock(key, fresh)) {
-            FreeExecutable(*fresh);
+        bool inserted = false;
+        {
+            std::vector<PageChange> changes;
+            {
+                std::lock_guard<std::mutex> lock(gCacheMutex);
+                inserted = gCache.Insert(fresh);
+                changes = gCache.TakePageChanges();
+                gCacheActive.store(gCache.BlockCount() != 0 || gCache.MissCount() != 0,
+                                   std::memory_order_relaxed);
+            }
+            ApplyPageChanges(&jit, changes);
+        }
+        if (!inserted) {
+            fresh.reset(); // releases the executable payload
             return false;
         }
         gCompilations.fetch_add(1, std::memory_order_relaxed);
         entry = fresh;
+      } catch (...) {
+        return false;
+      }
     }
 
-    if (!entry || !entry->supported || !entry->fn) return false;
+    if (!entry || !entry->payload) return false;
+    auto* payload = static_cast<BlockPayload*>(entry->payload);
+    if (!payload->fn) return false;
 
     StaticCpuState state;
     SyncToState(state, cpu, thumb);
     try {
-        entry->fn(&state);
+        payload->fn(&state);
     } catch (...) {
         return false;
     }

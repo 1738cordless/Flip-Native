@@ -151,12 +151,25 @@ void SetStaticAotEnabled(bool enabled);
 bool IsStaticAotEnabled();
 
 // Runtime hook called from ARM::Execute<JIT> before looking up a JIT block.
+// The guest PC is classified to an executable region and localized physical
+// identity first; non-executable regions, wrong-CPU mirrors and unmapped
+// ranges return false so the caller takes the unchanged JIT path.
 // Returns true when a statically compiled block ran, or when an actionable
 // StopExecution condition (unmasked pending IRQ / Halted / IdleLoop) is already
 // pending at the block boundary so ARM.cpp's shared post-block StopExecution
 // handling runs without executing stale instructions. Returns false if
 // unsupported, disabled, or an internal error occurred; caller then uses the
 // normal JIT path.
+//
+// Self-modifying code safety comes from the page-generation cache in
+// StaticAotCache.h: blocks are keyed by (cpuNum, thumb mode, region, localized
+// offset, guest virtual address) and record the generations of the logical
+// 4 KiB code pages they were compiled from. CPU/DMA/MMIO writes, CP15 TCM
+// writes, JIT InvalidateByAddr/ResetBlockCache and ITCM/WVRAM bulk
+// invalidation bump those generations and drop dependent entries, so a lookup
+// fails immediately once the code bytes may have changed (no per-execution
+// byte compare). Pages holding static blocks stay write-protected through the
+// core hooks so JIT fastmem stores reach the same invalidation path.
 bool TryRunStaticBlock(melonDS::ARM* cpu, uint32_t instrAddr, bool thumb);
 
 // Diagnostics: number of statically compiled block executions and compilations
@@ -165,5 +178,11 @@ void ResetStaticAotStats();
 uint64_t StaticBlockExecutions();
 uint64_t StaticBlockCompilations();
 uint64_t StaticMemoryOperations();
+
+// Diagnostics: bounded static block cache state (see StaticAotCache.h).
+uint64_t StaticCacheBlockCount();
+uint64_t StaticCacheByteCount();
+uint64_t StaticCacheEvictions();
+uint64_t StaticCacheInvalidations();
 
 } // namespace flip::staticaot

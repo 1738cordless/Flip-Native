@@ -61,9 +61,12 @@ git_dir="$(git -C "$submodule_rel" rev-parse --absolute-git-dir)"
 tmp_index="${git_dir}/flip-verify-patch-index.$$"
 tmp_arm="${git_dir}/flip-verify-ARM.$$"
 tmp_mem="${git_dir}/flip-verify-ARMJIT_Memory.$$"
+tmp_jit_h="${git_dir}/flip-verify-ARMJIT.h.$$"
+tmp_jit="${git_dir}/flip-verify-ARMJIT.cpp.$$"
+tmp_mem_h="${git_dir}/flip-verify-ARMJIT_Memory.h.$$"
 tmp_local="${git_dir}/flip-verify-local-diff.$$"
 cleanup() {
-  rm -f "$tmp_index" "$tmp_index.lock" "$tmp_arm" "$tmp_mem" "$tmp_local" 2>/dev/null || true
+  rm -f "$tmp_index" "$tmp_index.lock" "$tmp_arm" "$tmp_mem" "$tmp_jit_h" "$tmp_jit" "$tmp_mem_h" "$tmp_local" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -85,6 +88,12 @@ GIT_INDEX_FILE="$tmp_index" git -C "$submodule_rel" show :src/ARM.cpp > "$tmp_ar
   || fail "patched tree is missing src/ARM.cpp"
 GIT_INDEX_FILE="$tmp_index" git -C "$submodule_rel" show :src/ARMJIT_Memory.cpp > "$tmp_mem" \
   || fail "patched tree is missing src/ARMJIT_Memory.cpp"
+GIT_INDEX_FILE="$tmp_index" git -C "$submodule_rel" show :src/ARMJIT.h > "$tmp_jit_h" \
+  || fail "patched tree is missing src/ARMJIT.h"
+GIT_INDEX_FILE="$tmp_index" git -C "$submodule_rel" show :src/ARMJIT.cpp > "$tmp_jit" \
+  || fail "patched tree is missing src/ARMJIT.cpp"
+GIT_INDEX_FILE="$tmp_index" git -C "$submodule_rel" show :src/ARMJIT_Memory.h > "$tmp_mem_h" \
+  || fail "patched tree is missing src/ARMJIT_Memory.h"
 
 grep -q 'StaticAotRuntime.h' "$tmp_arm" \
   || fail "patched src/ARM.cpp is missing the StaticAotRuntime.h include"
@@ -92,6 +101,28 @@ grep -q 'TryRunStaticBlock' "$tmp_arm" \
   || fail "patched src/ARM.cpp is missing the TryRunStaticBlock integration"
 grep -q 'fastmemMapped' "$tmp_mem" \
   || fail "patched src/ARMJIT_Memory.cpp is missing the Android fastmem mapping fix"
+grep -q 'StaticAotHooks.h' "$tmp_jit_h" \
+  || fail "patched src/ARMJIT.h is missing the StaticAotHooks.h include"
+grep -q 'NotifyCodeWrite' "$tmp_jit_h" \
+  || fail "patched src/ARMJIT.h is missing the CheckAndInvalidate code-write hook (SMC invalidation)"
+grep -q 'ReconcileCodeProtection' "$tmp_jit_h" \
+  || fail "patched src/ARMJIT.h is missing the ReconcileCodeProtection declaration"
+grep -q 'NotifyJitInvalidateByAddr' "$tmp_jit" \
+  || fail "patched src/ARMJIT.cpp is missing the InvalidateByAddr hook"
+grep -q 'NotifyJitCacheReset' "$tmp_jit" \
+  || fail "patched src/ARMJIT.cpp is missing the ResetBlockCache hook"
+grep -q 'NotifyJitInvalidateRegion' "$tmp_jit" \
+  || fail "patched src/ARMJIT.cpp is missing the ITCM/WVRAM bulk invalidation hooks"
+grep -q 'IsCodePagePinned' "$tmp_jit" \
+  || fail "patched src/ARMJIT.cpp is missing the static code-page pin checks"
+grep -q 'ReconcileCodeProtection' "$tmp_jit" \
+  || fail "patched src/ARMJIT.cpp is missing the ReconcileCodeProtection implementation"
+grep -q 'IsPageProtected' "$tmp_mem_h" \
+  || fail "patched src/ARMJIT_Memory.h is missing the IsPageProtected query"
+grep -q 'IsCodePagePinned' "$tmp_mem" \
+  || fail "patched src/ARMJIT_Memory.cpp is missing the MapAtAddress static code-page pin check"
+grep -q 'IsPageProtected' "$tmp_mem" \
+  || fail "patched src/ARMJIT_Memory.cpp is missing the IsPageProtected implementation"
 
 echo "OK: core patch applies cleanly to pinned submodule commit ${pinned:0:12}"
 
