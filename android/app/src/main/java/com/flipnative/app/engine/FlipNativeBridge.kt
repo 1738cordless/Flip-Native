@@ -46,6 +46,8 @@ object FlipNativeBridge {
         micSource: Int
     ): Boolean
 
+    external fun nativeSetStaticAotEnabled(enabled: Boolean)
+
     external fun nativeSetCheats(cheatText: String, enabled: Boolean)
     external fun nativeSetMicSource(mode: Int)
     external fun nativePushMicPcm(samples: ShortArray, count: Int)

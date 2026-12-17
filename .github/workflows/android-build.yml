@@ -20,6 +20,9 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Apply Flip Native core patches
+        run: git -C android/app/src/main/cpp/third_party/melonDS apply "$GITHUB_WORKSPACE/android/app/src/main/cpp/patches/melonDS-flipnative.patch"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:

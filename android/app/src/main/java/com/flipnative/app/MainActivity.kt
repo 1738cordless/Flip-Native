@@ -477,6 +477,18 @@ class MainActivity : ComponentActivity() {
                 val c = FlipColors.current
                 val snackbarHostState = remember { SnackbarHostState() }
                 val pendingMsg by snackbarMessageState
+
+                // Push the experimental static-core preference to the native layer on load and
+                // on every change. FlipNativeBridge's init loads libflipnative before the call;
+                // runCatching keeps older native builds (without the symbol) from crashing.
+                LaunchedEffect(settings.staticCoreExperimental) {
+                    runCatching {
+                        FlipNativeBridge.nativeSetStaticAotEnabled(settings.staticCoreExperimental)
+                    }.onFailure { t ->
+                        LogManager.w("App", "Static core preference not applied: ${t.javaClass.simpleName}: ${t.message}")
+                    }
+                }
+
                 LaunchedEffect(pendingMsg) {
                     if (pendingMsg != null) {
                         snackbarHostState.showSnackbar(pendingMsg!!)

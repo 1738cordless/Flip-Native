@@ -75,4 +75,9 @@ private:
     std::atomic<double> lastFrameMs_{0.0};
 };
 
+// Global experimental static-AOT toggle; forwarded to the static AOT runtime
+// (see StaticAot/StaticAotRuntime.h). Safe to call with or without a loaded core.
+void SetStaticAotEnabled(bool enabled);
+
 } // namespace flip
+

@@ -1,0 +1,98 @@
+diff --git a/src/ARM.cpp b/src/ARM.cpp
+index 3937a99..56e8120 100644
+--- a/src/ARM.cpp
++++ b/src/ARM.cpp
+@@ -28,6 +28,7 @@
+ #include "Platform.h"
+ #include "GPU.h"
+ #include "ARMJIT_Memory.h"
++#include "StaticAotRuntime.h"
+ 
+ namespace melonDS
+ {
+@@ -629,12 +630,16 @@ void ARMv5::Execute()
+                 return;
+             }
+ 
+-            JitBlockEntry block = NDS.JIT.LookUpBlock(0, FastBlockLookup,
+-                instrAddr - FastBlockLookupStart, instrAddr);
+-            if (block)
+-                ARM_Dispatch(this, block);
+-            else
+-                NDS.JIT.CompileBlock(this);
++            if (!(flip::staticaot::IsStaticAotEnabled() &&
++                  flip::staticaot::TryRunStaticBlock(this, instrAddr, (CPSR & 0x20) != 0)))
++            {
++                JitBlockEntry block = NDS.JIT.LookUpBlock(0, FastBlockLookup,
++                    instrAddr - FastBlockLookupStart, instrAddr);
++                if (block)
++                    ARM_Dispatch(this, block);
++                else
++                    NDS.JIT.CompileBlock(this);
++            }
+ 
+             if (StopExecution)
+             {
+@@ -769,12 +774,16 @@ void ARMv4::Execute()
+                 return;
+             }
+ 
+-            JitBlockEntry block = NDS.JIT.LookUpBlock(1, FastBlockLookup,
+-                instrAddr - FastBlockLookupStart, instrAddr);
+-            if (block)
+-                ARM_Dispatch(this, block);
+-            else
+-                NDS.JIT.CompileBlock(this);
++            if (!(flip::staticaot::IsStaticAotEnabled() &&
++                  flip::staticaot::TryRunStaticBlock(this, instrAddr, (CPSR & 0x20) != 0)))
++            {
++                JitBlockEntry block = NDS.JIT.LookUpBlock(1, FastBlockLookup,
++                    instrAddr - FastBlockLookupStart, instrAddr);
++                if (block)
++                    ARM_Dispatch(this, block);
++                else
++                    NDS.JIT.CompileBlock(this);
++            }
+ 
+             if (StopExecution)
+             {
+diff --git a/src/ARMJIT_Memory.cpp b/src/ARMJIT_Memory.cpp
+index c64bad1..8510ddd 100644
+--- a/src/ARMJIT_Memory.cpp
++++ b/src/ARMJIT_Memory.cpp
+@@ -916,12 +916,34 @@ ARMJIT_Memory::ARMJIT_Memory(melonDS::NDS& nds) : NDS(nds)
+     }
+     shm_unlink(fastmemPidName);
+ #endif
++#if defined(__ANDROID__)
++    // ASharedMemory_create / ASHMEM_SET_SIZE already sized the region; ftruncate is not
++    // supported on ashmem and its EINVAL was only a noisy false error.
++    if (MemoryFile < 0)
++    {
++        Log(LogLevel::Error, "Failed to create fastmem memory file! (%s)", strerror(errno));
++    }
++#else
+     if (ftruncate(MemoryFile, MemoryTotalSize) < 0)
+     {
+         Log(LogLevel::Error, "Failed to allocate memory using ftruncate! (%s)", strerror(errno));
+     }
++#endif
+ 
+-    mmap(MemoryBase, MemoryTotalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, MemoryFile, 0);
++    void* fastmemMapped = mmap(MemoryBase, MemoryTotalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, MemoryFile, 0);
++    if (fastmemMapped == MAP_FAILED)
++    {
++        Log(LogLevel::Error, "Failed to map fastmem region! (%s)", strerror(errno));
++#if defined(__ANDROID__)
++        // Last resort: anonymous fixed mapping so memory regions remain usable even if the
++        // platform memory-file path is restricted.
++        if (mmap(MemoryBase, MemoryTotalSize, PROT_READ | PROT_WRITE,
++                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED)
++        {
++            Log(LogLevel::Error, "Failed anonymous fastmem fallback! (%s)", strerror(errno));
++        }
++#endif
++    }
+ #endif
+     FastMem9Start = MemoryBase+MemoryTotalSize;
+     FastMem7Start = static_cast<u8*>(FastMem9Start)+AddrSpaceSize;

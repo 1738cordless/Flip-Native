@@ -55,7 +55,8 @@ class SettingsRepository(context: Context) {
         hotkeyCycleLayout = prefs.getInt("hk_cycle_layout", KeyEvent.KEYCODE_BUTTON_L2),
         hotkeyFastForward = prefs.getInt("hk_fast_forward", KeyEvent.KEYCODE_BUTTON_THUMBR),
         hotkeyQuickMenu = prefs.getInt("hk_quick_menu", KeyEvent.KEYCODE_BUTTON_MODE),
-        hotkeyMicBlow = prefs.getInt("hk_mic_blow", KeyEvent.KEYCODE_BUTTON_THUMBL)
+        hotkeyMicBlow = prefs.getInt("hk_mic_blow", KeyEvent.KEYCODE_BUTTON_THUMBL),
+        staticCoreExperimental = prefs.getBoolean("static_core_experimental", false)
     )
 
     fun save(s: AppSettings) {
@@ -99,6 +100,7 @@ class SettingsRepository(context: Context) {
             .putInt("hk_fast_forward", s.hotkeyFastForward)
             .putInt("hk_quick_menu", s.hotkeyQuickMenu)
             .putInt("hk_mic_blow", s.hotkeyMicBlow)
+            .putBoolean("static_core_experimental", s.staticCoreExperimental)
             .apply()
     }
 }

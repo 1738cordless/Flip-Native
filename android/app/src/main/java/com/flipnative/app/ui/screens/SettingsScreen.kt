@@ -164,6 +164,7 @@ fun SettingsScreen(
                 SettingsSearchHit(SettingsHubSection.STORAGE, "Saves Folder", "Where .sav and states are stored"),
                 SettingsSearchHit(SettingsHubSection.STORAGE, "DSi Folder", "DSi BIOS, firmware and NAND"),
                 SettingsSearchHit(SettingsHubSection.SYSTEM, "Dual-Screen Detection", "Detect handheld second displays"),
+                SettingsSearchHit(SettingsHubSection.SYSTEM, "Static Core (Experimental)", "Experimental static ARM64 block compilation with JIT fallback"),
                 SettingsSearchHit(SettingsHubSection.SYSTEM, "Run Setup Page Again", "Replay first-run setup")
             )
             entries.filter { it.title.contains(search, ignoreCase = true) || it.subtitle.contains(search, ignoreCase = true) }
@@ -620,23 +621,32 @@ fun SettingsScreen(
                                     )
                                 }
 
-                                SettingsHubSection.SYSTEM -> SettingsGroup("System & Display") {
-                                    SettingsToggleRow(
-                                        title = "Auto-Detect Dual-Screen Handhelds",
-                                        subtitle = if (dualScreenDetected) "Secondary display detected" else "Single-screen mode active",
-                                        checked = settings.dualScreenAutoDetect
-                                    ) { onUpdateSettings(settings.copy(dualScreenAutoDetect = it)) }
-                                    HorizontalDivider(color = c.border)
-                                    SettingsToggleRow(
-                                        title = "Use User-Provided BIOS & Firmware",
-                                        subtitle = "Off: FreeBIOS + built-in firmware. On: use your own legally dumped BIOS/firmware files from your DSi folder. Flip Native never ships Nintendo BIOS, firmware or NAND files — you must provide your own.",
-                                        checked = settings.useUserBiosFirmware
-                                    ) { onUpdateSettings(settings.copy(useUserBiosFirmware = it)) }
-                                    HorizontalDivider(color = c.border)
-                                    FocusedOutlinedButton(
-                                        text = "Run Setup Page Again",
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) { onOpenSetupWizard() }
+                                SettingsHubSection.SYSTEM -> {
+                                    SettingsGroup("System & Display") {
+                                        SettingsToggleRow(
+                                            title = "Auto-Detect Dual-Screen Handhelds",
+                                            subtitle = if (dualScreenDetected) "Secondary display detected" else "Single-screen mode active",
+                                            checked = settings.dualScreenAutoDetect
+                                        ) { onUpdateSettings(settings.copy(dualScreenAutoDetect = it)) }
+                                        HorizontalDivider(color = c.border)
+                                        SettingsToggleRow(
+                                            title = "Use User-Provided BIOS & Firmware",
+                                            subtitle = "Off: FreeBIOS + built-in firmware. On: use your own legally dumped BIOS/firmware files from your DSi folder. Flip Native never ships Nintendo BIOS, firmware or NAND files — you must provide your own.",
+                                            checked = settings.useUserBiosFirmware
+                                        ) { onUpdateSettings(settings.copy(useUserBiosFirmware = it)) }
+                                        HorizontalDivider(color = c.border)
+                                        FocusedOutlinedButton(
+                                            text = "Run Setup Page Again",
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { onOpenSetupWizard() }
+                                    }
+                                    SettingsGroup("Experimental") {
+                                        SettingsToggleRow(
+                                            title = "Static Core (Experimental)",
+                                            subtitle = "Compiles supported ARM/Thumb basic blocks to native ARM64 and falls back to the existing ARM64 JIT for unsupported blocks. Experimental — may affect timing and stability.",
+                                            checked = settings.staticCoreExperimental
+                                        ) { onUpdateSettings(settings.copy(staticCoreExperimental = it)) }
+                                    }
                                 }
 
                                 SettingsHubSection.ABOUT -> {

@@ -46,6 +46,29 @@ public:
     void EmitBr(uint32_t rn);
     void EmitRet(uint32_t rn = 30);
 
+    // ---- 32-bit (W register) helpers used by StaticAotCodegen ----
+    // All operate on the lower 32 bits of the guest register set.
+    void EmitMovz32(uint32_t rd, uint16_t imm16, uint32_t shift = 0);
+    void EmitMovk32(uint32_t rd, uint16_t imm16, uint32_t shift = 0);
+    // 32-bit add/sub immediate. imm12 must fit in 12 bits.
+    void EmitAddImm32(uint32_t rd, uint32_t rn, uint32_t imm12, bool setFlags = false);
+    void EmitSubImm32(uint32_t rd, uint32_t rn, uint32_t imm12, bool setFlags = false);
+    // 32-bit unsigned-offset load/store, byteOffset multiple of 4, 0..16380.
+    void EmitLdr32Imm(uint32_t rt, uint32_t rn, uint32_t byteOffset);
+    void EmitStr32Imm(uint32_t rt, uint32_t rn, uint32_t byteOffset);
+
+    enum class AluOp32 : uint8_t { Add, Sub, Adc, Sbc, And, Orr, Eor, Bic, Orn };
+    // 32-bit register-register ALU op (shifted-register form with LSL #0).
+    // setFlags emits the flag-setting variant (ADDS/SUBS/ADCS/SBCS/ANDS/...).
+    void EmitAluReg32(AluOp32 op, uint32_t rd, uint32_t rn, uint32_t rm, bool setFlags = false);
+
+    // 32-bit logical/bitfield shifts by immediate (shift 1..31).
+    void EmitLslImm32(uint32_t rd, uint32_t rn, uint32_t shift);
+    void EmitLsrImm32(uint32_t rd, uint32_t rn, uint32_t shift);
+
+    // CSET Wd, cond (cond 0..14). Does not modify flags.
+    void EmitCset32(uint32_t rd, uint32_t cond);
+
 private:
     std::vector<uint8_t> code_;
 };

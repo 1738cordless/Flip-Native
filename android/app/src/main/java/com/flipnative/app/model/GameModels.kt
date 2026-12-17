@@ -155,5 +155,7 @@ data class AppSettings(
     val hotkeyCycleLayout: Int = android.view.KeyEvent.KEYCODE_BUTTON_L2,
     val hotkeyFastForward: Int = android.view.KeyEvent.KEYCODE_BUTTON_THUMBR,
     val hotkeyQuickMenu: Int = android.view.KeyEvent.KEYCODE_BUTTON_MODE,
-    val hotkeyMicBlow: Int = android.view.KeyEvent.KEYCODE_BUTTON_THUMBL
+    val hotkeyMicBlow: Int = android.view.KeyEvent.KEYCODE_BUTTON_THUMBL,
+    // Experimental static ARM64 AOT core for supported ARM/Thumb basic blocks (falls back to JIT)
+    val staticCoreExperimental: Boolean = false
 )

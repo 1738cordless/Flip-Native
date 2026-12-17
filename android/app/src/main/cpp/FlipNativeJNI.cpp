@@ -227,6 +227,11 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeSetMicBlow(JNIEnv*, jobjec
     if (gEngine) gEngine->SetMicBlow(active == JNI_TRUE);
 }
 
+JNIEXPORT void JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeSetStaticAotEnabled(JNIEnv*, jobject, jboolean enabled) {
+    flip::SetStaticAotEnabled(enabled == JNI_TRUE);
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_flipnative_app_engine_FlipNativeBridge_nativeSaveState(JNIEnv* env, jobject, jstring jPath) {
     if (!gEngine) return JNI_FALSE;

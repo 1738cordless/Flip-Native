@@ -24,6 +24,12 @@ endif()
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/third_party/melonDS/cmake")
 add_subdirectory(third_party/melonDS/src melonds_core EXCLUDE_FROM_ALL)
 
+# melonDS core includes StaticAotRuntime.h (JIT execute loop integration).
+target_include_directories(core PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/StaticAot
+)
+
 if(ENABLE_JIT)
     target_compile_definitions(core PUBLIC JIT_ENABLED)
 endif()
@@ -39,14 +45,25 @@ else()
     target_link_options(core INTERFACE -flto=thin)
 endif()
 
+set(FLIP_STATICAOT_SOURCES
+    StaticAot/ArmDecode.cpp
+    StaticAot/AArch64Emitter.cpp
+    StaticAot/StaticAotRuntime.cpp
+)
+# StaticAotCodegen.cpp is owned by the codegen half of the hybrid core. Globbing
+# with CONFIGURE_DEPENDS picks it up automatically once it exists, while keeping
+# CMake configure working before then.
+file(GLOB FLIP_STATICAOT_CODEGEN CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/StaticAot/StaticAotCodegen.cpp")
+list(APPEND FLIP_STATICAOT_SOURCES ${FLIP_STATICAOT_CODEGEN})
+
 add_library(flipnative SHARED
     FlipLogger.cpp
     PlatformAndroid.cpp
     NdsRomAnalyzer.cpp
     FlipCoreEngine.cpp
     FlipNativeJNI.cpp
-    StaticAot/ArmDecode.cpp
-    StaticAot/AArch64Emitter.cpp
+    ${FLIP_STATICAOT_SOURCES}
 )
 
 target_compile_options(flipnative PRIVATE -O3 -fomit-frame-pointer -DNDEBUG -flto=thin)

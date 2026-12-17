@@ -1,5 +1,6 @@
 #include "FlipCoreEngine.h"
 #include "FlipLogger.h"
+#include "StaticAot/StaticAotRuntime.h"
 
 #include "Args.h"
 #include "GPU.h"
@@ -637,6 +638,12 @@ void FlipCoreEngine::OnSaveWrite(const uint8_t* data, uint32_t len, uint32_t, ui
     if (out.is_open()) {
         out.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(len));
     }
+}
+
+void SetStaticAotEnabled(bool enabled) {
+    staticaot::SetStaticAotEnabled(enabled);
+    FlipLogger::Log(LogSeverity::Info, "StaticAot", "Static AOT core %s",
+                    enabled ? "ENABLED" : "DISABLED");
 }
 
 } // namespace flip
