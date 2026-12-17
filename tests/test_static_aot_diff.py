@@ -20,7 +20,7 @@ from pathlib import Path
 
 from unicorn import Uc, UcError, UC_ARCH_ARM64, UC_ARCH_ARM, UC_MODE_ARM, UC_MODE_THUMB, UC_HOOK_CODE
 from unicorn.arm64_const import (UC_ARM64_REG_PC, UC_ARM64_REG_SP, UC_ARM64_REG_X0, UC_ARM64_REG_X1,
-                                 UC_ARM64_REG_X2, UC_ARM64_REG_X3, UC_ARM64_REG_X30)
+                                 UC_ARM64_REG_X2, UC_ARM64_REG_X3, UC_ARM64_REG_X4, UC_ARM64_REG_X30)
 from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2,
                                UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6,
                                UC_ARM_REG_R7, UC_ARM_REG_R8, UC_ARM_REG_R9, UC_ARM_REG_R10,
@@ -51,16 +51,18 @@ lib.aot_shift_operand.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uin
                                   ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]
 
 CODE, STATE, HELPER, STOP = 0x100000, 0x200000, 0x300000, 0x400000
-STATE_BYTES = 112
+STATE_BYTES = 128
 MEMHELPER_ADDR = HELPER
 SHIFTHELPER_ADDR = HELPER + 4
 SPECIALHELPER_ADDR = HELPER + 8
+CYCLEHELPER_ADDR = HELPER + 12
 
 # Runtime helper ABI constants (lock-step with StaticAotRuntime.h / StaticAotAlu.h).
 READ8, READ16, READ32, READ32S = 0, 1, 2, 3
 WRITE8, WRITE16, WRITE32, WRITE32S = 4, 5, 6, 7
 COMPLETE_LOAD, COMPLETE_STORE = 8, 9
-SPEC_SVC, SPEC_MRS, SPEC_MSR, SPEC_MRC, SPEC_MCR = 0, 1, 2, 3, 4
+SPEC_SVC, SPEC_MRS, SPEC_MSR, SPEC_MRC, SPEC_MCR, SPEC_JUMP = 0, 1, 2, 3, 4, 5
+CYC_CODE, CYC_INTERNAL, CYC_DATALOAD, CYC_DATASTORE, CYC_ARM7MUL, CYC_DATALOAD_POSTJUMP = 0, 1, 2, 3, 4, 5
 EXC_BASE = 0x00000018  # modeled ARM ExceptionBase for special-helper tests
 
 AARCH64_CC = {
@@ -102,6 +104,7 @@ class SpecialModel:
         self.cp15 = {}
         self.cp15_writes = []
         self.calls = []
+        self.jumps = []
 
     def run(self, regs, cpsr, op, raw, pc_addr):
         regs = list(regs)
@@ -111,9 +114,23 @@ class SpecialModel:
             old = cpsr
             cpsr = (cpsr & ~0xBF) | 0x93
             self.spsr["svc"] = old
-            regs[14] = (pc_addr + 2) if thumb else pc_addr
+            # A_SVC / T_SVC: R14 = R15 - 4 (ARM) / R15 - 2 (Thumb)
+            regs[14] = (pc_addr + (2 if thumb else 4)) & 0xFFFFFFFF
             regs[15] = (EXC_BASE + 0x08 + 4) & 0xFFFFFFFF  # ARM state vector
             return regs, cpsr, 1
+        if op == SPEC_JUMP:
+            # cpu->JumpTo(target) interworking; state->R15 already holds pipeline PC.
+            target = raw & 0xFFFFFFFF
+            if target & 1:
+                addr = target & ~1
+                regs[15] = (addr + 2) & 0xFFFFFFFF
+                cpsr = (cpsr | 0x20) & 0xFFFFFFFF
+            else:
+                addr = target & ~3
+                regs[15] = (addr + 4) & 0xFFFFFFFF
+                cpsr = cpsr & ~0x20 & 0xFFFFFFFF
+            self.jumps.append((target, pc_addr))
+            return regs, cpsr, 0
         if op == SPEC_MRS:
             if raw & (1 << 22):
                 psr = self.spsr.get("cur", 0)
@@ -162,7 +179,8 @@ class SpecialModel:
     def _undefined(self, regs, cpsr, thumb, pc_addr):
         old = cpsr
         cpsr = ((cpsr & ~0xBF) | 0x9B) & 0xFFFFFFFF
-        regs[14] = (pc_addr + 2) if thumb else pc_addr
+        # A_UNK / T_UNK: R14 = R15 - 4 (ARM) / R15 - 2 (Thumb)
+        regs[14] = (pc_addr + (2 if thumb else 4)) & 0xFFFFFFFF
         regs[15] = (EXC_BASE + 0x04 + 4) & 0xFFFFFFFF
         return regs, cpsr, 1
 
@@ -172,14 +190,18 @@ class Harness:
         self.uc = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
         for base in (CODE, STATE, HELPER, STOP):
             self.uc.mem_map(base, 0x10000 if base == CODE else 0x1000)
-        self.uc.mem_write(HELPER, struct.pack("<III", 0xD65F03C0, 0xD65F03C0, 0xD65F03C0))
+        self.uc.mem_write(HELPER, struct.pack("<IIII", 0xD65F03C0, 0xD65F03C0, 0xD65F03C0, 0xD65F03C0))
         self.uc.mem_write(STOP, struct.pack("<I", 0xD65F03C0))
         self.uc.hook_add(UC_HOOK_CODE, self._on_mem, begin=MEMHELPER_ADDR, end=MEMHELPER_ADDR)
         self.uc.hook_add(UC_HOOK_CODE, self._on_shift, begin=SHIFTHELPER_ADDR, end=SHIFTHELPER_ADDR)
         self.uc.hook_add(UC_HOOK_CODE, self._on_special, begin=SPECIALHELPER_ADDR, end=SPECIALHELPER_ADDR)
+        self.uc.hook_add(UC_HOOK_CODE, self._on_cycle, begin=CYCLEHELPER_ADDR, end=CYCLEHELPER_ADDR)
         self.uc.hook_add(UC_HOOK_CODE, lambda u, a, s, d: u.emu_stop(), begin=STOP, end=STOP)
         self.memory = {}
         self.calls = []
+        self.cycle_calls = []
+        self.code_cost = 1
+        self.data_cost = 0
         self.special = SpecialModel()
         self.shift_calls = 0
         self.run_count = 0
@@ -193,13 +215,20 @@ class Harness:
 
     def _read_state(self):
         raw = self.uc.mem_read(STATE, STATE_BYTES)
-        vals = struct.unpack("<16I4I4Q", raw)
+        vals = struct.unpack("<16I4I5Q2I", raw)
         return list(vals[:16]), vals[16], list(vals[17:21]), vals[21:]
 
     def _write_back(self, regs, cpsr):
         raw = bytearray(self.uc.mem_read(STATE, STATE_BYTES))
         struct.pack_into("<16I", raw, 0, *[r & 0xFFFFFFFF for r in regs])
         struct.pack_into("<I", raw, 64, cpsr & 0xFFFFFFFF)
+        self.uc.mem_write(STATE, bytes(raw))
+
+    def _set_status(self, status, data_cycles=None):
+        raw = bytearray(self.uc.mem_read(STATE, STATE_BYTES))
+        struct.pack_into("<I", raw, 120, status & 0xFFFFFFFF)
+        if data_cycles is not None:
+            struct.pack_into("<I", raw, 124, data_cycles & 0xFFFFFFFF)
         self.uc.mem_write(STATE, bytes(raw))
 
     def _return(self, result):
@@ -210,7 +239,9 @@ class Harness:
         op = uc.reg_read(UC_ARM64_REG_X1) & 0xFFFFFFFF
         addr = uc.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
         value = uc.reg_read(UC_ARM64_REG_X3) & 0xFFFFFFFF
-        self.calls.append((op, addr, value))
+        instr_addr = uc.reg_read(UC_ARM64_REG_X4) & 0xFFFFFFFF
+        self.calls.append((op, addr, value, instr_addr))
+        self._set_status(0, self.data_cost)
         if op in (READ8, READ16, READ32, READ32S):
             width = (1, 2, 4, 4)[op]
             if width == 4:
@@ -226,6 +257,50 @@ class Harness:
             self._return(0)
         else:
             self._return(0)
+
+    def _on_cycle(self, uc, address, size, _):
+        op = uc.reg_read(UC_ARM64_REG_X1) & 0xFFFFFFFF
+        a1 = uc.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
+        a2 = uc.reg_read(UC_ARM64_REG_X3) & 0xFFFFFFFF
+        instr_addr = uc.reg_read(UC_ARM64_REG_X4) & 0xFFFFFFFF
+        self.cycle_calls.append((op, a1, a2, instr_addr))
+        raw = bytearray(uc.mem_read(STATE, STATE_BYTES))
+        cpsr = struct.unpack_from("<I", raw, 64)[0]
+        cycles = struct.unpack_from("<i", raw, 68)[0]
+        thumb = (cpsr & 0x20) != 0
+        cc = 0 if (thumb and (instr_addr & 2)) else self.code_cost
+        if op == CYC_CODE:
+            add = cc
+        elif op == CYC_INTERNAL:
+            add = cc + a1
+        elif op == CYC_DATALOAD:
+            add = max(cc + self.data_cost - 6, max(cc, self.data_cost))
+        elif op == CYC_DATASTORE:
+            add = max(cc + self.data_cost - 6, max(cc, self.data_cost))
+        elif op == CYC_DATALOAD_POSTJUMP:
+            add = self.data_cost
+        elif op == CYC_ARM7MUL:
+            v = a2
+            if a1 == 4:
+                add = 4 if (v & 0xFF000000) else 3 if (v & 0x00FF0000) else 2 if (v & 0x0000FF00) else 1
+            elif a1 in (0, 1, 3):
+                if (v & 0xFFFFFF00) in (0, 0xFFFFFF00): mul = 1
+                elif (v & 0xFFFF0000) in (0, 0xFFFF0000): mul = 2
+                elif (v & 0xFF000000) in (0, 0xFF000000): mul = 3
+                else: mul = 4
+                add = cc + mul + (1 if a1 in (1, 3) else 0)
+            else:
+                if (v & 0xFFFFFF00) == 0: mul = 2
+                elif (v & 0xFFFF0000) == 0: mul = 3
+                elif (v & 0xFF000000) == 0: mul = 4
+                else: mul = 5
+                add = cc + mul
+        else:
+            add = 0
+        struct.pack_into("<i", raw, 68, (cycles + add) & 0xFFFFFFFF if cycles + add < 0x80000000 else cycles + add - 0x100000000)
+        struct.pack_into("<I", raw, 72, cc & 0xFFFFFFFF)
+        uc.mem_write(STATE, bytes(raw))
+        self._return(0)
 
     def _on_shift(self, uc, address, size, _):
         op = uc.reg_read(UC_ARM64_REG_X1) & 0xFFFFFFFF
@@ -248,6 +323,7 @@ class Harness:
         regs, cpsr, _, _ = self._read_state()
         regs, cpsr, took_exc = self.special.run(regs, cpsr, op, raw_instr, pc_addr)
         self._write_back(regs, cpsr)
+        self._set_status(0)
         self._return(took_exc)
 
     def run(self, host, regs, cpsr, instr_count=0):
@@ -260,16 +336,25 @@ class Harness:
         except Exception:
             pass
         regs = [r & 0xFFFFFFFF for r in regs]
-        st = struct.pack("<16I4I4Q", *regs, cpsr & 0xFFFFFFFF, 0, 0, instr_count & 0xFFFFFFFF,
-                         0, MEMHELPER_ADDR, SHIFTHELPER_ADDR, SPECIALHELPER_ADDR)
+        self.calls.clear()
+        self.cycle_calls.clear()
+        self.special.jumps.clear()
+        st = struct.pack("<16I4I5Q2I", *regs, cpsr & 0xFFFFFFFF, 0, 0, instr_count & 0xFFFFFFFF,
+                         0, MEMHELPER_ADDR, SHIFTHELPER_ADDR, SPECIALHELPER_ADDR,
+                         CYCLEHELPER_ADDR, 0, 0)
         self.uc.mem_write(STATE, st)
         self.uc.reg_write(UC_ARM64_REG_X0, STATE)
         self.uc.reg_write(UC_ARM64_REG_X30, STOP)
         self.uc.reg_write(UC_ARM64_REG_SP, STATE + 0x800)
         self.uc.emu_start(CODE, 0)
-        regs_out, cpsr_out, _ints, _ptrs = self._read_state()
+        raw = self.uc.mem_read(STATE, STATE_BYTES)
+        regs_out, cpsr_out, ints, _ptrs = self._read_state()
+        status, datacycles = struct.unpack_from("<II", raw, 120)
         self.run_count += 1
-        return {"regs": regs_out, "cpsr": cpsr_out}
+        return {"regs": regs_out, "cpsr": cpsr_out,
+                "cycles": struct.unpack_from("<i", raw, 68)[0],
+                "codecycles": struct.unpack_from("<i", raw, 72)[0],
+                "instrcount": ints[3], "status": status, "datacycles": datacycles}
 
 
 # ---------------------------------------------------------------------------
@@ -739,7 +824,7 @@ def test_arm_conditional_memory_and_mul():
     check_eq(H.calls, [], "predicated-off LDR performs no bus access")
     blk, out = run_single(word, regs, 0x40000080)  # Z set -> taken
     check_eq(out["regs"][1], 0xABCD1234, "predicated-on LDR loads")
-    check("LDR predicated cycle complete", len(H.calls) == 2)
+    check("LDR predicated cycle complete", len(H.calls) == 1 and len(H.cycle_calls) == 1)
 
     # Predicated PUSH (STMFD sp!, {r4, lr}) EQ: skipped when Z=0, executes when Z=1.
     push_eq = (0x0 << 28) | 0x092D4010
@@ -979,7 +1064,7 @@ def test_arm_special_helper_svc_and_cp15():
     check_eq(H.special.calls[0][1], word, "SVC raw")
     check_eq(H.special.calls[0][2], addr, "SVC pc address")
     check_eq(out["cpsr"], (0x00000080 & ~0xBF) | 0x93, "SVC CPSR mode")
-    check_eq(out["regs"][14], addr, "SVC LR = pcAddr (ARM)")
+    check_eq(out["regs"][14], addr + 4, "SVC LR = pcAddr + 4 (ARM)")
     check_eq(out["regs"][15], EXC_BASE + 0x08 + 4, "SVC R15 vector")
 
     # Thumb SWI #5 via the same helper
@@ -1028,7 +1113,7 @@ def test_arm_special_helper_svc_and_cp15():
     word = enc_cp("mrc", 7, 0, 0, rt=1)
     regs = [0] * 15 + [addr + 4]
     blk, out = run_single(word, regs, 0x00000080)
-    check_eq(out["regs"][14], addr, "undefined MRC sets LR")
+    check_eq(out["regs"][14], addr + 4, "undefined MRC sets LR = pcAddr + 4 (ARM)")
     check_eq(out["regs"][15], EXC_BASE + 0x04 + 4, "undefined MRC vector")
 
     # MSR control-field writes are rejected at compile time.
@@ -1159,7 +1244,7 @@ def test_thumb_pop_pc_and_push_lr():
     check_eq(H._read_mem(0x6FF8, 4), 0x44444444, "PUSH stored r4")
     check_eq(H._read_mem(0x6FFC, 4), 0xEEEEEEEE, "PUSH stored lr")
     check_eq(out["regs"][13], 0x6FF8, "PUSH SP")
-    check_eq([c[0] for c in H.calls], [WRITE32, WRITE32S, COMPLETE_STORE], "PUSH bus ops")
+    check_eq([c[0] for c in H.calls], [WRITE32, WRITE32S], "PUSH bus ops")
 
     # POP {r4, pc}: ARM9 interworks based on bit0 of the popped value.
     H.memory.clear()
@@ -1171,7 +1256,7 @@ def test_thumb_pop_pc_and_push_lr():
     regs[15] = addr + 2
     blk, out = run_single(hw, regs, 0x000000A0, thumb=True, cpu=0)
     check_eq(blk["memops"], 2, "POP PC memops")
-    check_eq([c[0] for c in H.calls], [READ32, READ32S, COMPLETE_LOAD], "POP PC bus ops")
+    check_eq([c[0] for c in H.calls], [READ32, READ32S], "POP PC bus ops")
     check_eq(out["regs"][4], 0x44444444, "POP PC loaded r4")
     check_eq(out["regs"][13], 0x7008, "POP PC SP")
     check_eq(out["regs"][15], 0x00008002, "POP PC thumb target")
@@ -1202,7 +1287,7 @@ def test_thumb_pop_pc_and_push_lr():
     hw = t_pop(0x00, pc=True)
     blk, out = run_single(hw, regs, 0x000000A0, thumb=True, cpu=0)
     check_eq(blk["memops"], 1, "POP {pc} memops")
-    check_eq([c[0] for c in H.calls], [READ32, COMPLETE_LOAD], "POP {pc} bus ops")
+    check_eq([c[0] for c in H.calls], [READ32], "POP {pc} bus ops")
     check_eq(out["regs"][15], 0x00009002, "POP {pc} target")
     check_eq(out["regs"][13], 0x7004, "POP {pc} SP")
     print("    [Thumb PUSH/POP with LR/PC verified]")

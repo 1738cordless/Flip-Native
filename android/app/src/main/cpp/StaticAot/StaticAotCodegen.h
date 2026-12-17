@@ -23,17 +23,20 @@ struct CompiledBlock {
 //   state->CPSR bit 5 (T) is expected clear.
 // Exit convention:
 //   state->R[15] = nextBlockAddr + 4 (or target + 2 if switching to Thumb)
-//   state->CPSR reflects flags / T bit, and state->InstrCount is incremented per
-//   executed guest instruction.
+//   state->CPSR reflects flags / T bit, state->InstrCount is incremented per
+//   instruction stepped (including predicated-off ones), and state->Cycles holds
+//   the block's per-instruction cycle delta. Every instruction calls the
+//   CycleHelper; instructions that can raise exceptions/bus aborts route through
+//   MemoryHelper/SpecialHelper and checkpoint state->Status after completion.
 //
 // `cpuNum` selects ARM9 (0) or ARM7 (1) semantics for the few instructions
 // where melonDS's ARMv5 and ARMv4 cores differ (MUL carry handling on ARM7,
 // Thumb BLX availability and POP {PC} interworking).
 //
-// Phase 6 covers predicated ARM ALU, shifted register operands, MUL/MLA and
-// long multiplies, MRS/MSR/MRC/MCR and SVC through the runtime special helper,
-// Thumb-1 shifts/ADR/LDMIA/STMIA/PUSH/POP with LR and PC, hi-register ops and
-// BL/BLX pairs, plus the Phase-5 conservative data transfers. Every data
+// Phase 7 adds per-instruction cycle accounting matching the interpreter/JIT
+// AddCycles_C/CI/CDI/CD and ARM7MemTimings behaviour, intra-block IRQ/Halted/
+// IdleLoop checkpoints, 5-arg memory helper calls with instruction PC and clean
+// ARM9 data-abort block exit, plus JumpTo-based branches/exceptions. Every data
 // access and every helper-dependent instruction calls back into the runtime;
 // unsupported blocks (other Thumb-2 encodings, PC-loading transfers, ...)
 // return supported=false so the caller falls back to the existing ARM64 JIT.

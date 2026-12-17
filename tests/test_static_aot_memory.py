@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_CODE
-from unicorn.arm64_const import UC_ARM64_REG_PC, UC_ARM64_REG_SP, UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2, UC_ARM64_REG_X3, UC_ARM64_REG_X30
+from unicorn.arm64_const import UC_ARM64_REG_PC, UC_ARM64_REG_SP, UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2, UC_ARM64_REG_X3, UC_ARM64_REG_X4, UC_ARM64_REG_X30
 
 ROOT = Path(__file__).resolve().parents[1]
 CPP = ROOT / "android/app/src/main/cpp"
@@ -30,10 +30,15 @@ lib.aot_compile.argtypes = [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32, c
                             ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32)]
 
 CODE, STATE, HELPER, STOP = 0x100000, 0x200000, 0x300000, 0x400000
+MEMHELPER_ADDR = HELPER
+SHIFTHELPER_ADDR = HELPER + 4
+SPECIALHELPER_ADDR = HELPER + 8
+CYCLEHELPER_ADDR = HELPER + 12
 # Runtime helper ABI operations (kept in lock-step with StaticAotRuntime.h).
 READ8, READ16, READ32, READ32S = 0, 1, 2, 3
 WRITE8, WRITE16, WRITE32, WRITE32S = 4, 5, 6, 7
-COMPLETE_LOAD, COMPLETE_STORE = 8, 9
+CYC_CODE, CYC_INTERNAL, CYC_DATALOAD, CYC_DATASTORE, CYC_ARM7MUL, CYC_DATALOAD_POSTJUMP = 0, 1, 2, 3, 4, 5
+STATE_BYTES = 128
 
 
 def compile_block(words, thumb=False, addr=0x1000):
@@ -50,12 +55,14 @@ class Runner:
     def __init__(self):
         self.uc = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
         for base in (CODE, STATE, HELPER, STOP): self.uc.mem_map(base, 0x1000)
-        self.uc.mem_write(HELPER, struct.pack("<I", 0xD65F03C0))
+        self.uc.mem_write(HELPER, struct.pack("<IIII", 0xD65F03C0, 0xD65F03C0, 0xD65F03C0, 0xD65F03C0))
         self.uc.mem_write(STOP, struct.pack("<I", 0xD65F03C0))
-        self.uc.hook_add(UC_HOOK_CODE, self._hook, begin=HELPER, end=HELPER)
+        self.uc.hook_add(UC_HOOK_CODE, self._hook, begin=MEMHELPER_ADDR, end=MEMHELPER_ADDR)
+        self.uc.hook_add(UC_HOOK_CODE, self._hook_cycle, begin=CYCLEHELPER_ADDR, end=CYCLEHELPER_ADDR)
         self.uc.hook_add(UC_HOOK_CODE, lambda u,a,s,d: u.emu_stop(), begin=STOP, end=STOP)
         self.memory = {}
         self.calls = []
+        self.cycle_calls = []
 
     def _read(self, addr, size):
         return sum(self.memory.get((addr + i) & 0xFFFFFFFF, 0) << (8 * i) for i in range(size))
@@ -68,6 +75,9 @@ class Runner:
         addr = uc.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
         value = uc.reg_read(UC_ARM64_REG_X3) & 0xFFFFFFFF
         self.calls.append((op, addr, value))
+        raw = bytearray(uc.mem_read(STATE, STATE_BYTES))
+        struct.pack_into("<II", raw, 120, 0, 1)  # Status=0, DataCycles=1
+        uc.mem_write(STATE, bytes(raw))
         if op in (READ8, READ16, READ32, READ32S):
             width = (1, 2, 4, 4)[op]
             if width == 4:
@@ -85,17 +95,47 @@ class Runner:
             uc.reg_write(UC_ARM64_REG_X0, 0)
         uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
 
+    def _hook_cycle(self, uc, address, size, _):
+        op = uc.reg_read(UC_ARM64_REG_X1) & 0xFFFFFFFF
+        a1 = uc.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
+        instr_addr = uc.reg_read(UC_ARM64_REG_X4) & 0xFFFFFFFF
+        self.cycle_calls.append((op, a1, instr_addr))
+        raw = bytearray(uc.mem_read(STATE, STATE_BYTES))
+        cpsr = struct.unpack_from("<I", raw, 64)[0]
+        cycles = struct.unpack_from("<i", raw, 68)[0]
+        thumb = (cpsr & 0x20) != 0
+        cc = 0 if (thumb and (instr_addr & 2)) else 1
+        dc = 1
+        if op == CYC_CODE:
+            add = cc
+        elif op == CYC_INTERNAL:
+            add = cc + a1
+        elif op in (CYC_DATALOAD, CYC_DATASTORE):
+            add = max(cc + dc - 6, max(cc, dc))
+        elif op == CYC_DATALOAD_POSTJUMP:
+            add = dc
+        else:
+            add = 0
+        struct.pack_into("<i", raw, 68, cycles + add)
+        struct.pack_into("<I", raw, 72, cc)
+        uc.mem_write(STATE, bytes(raw))
+        uc.reg_write(UC_ARM64_REG_X0, 0)
+        uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+
     def run(self, host, regs, cpsr=0):
         self.calls.clear()
+        self.cycle_calls.clear()
         self.uc.mem_write(CODE, host)
-        # R[16], CPSR, Cycles, CodeCycles, InstrCount, CPU*, helper*.
-        state = struct.pack("<16IIIIIQQ", *[x & 0xFFFFFFFF for x in regs], cpsr, 0, 0, 0, 0, HELPER)
+        state = struct.pack("<16I4I5Q2I", *[x & 0xFFFFFFFF for x in regs], cpsr, 0, 0, 0,
+                            0, MEMHELPER_ADDR, SHIFTHELPER_ADDR, SPECIALHELPER_ADDR,
+                            CYCLEHELPER_ADDR, 0, 0)
         self.uc.mem_write(STATE, state)
         self.uc.reg_write(UC_ARM64_REG_X0, STATE)
         self.uc.reg_write(UC_ARM64_REG_X30, STOP)
         self.uc.reg_write(UC_ARM64_REG_SP, STATE + 0x800)
         self.uc.emu_start(CODE, 0)
-        vals = struct.unpack("<16IIIIIQQ", self.uc.mem_read(STATE, len(state)))
+        raw = self.uc.mem_read(STATE, STATE_BYTES)
+        vals = struct.unpack("<16I4I5Q2I", raw)
         return list(vals[:16]), vals[16], vals[19]
 
 
@@ -117,7 +157,7 @@ def main():
     calls = check("arm ldr unaligned", [0xE5910001],
                   lambda r,g: (g.__setitem__(1, 0x2000), [r._write(0x2000+i, v, 1) for i,v in enumerate((0x11,0x22,0x33,0x44,0x55))]),
                   {"memops":1, "verify":lambda r,g: (_ for _ in ()).throw(AssertionError(hex(g[0]))) if g[0] != 0x11443322 else None})
-    assert [x[0] for x in calls] == [READ32, COMPLETE_LOAD]
+    assert [x[0] for x in calls] == [READ32]
 
     # ARM STRB pre-index with writeback, then LDRH post-index with writeback.
     words = [0xE5E12003, 0xE0D130B2]
@@ -125,7 +165,7 @@ def main():
     def verify(r,g):
         assert r._read(0x3003,1)==0xDD and g[1]==0x3005 and g[3]==0x66DD
     calls = check("arm pre post", words, setup, {"memops":2,"verify":verify})
-    assert [x[0] for x in calls] == [WRITE8, COMPLETE_STORE, READ16, COMPLETE_LOAD]
+    assert [x[0] for x in calls] == [WRITE8, READ16]
 
     # Thumb literal LDR and immediate STRH.
     def setup_thumb(r,g):
@@ -137,7 +177,7 @@ def main():
     def setup_multi(r,g): g[4]=0x44444444; g[14]=0xEEEEEEEE; g[13]=0x7000
     def verify_multi(r,g): assert g[4]==0x44444444 and g[14]==0xEEEEEEEE and g[13]==0x7000
     calls = check("arm push pop", [0xE92D4010, 0xE8BD4010], setup_multi, {"memops":4,"verify":verify_multi})
-    assert [x[0] for x in calls] == [WRITE32, WRITE32S, COMPLETE_STORE, READ32, READ32S, COMPLETE_LOAD]
+    assert [x[0] for x in calls] == [WRITE32, WRITE32S, READ32, READ32S]
 
     # ARM LDM/STM cover no-writeback and writeback forms.
     def setup_arm_ldmstm(r,g):

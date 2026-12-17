@@ -41,8 +41,15 @@ for fn_name in ("aot_compile_arm", "aot_compile_thumb"):
 
 CODE_BASE = 0x100000
 STATE_BASE = 0x200000
+HELPER_BASE = 0x300000
 SENTINEL = 0x120000
-STATE_SIZE = 80
+STATE_SIZE = 128
+MEMHELPER_ADDR = HELPER_BASE
+SHIFTHELPER_ADDR = HELPER_BASE + 4
+SPECIALHELPER_ADDR = HELPER_BASE + 8
+CYCLEHELPER_ADDR = HELPER_BASE + 12
+SPEC_JUMP = 5
+CYC_CODE, CYC_INTERNAL, CYC_DATALOAD, CYC_DATASTORE = 0, 1, 2, 3
 
 # ----------------------------------------------------------------------------
 # Compilation wrapper
@@ -77,13 +84,69 @@ class A64Runner:
         self.mu = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
         self.mu.mem_map(CODE_BASE, 0x10000)
         self.mu.mem_map(STATE_BASE, 0x1000)
+        self.mu.mem_map(HELPER_BASE, 0x1000)
         self.mu.mem_map(SENTINEL, 0x1000)
         self.mu.mem_write(SENTINEL, struct.pack("<I", 0xD65F03C0))  # RET
+        self.mu.mem_write(HELPER_BASE, struct.pack("<IIII", 0xD65F03C0, 0xD65F03C0,
+                                                   0xD65F03C0, 0xD65F03C0))
         self.mu.hook_add(UC_HOOK_CODE, self._on_sentinel, begin=SENTINEL, end=SENTINEL)
+        self.mu.hook_add(UC_HOOK_CODE, self._on_special, begin=SPECIALHELPER_ADDR,
+                         end=SPECIALHELPER_ADDR)
+        self.mu.hook_add(UC_HOOK_CODE, self._on_cycle, begin=CYCLEHELPER_ADDR,
+                         end=CYCLEHELPER_ADDR)
+        self.code_cost = 1
         self.run_count = 0
 
     def _on_sentinel(self, uc, address, size, user_data):
         uc.emu_stop()
+
+    def _return(self, uc, result):
+        uc.reg_write(UC_ARM64_REG_X0, result & 0xFFFFFFFF)
+        uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+
+    def _on_special(self, uc, address, size, _):
+        op = uc.reg_read(UC_ARM64_REG_X1) & 0xFFFFFFFF
+        arg = uc.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
+        raw = bytearray(uc.mem_read(STATE_BASE, STATE_SIZE))
+        cpsr = struct.unpack_from("<I", raw, 64)[0]
+        if op == SPEC_JUMP:
+            # Model cpu->JumpTo(target) interworking.
+            target = arg & 0xFFFFFFFF
+            if target & 1:
+                r15 = ((target & ~1) + 2) & 0xFFFFFFFF
+                cpsr = (cpsr | 0x20) & 0xFFFFFFFF
+            else:
+                r15 = ((target & ~3) + 4) & 0xFFFFFFFF
+                cpsr = cpsr & ~0x20 & 0xFFFFFFFF
+            struct.pack_into("<I", raw, 64, cpsr)
+            struct.pack_into("<I", raw, 60, r15)
+            struct.pack_into("<I", raw, 120, 0)
+            uc.mem_write(STATE_BASE, bytes(raw))
+            self._return(uc, 0)
+        else:
+            self._return(uc, 0)
+
+    def _on_cycle(self, uc, address, size, _):
+        op = uc.reg_read(UC_ARM64_REG_X1) & 0xFFFFFFFF
+        a1 = uc.reg_read(UC_ARM64_REG_X2) & 0xFFFFFFFF
+        instr_addr = uc.reg_read(UC_ARM64_REG_X4) & 0xFFFFFFFF
+        raw = bytearray(uc.mem_read(STATE_BASE, STATE_SIZE))
+        cpsr = struct.unpack_from("<I", raw, 64)[0]
+        cycles = struct.unpack_from("<i", raw, 68)[0]
+        thumb = (cpsr & 0x20) != 0
+        cc = 0 if (thumb and (instr_addr & 2)) else self.code_cost
+        if op == CYC_CODE:
+            add = cc
+        elif op == CYC_INTERNAL:
+            add = cc + a1
+        elif op in (CYC_DATALOAD, CYC_DATASTORE):
+            add = max(cc - 6, cc)
+        else:
+            add = cc
+        struct.pack_into("<i", raw, 68, cycles + add)
+        struct.pack_into("<I", raw, 72, cc)
+        uc.mem_write(STATE_BASE, bytes(raw))
+        self._return(uc, 0)
 
     def run(self, host: bytes, regs, cpsr: int, instr_count: int = 0):
         mu = self.mu
@@ -95,7 +158,9 @@ class A64Runner:
             pass
         regs = [(r & 0xFFFFFFFF) for r in regs]
         assert len(regs) == 16
-        st = struct.pack("<16IIIII", *regs, cpsr & 0xFFFFFFFF, 0, 0, instr_count & 0xFFFFFFFF)
+        st = struct.pack("<16I4I5Q2I", *regs, cpsr & 0xFFFFFFFF, 0, 0,
+                         instr_count & 0xFFFFFFFF, 0, MEMHELPER_ADDR, SHIFTHELPER_ADDR,
+                         SPECIALHELPER_ADDR, CYCLEHELPER_ADDR, 0, 0)
         mu.mem_write(STATE_BASE, st)
         mu.reg_write(UC_ARM64_REG_X0, STATE_BASE)
         mu.reg_write(UC_ARM64_REG_X30, SENTINEL)
@@ -106,12 +171,12 @@ class A64Runner:
             raise RuntimeError(
                 f"AArch64 execution failed: {ex} host={host.hex()}") from ex
         self.run_count += 1
-        vals = struct.unpack("<20I", mu.mem_read(STATE_BASE, STATE_SIZE))
+        vals = struct.unpack("<16I4I5Q2I", mu.mem_read(STATE_BASE, STATE_SIZE))
         return {
             "regs": list(vals[:16]),
             "cpsr": vals[16],
-            "cycles": struct.unpack("<i", struct.pack("<I", vals[17]))[0],
-            "codecycles": struct.unpack("<i", struct.pack("<I", vals[18]))[0],
+            "cycles": vals[17],
+            "codecycles": vals[18],
             "instrcount": vals[19],
         }
 
@@ -307,8 +372,9 @@ def test_arm_fallthrough_and_ic():
     assert out["regs"][0] == 3 and out["regs"][1] == 2, f"regs {out['regs'][:2]}"
     check_eq(out["regs"][15], addr + 12 + 4, "R15")
     check_eq(out["instrcount"], 3, "InstrCount")
-    check_eq(out["cycles"], 0, "Cycles untouched")
-    check_eq(out["codecycles"], 0, "CodeCycles untouched")
+    # Per-instruction cycle accounting: 3 ARM ALU instructions at code cost 1.
+    check_eq(out["cycles"], 3, "Cycles accumulated per instruction")
+    check_eq(out["codecycles"], 1, "CodeCycles diagnostic last code-side cost")
 
 
 @test

@@ -1,12 +1,13 @@
-// Flip Native - Static AOT recompiler (Phase 6)
+// Flip Native - Static AOT recompiler (Phase 7)
 // Conservative pure-AArch64 block codegen for the ARMv4T/ARMv5TE + Thumb-1
 // subset. See StaticAotCodegen.h for the entry/exit convention and ABI.
 //
 // Every runtime-dependent guest operation goes through the documented
 // StaticCpuState trampoline ABI:
-//   MemoryHelper  (88)  - data-bus loads/stores and cycle completion
+//   MemoryHelper  (88)  - one data-bus load/store (+ data-abort status)
 //   ShiftHelper   (96)  - register-shifted operands (LSL/LSR/ASR/ROR/RRX)
-//   SpecialHelper (104) - SVC, MRS/MSR, MRC/MCR (CP15 / coprocessor)
+//   SpecialHelper (104) - SVC, MRS/MSR, MRC/MCR, JumpTo (branches/exceptions)
+//   CycleHelper   (112) - per-instruction AddCycles_C/CI/CDI/CD accounting
 // Unsupported encodings reject the whole block so the caller falls back to the
 // existing ARM64 JIT.
 #include "StaticAotCodegen.h"
@@ -22,10 +23,19 @@ namespace {
 constexpr uint32_t kOffR14 = 56;         // LR, byte offset in StaticCpuState
 constexpr uint32_t kOffR15 = 60;         // PC, byte offset in StaticCpuState
 constexpr uint32_t kOffCpsr = 64;
+constexpr uint32_t kOffCycles = 68;
+constexpr uint32_t kOffCodeCycles = 72;
 constexpr uint32_t kOffInstrCount = 76;
 constexpr uint32_t kOffMemoryHelper = 88;
 constexpr uint32_t kOffShiftHelper = 96;
 constexpr uint32_t kOffSpecialHelper = 104;
+constexpr uint32_t kOffCycleHelper = 112;
+constexpr uint32_t kOffStatus = 120;
+constexpr uint32_t kOffDataCycles = 124;
+
+// StaticCpuState::Status bits (lock-step with StaticAotRuntime.h).
+constexpr uint32_t kStatusExit = 1u << 0;
+constexpr uint32_t kStatusDataAbort = 1u << 1;
 
 constexpr uint32_t kMaxBlockInstrs = 32;
 constexpr uint32_t kMaxBlockBytes = 128;
@@ -124,20 +134,56 @@ void EmitPrologue(AArch64Emitter& e) {
     e.EmitAddImm(kState, 0, 0); // MOV X19, X0
 }
 
-void EmitEpilogue(AArch64Emitter& e, uint32_t totalInstr) {
-    e.EmitLdr32Imm(kW5, kState, kOffInstrCount);
-    e.EmitAddImm32(kW5, kW5, totalInstr);
-    e.EmitStr32Imm(kW5, kState, kOffInstrCount);
+// Epilogue for every block exit path. InstrCount is incremented per instruction
+// at the start of its emission so early exits (IRQ/Halt checkpoints, data
+// aborts) report the exact number of guest instructions stepped.
+void EmitEpilogue(AArch64Emitter& e) {
     e.Emit32(0xA8C17BF3u); // LDP X19, X30, [SP], #16
     e.EmitRet(30);
 }
 
+void EmitCountInstr(AArch64Emitter& e) {
+    e.EmitLdr32Imm(kW5, kState, kOffInstrCount);
+    e.EmitAddImm32(kW5, kW5, 1u);
+    e.EmitStr32Imm(kW5, kState, kOffInstrCount);
+}
+
+// Intra-block checkpoint for pending IRQ / Halted / IdleLoop. The runtime
+// helpers maintain state->Status with actionable StopExecution flags; when set,
+// store the fall-through pipeline PC (matching the interpreter's R15 at the
+// point where ARM.cpp/Execute would check StopExecution) and return to ARM.cpp,
+// whose StopExecution handler is the same code the JIT path uses.
+void EmitCheckpoint(AArch64Emitter& e, uint32_t nextPipelinePC) {
+    e.EmitLdr32Imm(kW5, kState, kOffStatus);
+    e.EmitSubImm32(kWZR, kW5, 0, true); // CMP W5, #0
+    const size_t skip = e.EmitBCondPlaceholder(kCondEq);
+    EmitStoreR15(e, nextPipelinePC);
+    EmitEpilogue(e);
+    e.PatchBranch(skip, static_cast<int32_t>(e.Offset() - skip));
+}
+
+// Data-abort checkpoint after each data-bus access: the MemoryHelper already
+// copied the exception state (CPSR/R14/R15) into StaticCpuState and set the
+// DataAbort bit; skip the rest of this instruction and the block.
+void EmitCheckAbort(AArch64Emitter& e) {
+    e.EmitLdr32Imm(kW5, kState, kOffStatus);
+    EmitMovImm32(e, kW6, kStatusDataAbort);
+    e.EmitAluReg32(AArch64Emitter::AluOp32::And, kW5, kW5, kW6, false);
+    e.EmitSubImm32(kWZR, kW5, 0, true); // CMP W5, #0
+    const size_t skip = e.EmitBCondPlaceholder(kCondEq);
+    EmitEpilogue(e);
+    e.PatchBranch(skip, static_cast<int32_t>(e.Offset() - skip));
+}
+
 void EmitMemoryCall(AArch64Emitter& e, StaticMemoryOp op, uint32_t addressReg,
-                    uint32_t valueReg = kWZR) {
+                    uint32_t valueReg, uint32_t instrAddr) {
+    EmitMovReg32(e, kW11, addressReg);
+    if (valueReg != kWZR) EmitMovReg32(e, kW12, valueReg);
     e.EmitAddImm(0, kState, 0); // x0 = StaticCpuState*
     EmitMovImm32(e, 1, static_cast<uint32_t>(op));
-    EmitMovReg32(e, 2, addressReg);
-    EmitMovReg32(e, 3, valueReg);
+    EmitMovReg32(e, 2, kW11);
+    if (valueReg != kWZR) EmitMovReg32(e, 3, kW12); else e.EmitMovz32(3, 0);
+    EmitMovImm32(e, 4, instrAddr);
     e.EmitLdrImm(kHelper, kState, kOffMemoryHelper);
     e.EmitBlr(kHelper);
 }
@@ -155,7 +201,7 @@ void EmitShiftCall(AArch64Emitter& e, uint32_t shiftOp, uint32_t valueReg,
 }
 
 // Calls the runtime special-instruction trampoline: w0 = state, w1 = op,
-// w2 = raw guest encoding, w3 = guest instruction address.
+// w2 = raw guest encoding (or jump target), w3 = guest instruction address.
 void EmitSpecialCall(AArch64Emitter& e, StaticSpecialOp op, uint32_t raw,
                      uint32_t pcAddr) {
     e.EmitAddImm(0, kState, 0);
@@ -164,6 +210,52 @@ void EmitSpecialCall(AArch64Emitter& e, StaticSpecialOp op, uint32_t raw,
     EmitMovImm32(e, 3, pcAddr);
     e.EmitLdrImm(kHelper, kState, kOffSpecialHelper);
     e.EmitBlr(kHelper);
+}
+
+// Same ABI but with a runtime jump target in `targetReg`.
+void EmitSpecialCallReg(AArch64Emitter& e, StaticSpecialOp op, uint32_t targetReg,
+                        uint32_t pcAddr) {
+    EmitMovReg32(e, kW11, targetReg);
+    e.EmitAddImm(0, kState, 0);
+    EmitMovImm32(e, 1, static_cast<uint32_t>(op));
+    EmitMovReg32(e, 2, kW11);
+    EmitMovImm32(e, 3, pcAddr);
+    e.EmitLdrImm(kHelper, kState, kOffSpecialHelper);
+    e.EmitBlr(kHelper);
+}
+
+// Per-instruction cycle accounting helper calls. w0 = state, w1 = cycle op,
+// w2 = arg1, w3 = arg2, w4 = guest instruction address.
+void EmitCycleCallImm(AArch64Emitter& e, StaticCycleOp op, uint32_t arg1,
+                      uint32_t instrAddr) {
+    if (arg1 != 0u) EmitMovImm32(e, 2, arg1); else e.EmitMovz32(2, 0);
+    e.EmitMovz32(3, 0);
+    e.EmitAddImm(0, kState, 0);
+    EmitMovImm32(e, 1, static_cast<uint32_t>(op));
+    EmitMovImm32(e, 4, instrAddr);
+    e.EmitLdrImm(kHelper, kState, kOffCycleHelper);
+    e.EmitBlr(kHelper);
+}
+
+// ARM7 variable multiply internal cycles: arg1 = StaticArm7MulKind, arg2 =
+// operand register value (Rs for ARM forms, old Rd for T_MUL_REG).
+void EmitCycleCallMul(AArch64Emitter& e, uint32_t mulKind, uint32_t operandReg,
+                      uint32_t instrAddr) {
+    EmitMovReg32(e, kW12, operandReg);
+    e.EmitAddImm(0, kState, 0);
+    EmitMovImm32(e, 1, static_cast<uint32_t>(StaticCycleOp::InternalArm7Mul));
+    EmitMovImm32(e, 2, mulKind);
+    EmitMovReg32(e, 3, kW12);
+    EmitMovImm32(e, 4, instrAddr);
+    e.EmitLdrImm(kHelper, kState, kOffCycleHelper);
+    e.EmitBlr(kHelper);
+}
+
+// Per-instruction cycle helper helper: Code vs. internal cycles depending on a
+// register-shifted operand (ARM data processing and Thumb format 4 shifts).
+void EmitCycleForAlu(AArch64Emitter& e, bool extraInternal, uint32_t instrAddr) {
+    if (extraInternal) EmitCycleCallImm(e, StaticCycleOp::Internal, 1u, instrAddr);
+    else EmitCycleCallImm(e, StaticCycleOp::Code, 0u, instrAddr);
 }
 
 // Export AArch64 NZCV flags into the guest CPSR (preserving all other bits).
@@ -559,10 +651,11 @@ void EmitArmAlu(AArch64Emitter& e, const DecodedInstr& d, uint32_t raw) {
 }
 
 // ARM data-processing write to PC with S = 0: melonDS's non-S R15-writing ALU
-// ops call JumpTo(result & ~1), which always enters ARM state. Conditional
-// forms select between the computed target and the fall-through address.
-void EmitArmAluPc(AArch64Emitter& e, const DecodedInstr& d, uint32_t raw, uint32_t addr,
-                  uint32_t totalInstr) {
+// ops call AddCycles_CI(c)/AddCycles_C (c = register-shifted operand) and then
+// JumpTo(result & ~1). Conditional forms either JumpTo the computed target or
+// fall through with AddCycles_C. Jump goes through the runtime helper so
+// pipeline refill cycles and ARM9 prefetch-abort checks match the interpreter.
+void EmitArmAluPc(AArch64Emitter& e, const DecodedInstr& d, uint32_t raw, uint32_t addr) {
     AluSpec s;
     MapMnemonic(d.mnemonic, s.kind);
     if (d.rn != 0xFF) s.rn = d.rn;
@@ -584,31 +677,47 @@ void EmitArmAluPc(AArch64Emitter& e, const DecodedInstr& d, uint32_t raw, uint32
     // lands in kW3 (and the shifter helper never updates CPSR.C here).
     s.writeRd = false;
     s.writeFlags = false;
-    EmitAlu(e, s);
+    const bool extraInternal = s.shifted && s.shiftByReg;
 
-    // ARM target: R15 = (result & ~3) + 4. Kept in kW11 because EmitCondEval
-    // clobbers kW4..kW10.
-    e.EmitLsrImm32(kW11, kW3, 2);
-    e.EmitLslImm32(kW11, kW11, 2);
-    e.EmitAddImm32(kW11, kW11, 4u);
-
+    size_t falseAt = kNoPatch;
     if (d.cond != 0xEu) {
-        EmitCondEval(e, d.cond); // kW10 = taken (clobbers kW4..kW10, keeps kW11)
-        EmitMovImm32(e, kW7, addr + 8u); // not taken: nextInstr + 4
-        EmitSelectFromBool(e, kW8, kW10, kW11, kW7, kW6, kW12);
-        e.EmitStr32Imm(kW8, kState, kOffR15);
-    } else {
-        e.EmitStr32Imm(kW11, kState, kOffR15);
+        EmitCondEval(e, d.cond);
+        e.EmitSubImm32(kWZR, kW10, 0, true);
+        falseAt = e.EmitBCondPlaceholder(kCondEq);
     }
-    EmitClearTBit(e);
-    EmitEpilogue(e, totalInstr);
+
+    EmitAlu(e, s);
+    // JumpTo argument: result & ~1. Kept in kW9 (not touched by cycle helper).
+    e.EmitLsrImm32(kW9, kW3, 1);
+    e.EmitLslImm32(kW9, kW9, 1);
+    EmitCycleForAlu(e, extraInternal, addr);
+    EmitSpecialCallReg(e, StaticSpecialOp::Jump, kW9, addr);
+    EmitEpilogue(e);
+
+    if (falseAt != kNoPatch) {
+        e.PatchBranch(falseAt, static_cast<int32_t>(e.Offset() - falseAt));
+        EmitCycleCallImm(e, StaticCycleOp::Code, 0u, addr);
+        EmitStoreR15(e, addr + 8u);
+        EmitEpilogue(e);
+    }
 }
 
 // MUL / MLA / UMULL / UMLAL / SMULL / SMLAL.
 // S-bit flag semantics mirror melonDS: N,Z from the result; C preserved on
 // ARM9 (cpuNum 0) and cleared on ARM7 (cpuNum 1); V preserved.
-void EmitArmMul(AArch64Emitter& e, const DecodedInstr& d, uint32_t raw, uint32_t cpuNum) {
+// Cycle accounting: ARM9 AddCycles_CI(S ? 3 : 1); ARM7 AddCycles_CI(variable)
+// based on Rs (old value, read before Rd is written). Predicated-off ARM
+// instructions cost AddCycles_C instead.
+void EmitArmMul(AArch64Emitter& e, const DecodedInstr& d, uint32_t raw, uint32_t addr,
+                uint32_t cpuNum) {
     const bool setFlags = (raw & (1u << 20)) != 0u;
+    size_t guard = kNoPatch;
+    if (d.cond != 0xEu) guard = EmitCondGuard(e, d.cond);
+
+    // ARM7 dynamic multiply cycles depend on the pre-instruction Rs value. It
+    // must be captured before the result store, since Rd may alias Rs.
+    if (cpuNum == 1u) EmitLoadGuestReg(e, d.rs, kW9);
+
     if (!d.longMul) {
         EmitLoadGuestReg(e, d.rm, kW1);
         EmitLoadGuestReg(e, d.rs, kW2);
@@ -641,6 +750,27 @@ void EmitArmMul(AArch64Emitter& e, const DecodedInstr& d, uint32_t raw, uint32_t
         EmitStoreGuestReg(e, d.rd, kW7); // RdHi
         if (setFlags) EmitLongMulFlags(e, kW7, kW6, cpuNum == 1u);
     }
+
+    if (cpuNum == 1u) {
+        uint32_t kind = static_cast<uint32_t>(StaticArm7MulKind::Mul);
+        if (d.longMul) {
+            kind = static_cast<uint32_t>(d.signedMul ? StaticArm7MulKind::LongSigned
+                                                      : StaticArm7MulKind::LongUnsigned);
+        } else if (d.accumulate) {
+            kind = static_cast<uint32_t>(StaticArm7MulKind::Mla);
+        }
+        EmitCycleCallMul(e, kind, kW9, addr);
+    } else {
+        EmitCycleCallImm(e, StaticCycleOp::Internal, setFlags ? 3u : 1u, addr);
+    }
+
+    if (guard != kNoPatch) {
+        const size_t endAt = e.EmitBPlaceholder();
+        e.PatchBranch(guard, static_cast<int32_t>(e.Offset() - guard));
+        EmitCycleCallImm(e, StaticCycleOp::Code, 0u, addr);
+        e.PatchBranch(endAt, static_cast<int32_t>(e.Offset() - endAt));
+    }
+    EmitCheckpoint(e, addr + 8u);
 }
 
 // MRS / MSR / MRC / MCR: executed by the runtime special helper using the raw
@@ -660,29 +790,35 @@ void EmitArmSpecial(AArch64Emitter& e, const DecodedInstr& d, uint32_t raw, uint
 
 // MRC / MCR end the block: the helper returns non-zero when it raised the
 // undefined-instruction exception (leaving R15 at the vector), otherwise
-// execution falls through to the next instruction (R15 = addr + 8).
-// Predicated forms that fail skip the helper and simply fall through.
+// execution falls through to the next instruction with melonDS's
+// AddCycles_CI(2) for MCR / AddCycles_CI(3) for MRC (A_MCR/A_MRC). Predicated
+// forms that fail cost AddCycles_C and fall through.
 void EmitArmCpTransfer(AArch64Emitter& e, const DecodedInstr& d, uint32_t raw,
-                       uint32_t addr, uint32_t totalInstr) {
-    size_t skipBody = kNoPatch;
+                       uint32_t addr) {
+    size_t falseAt = kNoPatch;
     if (d.cond != 0xEu) {
         EmitCondEval(e, d.cond);
         e.EmitSubImm32(kWZR, kW10, 0, true); // CMP W10, #0
-        skipBody = e.EmitBCondPlaceholder(kCondEq);
+        falseAt = e.EmitBCondPlaceholder(kCondEq);
     }
     EmitSpecialCall(e,
                     d.mnemonic == Mnemonic::Mrc ? StaticSpecialOp::Mrc : StaticSpecialOp::Mcr,
                     raw, addr);
     // w0 != 0 -> exception taken: keep the R15 written by the helper.
     e.EmitSubImm32(kWZR, 0, 0, true); // CMP W0, #0
-    const size_t leavePc = e.EmitBCondPlaceholder(kCondNe);
+    const size_t tookAt = e.EmitBCondPlaceholder(kCondNe);
+    EmitCycleCallImm(e, StaticCycleOp::Internal,
+                     d.mnemonic == Mnemonic::Mrc ? 3u : 2u, addr);
     EmitStoreR15(e, addr + 8u);
-    const size_t end = e.Offset();
-    e.PatchBranch(leavePc, static_cast<int32_t>(end - leavePc));
-    if (skipBody != kNoPatch) {
-        e.PatchBranch(skipBody, static_cast<int32_t>(end - skipBody));
+    EmitEpilogue(e);
+    e.PatchBranch(tookAt, static_cast<int32_t>(e.Offset() - tookAt));
+    EmitEpilogue(e);
+    if (falseAt != kNoPatch) {
+        e.PatchBranch(falseAt, static_cast<int32_t>(e.Offset() - falseAt));
+        EmitCycleCallImm(e, StaticCycleOp::Code, 0u, addr);
+        EmitStoreR15(e, addr + 8u);
+        EmitEpilogue(e);
     }
-    EmitEpilogue(e, totalInstr);
 }
 
 bool IsSingleMemory(Mnemonic m) {
@@ -725,23 +861,23 @@ void EmitArmSingleMemory(AArch64Emitter& e, const DecodedInstr& d, uint32_t raw,
     else EmitMovReg32(e, kW2, kW1);
 
     if (load) {
-        EmitMemoryCall(e, ReadOpFor(d.mnemonic), kW2);
+        EmitMemoryCall(e, ReadOpFor(d.mnemonic), kW2, kWZR, addr);
+        EmitCheckAbort(e);
         if (writeback) {
             EmitLoadGuestReg(e, d.rn, kW1);
             EmitAddSigned(e, kW2, kW1, offset);
             EmitStoreGuestReg(e, d.rn, kW2);
         }
         EmitStoreGuestReg(e, d.rd, 0);
-        EmitMemoryCall(e, StaticMemoryOp::CompleteLoad, kWZR);
     } else {
         EmitLoadGuestReg(e, d.rd, kW3);
-        EmitMemoryCall(e, WriteOpFor(d.mnemonic), kW2, kW3);
+        EmitMemoryCall(e, WriteOpFor(d.mnemonic), kW2, kW3, addr);
+        EmitCheckAbort(e);
         if (writeback) {
             EmitLoadGuestReg(e, d.rn, kW1);
             EmitAddSigned(e, kW2, kW1, offset);
             EmitStoreGuestReg(e, d.rn, kW2);
         }
-        EmitMemoryCall(e, StaticMemoryOp::CompleteStore, kWZR);
     }
 }
 
@@ -752,7 +888,7 @@ uint32_t PopCount16(uint32_t value) {
 }
 
 void EmitMultipleMemory(AArch64Emitter& e, bool load, uint32_t rn, uint32_t regList,
-                        bool pre, bool up, bool writeback, bool thumbList) {
+                        bool pre, bool up, bool writeback, bool thumbList, uint32_t addr) {
     const uint32_t count = PopCount16(regList);
     const int32_t firstOffset = up ? (pre ? 4 : 0)
                                    : (pre ? -static_cast<int32_t>(4u * count)
@@ -764,11 +900,13 @@ void EmitMultipleMemory(AArch64Emitter& e, bool load, uint32_t rn, uint32_t regL
         EmitLoadGuestReg(e, rn, kW1);
         EmitAddSigned(e, kW2, kW1, firstOffset + static_cast<int32_t>(ordinal * 4u));
         if (load) {
-            EmitMemoryCall(e, ReadOpFor(Mnemonic::Ldr, ordinal != 0), kW2);
+            EmitMemoryCall(e, ReadOpFor(Mnemonic::Ldr, ordinal != 0), kW2, kWZR, addr);
+            EmitCheckAbort(e);
             EmitStoreGuestReg(e, guestReg, 0);
         } else {
             EmitLoadGuestReg(e, guestReg, kW3);
-            EmitMemoryCall(e, WriteOpFor(Mnemonic::Str, ordinal != 0), kW2, kW3);
+            EmitMemoryCall(e, WriteOpFor(Mnemonic::Str, ordinal != 0), kW2, kW3, addr);
+            EmitCheckAbort(e);
         }
         ++ordinal;
     }
@@ -778,8 +916,6 @@ void EmitMultipleMemory(AArch64Emitter& e, bool load, uint32_t rn, uint32_t regL
                                       : -static_cast<int32_t>(4u * count));
         EmitStoreGuestReg(e, rn, kW2);
     }
-    EmitMemoryCall(e, load ? StaticMemoryOp::CompleteLoad : StaticMemoryOp::CompleteStore,
-                   kWZR);
 }
 
 bool IsDpMnemonic(Mnemonic m) {
@@ -933,81 +1069,59 @@ bool ArmSupported(const DecodedInstr& d, uint32_t raw, uint32_t cpuNum) {
 }
 
 void EmitArmMemory(AArch64Emitter& e, const DecodedInstr& d, uint32_t raw, uint32_t addr) {
+    const bool load = IsLoadMemory(d.mnemonic);
+    size_t guard = kNoPatch;
+    if (d.cond != 0xEu) guard = EmitCondGuard(e, d.cond);
     if (IsSingleMemory(d.mnemonic)) {
         EmitArmSingleMemory(e, d, raw, addr);
-        return;
+    } else {
+        EmitMultipleMemory(e, load, d.rn, raw & 0xFFFFu,
+                           (raw & (1u << 24)) != 0u, (raw & (1u << 23)) != 0u,
+                           (raw & (1u << 21)) != 0u, false, addr);
     }
-    EmitMultipleMemory(e, IsLoadMemory(d.mnemonic), d.rn, raw & 0xFFFFu,
-                       (raw & (1u << 24)) != 0u, (raw & (1u << 23)) != 0u,
-                       (raw & (1u << 21)) != 0u, false);
+    EmitCycleCallImm(e, load ? StaticCycleOp::DataLoad : StaticCycleOp::DataStore, 0u, addr);
+    if (guard != kNoPatch) {
+        const size_t endAt = e.EmitBPlaceholder();
+        e.PatchBranch(guard, static_cast<int32_t>(e.Offset() - guard));
+        // Predicated-off ARM instruction: interpreter/JIT costs AddCycles_C.
+        EmitCycleCallImm(e, StaticCycleOp::Code, 0u, addr);
+        e.PatchBranch(endAt, static_cast<int32_t>(e.Offset() - endAt));
+    }
+    EmitCheckpoint(e, addr + 8u);
 }
 
-void EmitArmBranch(AArch64Emitter& e, const DecodedInstr& d, uint32_t addr,
-                   uint32_t totalInstr) {
+void EmitArmBranch(AArch64Emitter& e, const DecodedInstr& d, uint32_t addr) {
     const bool link = d.mnemonic == Mnemonic::Bl;
     const uint32_t target = d.imm & ~3u;
-    const uint32_t takenR15 = target + 4u;
     if (d.cond == 0xEu) {
         if (link) EmitStoreR14(e, addr + 4u);
-        EmitStoreR15(e, takenR15);
-        EmitEpilogue(e, totalInstr);
+        EmitSpecialCall(e, StaticSpecialOp::Jump, target, addr);
+        EmitEpilogue(e);
         return;
     }
     EmitCondEval(e, d.cond); // kW10 = taken
-    EmitMovImm32(e, kW5, takenR15);
-    EmitMovImm32(e, kW6, addr + 8u); // not taken: nextInstr (=addr+4) + 4
-    EmitSelectFromBool(e, kW7, kW10, kW5, kW6, kW8, kW9);
-    e.EmitStr32Imm(kW7, kState, kOffR15);
-    if (link) {
-        e.EmitLdr32Imm(kW5, kState, kOffR14); // old LR
-        EmitMovImm32(e, kW6, addr + 4u);
-        EmitSelectFromBool(e, kW7, kW10, kW6, kW5, kW8, kW9);
-        e.EmitStr32Imm(kW7, kState, kOffR14);
-    }
-    EmitEpilogue(e, totalInstr);
+    e.EmitSubImm32(kWZR, kW10, 0, true);
+    const size_t falseAt = e.EmitBCondPlaceholder(kCondEq);
+    if (link) EmitStoreR14(e, addr + 4u);
+    EmitSpecialCall(e, StaticSpecialOp::Jump, target, addr);
+    EmitEpilogue(e);
+    e.PatchBranch(falseAt, static_cast<int32_t>(e.Offset() - falseAt));
+    // Not taken: interpreter's conditional false path is AddCycles_C, fall through.
+    EmitCycleCallImm(e, StaticCycleOp::Code, 0u, addr);
+    EmitStoreR15(e, addr + 8u);
+    EmitEpilogue(e);
 }
 
-// Applies JumpTo's interworking for a computed branch target in `targetReg`
-// (must not be one of kW5..kW12): bit0 set enters Thumb state (R15 =
-// (target & ~1) + 2, T = 1), otherwise ARM state (R15 = (target & ~3) + 4,
-// T = 0). Clobbers kW4..kW12.
-void EmitInterworkingFromReg(AArch64Emitter& e, uint32_t targetReg) {
-    using Op = AArch64Emitter::AluOp32;
-    e.EmitLslImm32(kW7, targetReg, 31);
-    e.EmitLsrImm32(kW7, kW7, 31); // bit0 = target state (1=Thumb, 0=ARM)
-    // Update CPSR.T (bit 5).
-    e.EmitLdr32Imm(kW8, kState, kOffCpsr);
-    EmitMovImm32(e, kW9, 0x20u);
-    e.EmitAluReg32(Op::Bic, kW8, kW8, kW9, false);
-    e.EmitLslImm32(kW9, kW7, 5);
-    e.EmitAluReg32(Op::Orr, kW8, kW8, kW9, false);
-    e.EmitStr32Imm(kW8, kState, kOffCpsr);
-    // Candidate exit PCs.
-    e.EmitLsrImm32(kW9, targetReg, 1);
-    e.EmitLslImm32(kW9, kW9, 1);
-    e.EmitAddImm32(kW9, kW9, 2u); // Thumb: (target & ~1) + 2
-    e.EmitLsrImm32(kW10, targetReg, 2);
-    e.EmitLslImm32(kW10, kW10, 2);
-    e.EmitAddImm32(kW10, kW10, 4u); // ARM: (target & ~3) + 4
-    EmitSelectFromBool(e, kW5, kW7, kW9, kW10, kW11, kW12);
-    e.EmitStr32Imm(kW5, kState, kOffR15);
-}
-
-void EmitIndirectBranch(AArch64Emitter& e, bool link, uint32_t rm, uint32_t lrValue,
-                        uint32_t totalInstr) {
-    if (link) EmitStoreR14(e, lrValue);
-    EmitLoadGuestReg(e, rm, kW6);
-    EmitInterworkingFromReg(e, kW6);
-    EmitEpilogue(e, totalInstr);
-}
-
-void EmitArmTerminator(AArch64Emitter& e, const DecodedInstr& d, uint32_t addr,
-                       uint32_t totalInstr) {
+void EmitArmTerminator(AArch64Emitter& e, const DecodedInstr& d, uint32_t addr) {
     if (d.mnemonic == Mnemonic::B || d.mnemonic == Mnemonic::Bl) {
-        EmitArmBranch(e, d, addr, totalInstr);
+        EmitArmBranch(e, d, addr);
     } else {
         const bool link = d.mnemonic == Mnemonic::Blx;
-        EmitIndirectBranch(e, link, d.rm, addr + 4u, totalInstr);
+        EmitLoadGuestReg(e, d.rm, kW9);
+        EmitSpecialCallReg(e, StaticSpecialOp::Jump, kW9, addr);
+        // A_BLX_REG writes LR *after* JumpTo; BX leaves LR untouched.
+        if (link) EmitStoreR14(e, addr + 4u);
+        EmitEpilogue(e);
     }
 }
 
@@ -1152,31 +1266,38 @@ void EmitThumbMemory(AArch64Emitter& e, const DecodedInstr& d, uint16_t hw, uint
             }
         }
         if (load) {
-            EmitMemoryCall(e, ReadOpFor(d.mnemonic), kW2);
+            EmitMemoryCall(e, ReadOpFor(d.mnemonic), kW2, kWZR, addr);
+            EmitCheckAbort(e);
             EmitStoreGuestReg(e, d.rd, 0);
-            EmitMemoryCall(e, StaticMemoryOp::CompleteLoad, kWZR);
         } else {
             EmitLoadGuestReg(e, d.rd, kW3);
-            EmitMemoryCall(e, WriteOpFor(d.mnemonic), kW2, kW3);
-            EmitMemoryCall(e, StaticMemoryOp::CompleteStore, kWZR);
+            EmitMemoryCall(e, WriteOpFor(d.mnemonic), kW2, kW3, addr);
+            EmitCheckAbort(e);
         }
+        EmitCycleCallImm(e, load ? StaticCycleOp::DataLoad : StaticCycleOp::DataStore, 0u, addr);
+        EmitCheckpoint(e, addr + 4u);
         return;
     }
 
+    bool load = true;
     if (d.mnemonic == Mnemonic::Push) {
-        EmitMultipleMemory(e, false, 13u, d.imm, true, false, true, true);
+        EmitMultipleMemory(e, false, 13u, d.imm, true, false, true, true, addr);
+        load = false;
     } else if (d.mnemonic == Mnemonic::Pop) {
-        EmitMultipleMemory(e, true, 13u, d.imm, false, true, true, true);
+        EmitMultipleMemory(e, true, 13u, d.imm, false, true, true, true, addr);
+        load = true;
     } else {
-        EmitMultipleMemory(e, d.mnemonic == Mnemonic::Ldm, d.rn, d.imm,
-                           false, true, true, false);
+        load = d.mnemonic == Mnemonic::Ldm;
+        EmitMultipleMemory(e, load, d.rn, d.imm, false, true, true, false, addr);
     }
+    EmitCycleCallImm(e, load ? StaticCycleOp::DataLoad : StaticCycleOp::DataStore, 0u, addr);
+    EmitCheckpoint(e, addr + 4u);
 }
 
 // Thumb format 1 (immediate shift) and format 4 register shifts
 // (LSL/LSR/ASR/ROR): result -> Rd, flags N/Z from result and C from the
 // shifter (V preserved), matching T_LSL_IMM / T_LSL_REG and friends.
-void EmitThumbShift(AArch64Emitter& e, const DecodedInstr& d, uint16_t hw) {
+void EmitThumbShift(AArch64Emitter& e, const DecodedInstr& d, uint16_t hw, uint32_t addr) {
     const bool immForm = (hw & 0xE000u) == 0x0000u;
     const uint32_t srcGuest = immForm ? d.rm : d.rd;
     uint32_t shiftOp = static_cast<uint32_t>(d.shiftType & 3u) | kShiftOpUpdateCarry;
@@ -1191,6 +1312,11 @@ void EmitThumbShift(AArch64Emitter& e, const DecodedInstr& d, uint16_t hw) {
     EmitMovReg32(e, kW3, 0);
     EmitLogicalFlags(e, -1); // C already written by the shifter
     EmitStoreGuestReg(e, d.rd, kW3);
+    // T_*_REG shift-by-register costs AddCycles_CI(1); immediate shifts cost
+    // AddCycles_C.
+    EmitCycleCallImm(e, immForm ? StaticCycleOp::Code : StaticCycleOp::Internal,
+                     immForm ? 0u : 1u, addr);
+    EmitCheckpoint(e, addr + 4u);
 }
 
 void EmitThumbAlu(AArch64Emitter& e, const DecodedInstr& d, uint16_t hw, uint32_t addr,
@@ -1214,6 +1340,8 @@ void EmitThumbAlu(AArch64Emitter& e, const DecodedInstr& d, uint16_t hw, uint32_
             default: break;
         }
         EmitAlu(e, s);
+        EmitCycleCallImm(e, StaticCycleOp::Code, 0u, addr);
+        EmitCheckpoint(e, addr + 4u);
         return;
     }
     if ((hw & 0xE000u) == 0x0000u) {
@@ -1231,18 +1359,28 @@ void EmitThumbAlu(AArch64Emitter& e, const DecodedInstr& d, uint16_t hw, uint32_
             s.rm = d.rm;
         }
         EmitAlu(e, s);
+        EmitCycleCallImm(e, StaticCycleOp::Code, 0u, addr);
+        EmitCheckpoint(e, addr + 4u);
         return;
     }
     if ((hw & 0xFC00u) == 0x4000u) {
         // Format 4: ALU operations
         if (d.mnemonic == Mnemonic::Mul) {
             // T_MUL_REG: Rd = Rd * Rm; N,Z from result; C preserved on ARM9,
-            // cleared on ARM7.
+            // cleared on ARM7. ARM9 costs AddCycles_CI(3); ARM7 varies with
+            // the old Rd value.
             EmitLoadGuestReg(e, d.rd, kW1);
+            if (cpuNum == 1u) EmitMovReg32(e, kW9, kW1); // old Rd for cycle count
             EmitLoadGuestReg(e, d.rm, kW2);
             e.EmitMadd32(kW3, kW1, kW2, kWZR);
             EmitLogicalFlags(e, cpuNum == 1u ? 0 : -1);
             EmitStoreGuestReg(e, d.rd, kW3);
+            if (cpuNum == 1u) {
+                EmitCycleCallMul(e, static_cast<uint32_t>(StaticArm7MulKind::ThumbMul), kW9, addr);
+            } else {
+                EmitCycleCallImm(e, StaticCycleOp::Internal, 3u, addr);
+            }
+            EmitCheckpoint(e, addr + 4u);
             return;
         }
         AluSpec s;
@@ -1266,6 +1404,8 @@ void EmitThumbAlu(AArch64Emitter& e, const DecodedInstr& d, uint16_t hw, uint32_
             s.writeRd = true;
         }
         EmitAlu(e, s);
+        EmitCycleCallImm(e, StaticCycleOp::Code, 0u, addr);
+        EmitCheckpoint(e, addr + 4u);
         return;
     }
     if ((hw & 0xFC00u) == 0x4400u) {
@@ -1290,6 +1430,8 @@ void EmitThumbAlu(AArch64Emitter& e, const DecodedInstr& d, uint16_t hw, uint32_
             EmitMovReg32(e, kW3, kW2);
             EmitStoreGuestReg(e, d.rd, kW3);
         }
+        EmitCycleCallImm(e, StaticCycleOp::Code, 0u, addr);
+        EmitCheckpoint(e, addr + 4u);
         return;
     }
     if ((hw & 0xF000u) == 0xA000u) {
@@ -1302,6 +1444,8 @@ void EmitThumbAlu(AArch64Emitter& e, const DecodedInstr& d, uint16_t hw, uint32_
             EmitAddSigned(e, kW2, kW1, static_cast<int32_t>(d.imm));
             EmitStoreGuestReg(e, d.rd, kW2);
         }
+        EmitCycleCallImm(e, StaticCycleOp::Code, 0u, addr);
+        EmitCheckpoint(e, addr + 4u);
         return;
     }
     // Format 13: ADD/SUB SP, #imm7*4
@@ -1314,123 +1458,127 @@ void EmitThumbAlu(AArch64Emitter& e, const DecodedInstr& d, uint16_t hw, uint32_
     s.writeRd = true;
     s.writeFlags = false;
     EmitAlu(e, s);
+    EmitCycleCallImm(e, StaticCycleOp::Code, 0u, addr);
+    EmitCheckpoint(e, addr + 4u);
 }
 
 // Thumb POP that includes PC: loads the low register list and PC through the
-// data-bus helper, updates SP, then applies melonDS's T_POP branch semantics
-// (ARM9: JumpTo(pc) interworking; ARM7: pc |= 1 always stays Thumb).
+// data-bus helper, then mirrors T_POP exactly: ARM7 forces pc |= 1; JumpTo(pc)
+// happens *before* the SP update and AddCycles_CDI, so CycleHelper uses the
+// DataLoadPostJump form (CPU CodeCycles/CPSR/Region state left by JumpTo, while
+// DataCycles/DataRegion come from the pop).
 void EmitThumbPopPc(AArch64Emitter& e, const DecodedInstr& d, uint32_t cpuNum,
-                    uint32_t totalInstr) {
+                    uint32_t addr) {
     const uint32_t regList = d.imm & 0xFFu;
     uint32_t ordinal = 0;
     for (uint32_t r = 0; r < 8u; ++r) {
         if ((regList & (1u << r)) == 0u) continue;
         EmitLoadGuestReg(e, 13, kW1);
         EmitAddSigned(e, kW2, kW1, static_cast<int32_t>(ordinal * 4u));
-        EmitMemoryCall(e, ReadOpFor(Mnemonic::Ldr, ordinal != 0), kW2);
+        EmitMemoryCall(e, ReadOpFor(Mnemonic::Ldr, ordinal != 0), kW2, kWZR, addr);
+        EmitCheckAbort(e);
         EmitStoreGuestReg(e, r, 0);
         ++ordinal;
     }
-    // PC slot read; park the value in R15's state slot across the remaining
-    // helper calls, then reload it once the calls are done.
+    // PC slot read; park the value in R15's state slot across helper calls.
     EmitLoadGuestReg(e, 13, kW1);
     EmitAddSigned(e, kW2, kW1, static_cast<int32_t>(ordinal * 4u));
-    EmitMemoryCall(e, ReadOpFor(Mnemonic::Ldr, ordinal != 0), kW2);
+    EmitMemoryCall(e, ReadOpFor(Mnemonic::Ldr, ordinal != 0), kW2, kWZR, addr);
+    EmitCheckAbort(e);
     EmitStoreGuestReg(e, 15, 0);
-    // SP = SP + (ordinal + 1) * 4
+
+    EmitLoadGuestReg(e, 15, kW9);
+    if (cpuNum == 1u) {
+        EmitMovImm32(e, kW6, 1u);
+        e.EmitAluReg32(AArch64Emitter::AluOp32::Orr, kW9, kW9, kW6, false);
+    }
+    EmitSpecialCallReg(e, StaticSpecialOp::Jump, kW9, addr);
+
+    // SP update and AddCycles_CDI after the jump (melonDS T_POP order).
     EmitLoadGuestReg(e, 13, kW1);
     EmitAddSigned(e, kW2, kW1, static_cast<int32_t>((ordinal + 1u) * 4u));
     EmitStoreGuestReg(e, 13, kW2);
-    EmitMemoryCall(e, StaticMemoryOp::CompleteLoad, kWZR);
-
-    EmitLoadGuestReg(e, 15, kW6);
-    if (cpuNum == 1u) {
-        // pc |= 1; JumpTo -> Thumb state forced.
-        e.EmitLsrImm32(kW7, kW6, 1);
-        e.EmitLslImm32(kW7, kW7, 1);
-        e.EmitAddImm32(kW7, kW7, 2u);
-        e.EmitStr32Imm(kW7, kState, kOffR15);
-        EmitSetTBit(e);
-    } else {
-        EmitInterworkingFromReg(e, kW6);
-    }
-    EmitEpilogue(e, totalInstr);
+    EmitCycleCallImm(e, StaticCycleOp::DataLoadPostJump, 0u, addr);
+    EmitEpilogue(e);
 }
 
 // Thumb BL/BLX 32-bit pair. Mirrors T_BL_LONG_1 / T_BL_LONG_2:
+//   first halfword: AddCycles_C
 //   LR = (addr + 4) | 1 (always a Thumb return address)
 //   BL:  target | 1 -> stays Thumb (R15 = (target & ~1) + 2, T = 1)
 //   BLX: switches to ARM (R15 = (target & ~3) + 4, T = 0); on ARM7 the pair
-//        always behaves as BL.
+//        always behaves as BL. JumpTo adds the pipeline refill cycles.
 void EmitThumbBlPair(AArch64Emitter& e, const DecodedInstr& d, uint32_t addr,
-                     uint32_t cpuNum, uint32_t totalInstr) {
+                     uint32_t cpuNum) {
     const uint32_t target = d.imm;
     const bool isBl = d.mnemonic == Mnemonic::Bl;
     const bool armTarget = !isBl && cpuNum != 1u;
+    EmitCycleCallImm(e, StaticCycleOp::Code, 0u, addr); // T_BL_LONG_1
     EmitStoreR14(e, (addr + 4u) | 1u);
-    if (armTarget) {
-        EmitMovImm32(e, kW5, (target & ~3u) + 4u);
-        e.EmitStr32Imm(kW5, kState, kOffR15);
-        EmitClearTBit(e);
-    } else {
-        EmitMovImm32(e, kW5, (target & ~1u) + 2u);
-        e.EmitStr32Imm(kW5, kState, kOffR15);
-        EmitSetTBit(e);
-    }
-    EmitEpilogue(e, totalInstr);
+    const uint32_t jumpTarget = armTarget ? (target & ~1u) : ((target & ~1u) | 1u);
+    // T_BL_LONG_2 executes at the second halfword (addr + 2): pipeline PC = addr + 6.
+    EmitSpecialCall(e, StaticSpecialOp::Jump, jumpTarget, addr + 2u);
+    EmitEpilogue(e);
 }
 
 void EmitThumbTerminator(AArch64Emitter& e, const DecodedInstr& d, uint32_t addr,
-                         uint32_t cpuNum, uint32_t totalInstr) {
+                         uint32_t cpuNum) {
     using Op = AArch64Emitter::AluOp32;
     if (d.mnemonic == Mnemonic::Swi) {
         EmitSpecialCall(e, StaticSpecialOp::Svc, d.raw & 0xFFFFu, addr);
-        EmitEpilogue(e, totalInstr);
+        EmitEpilogue(e);
         return;
     }
     if (d.mnemonic == Mnemonic::Pop) {
-        EmitThumbPopPc(e, d, cpuNum, totalInstr);
+        EmitThumbPopPc(e, d, cpuNum, addr);
         return;
     }
     if (d.mnemonic == Mnemonic::Bx) {
-        EmitIndirectBranch(e, false, d.rm, 0u, totalInstr);
+        EmitLoadGuestReg(e, d.rm, kW9);
+        EmitSpecialCallReg(e, StaticSpecialOp::Jump, kW9, addr);
+        EmitEpilogue(e);
         return;
     }
     if (d.mnemonic == Mnemonic::Blx) {
-        // T_BLX_REG: LR = (addr + 4) - 1 = addr + 3; interworking JumpTo(Rm).
-        EmitIndirectBranch(e, true, d.rm, addr + 3u, totalInstr);
+        // T_BLX_REG: LR = (addr + 4) - 1 = addr + 3 written after JumpTo(Rm).
+        EmitLoadGuestReg(e, d.rm, kW9);
+        EmitSpecialCallReg(e, StaticSpecialOp::Jump, kW9, addr);
+        EmitStoreR14(e, addr + 3u);
+        EmitEpilogue(e);
         return;
     }
     if (d.mnemonic == Mnemonic::Mov || d.mnemonic == Mnemonic::Add) {
-        // Format 5: MOV PC, Rm / ADD PC, Rm -> JumpTo(value | 1): forced Thumb.
+        // Format 5: T_MOV_HIREG / T_ADD_HIREG: AddCycles_C then JumpTo(value | 1).
         if (d.mnemonic == Mnemonic::Mov) {
-            EmitLoadGuestReg(e, d.rm, kW6);
+            EmitLoadGuestReg(e, d.rm, kW9);
         } else {
-            EmitLoadGuestReg(e, d.rm, kW6);
-            EmitMovImm32(e, kW7, addr + 4u); // pipeline PC
-            e.EmitAluReg32(Op::Add, kW6, kW6, kW7, false);
+            EmitLoadGuestReg(e, d.rm, kW9);
+            EmitMovImm32(e, kW6, addr + 4u); // pipeline PC
+            e.EmitAluReg32(Op::Add, kW9, kW9, kW6, false);
         }
-        e.EmitLsrImm32(kW7, kW6, 1);
-        e.EmitLslImm32(kW7, kW7, 1);
-        e.EmitAddImm32(kW7, kW7, 2u);
-        e.EmitStr32Imm(kW7, kState, kOffR15);
-        EmitSetTBit(e);
-        EmitEpilogue(e, totalInstr);
+        EmitMovImm32(e, kW6, 1u);
+        e.EmitAluReg32(Op::Orr, kW9, kW9, kW6, false);
+        EmitCycleCallImm(e, StaticCycleOp::Code, 0u, addr);
+        EmitSpecialCallReg(e, StaticSpecialOp::Jump, kW9, addr);
+        EmitEpilogue(e);
         return;
     }
-    const uint32_t target = d.imm & ~1u;
-    const uint32_t takenR15 = target + 2u;
+    // Conditional / unconditional branch: T_BCOND taken -> JumpTo no AddCycles_C;
+    // not taken -> AddCycles_C + fall through. T_B always JumpTo.
     if (d.cond == 0xEu) {
-        EmitStoreR15(e, takenR15);
-        EmitEpilogue(e, totalInstr);
+        EmitSpecialCall(e, StaticSpecialOp::Jump, d.imm | 1u, addr);
+        EmitEpilogue(e);
         return;
     }
     EmitCondEval(e, d.cond); // kW10 = taken
-    EmitMovImm32(e, kW5, takenR15);
-    EmitMovImm32(e, kW6, addr + 4u); // not taken: nextInstr (=addr+2) + 2
-    EmitSelectFromBool(e, kW7, kW10, kW5, kW6, kW8, kW9);
-    e.EmitStr32Imm(kW7, kState, kOffR15);
-    EmitEpilogue(e, totalInstr);
+    e.EmitSubImm32(kWZR, kW10, 0, true);
+    const size_t falseAt = e.EmitBCondPlaceholder(kCondEq);
+    EmitSpecialCall(e, StaticSpecialOp::Jump, d.imm | 1u, addr);
+    EmitEpilogue(e);
+    e.PatchBranch(falseAt, static_cast<int32_t>(e.Offset() - falseAt));
+    EmitCycleCallImm(e, StaticCycleOp::Code, 0u, addr);
+    EmitStoreR15(e, addr + 4u);
+    EmitEpilogue(e);
 }
 
 } // namespace
@@ -1456,66 +1604,77 @@ CompiledBlock CompileBlockArm(const uint8_t* bytes, uint32_t maxBytes, uint32_t 
         const bool isTerm = d.flow != Flow::Seq;
         offset += 4u;
         instrCount++;
+        EmitCountInstr(e);
 
         if (IsMulMnemonic(d.mnemonic)) {
-            const size_t guard = EmitCondGuard(e, d.cond);
-            EmitArmMul(e, d, raw, cpuNum);
-            FinishCondGuard(e, guard);
+            EmitArmMul(e, d, raw, addr, cpuNum);
             continue;
         }
         if (IsDpMnemonic(d.mnemonic)) {
             if (isTerm) {
-                EmitArmAluPc(e, d, raw, addr, instrCount);
+                EmitArmAluPc(e, d, raw, addr);
                 terminated = true;
                 break;
             }
-            const size_t guard = EmitCondGuard(e, d.cond);
-            EmitArmAlu(e, d, raw);
-            FinishCondGuard(e, guard);
+            const bool extraInternal = d.shifted && d.shiftByReg && !d.immediate;
+            if (extraInternal && d.cond != 0xEu) {
+                const size_t guard = EmitCondGuard(e, d.cond);
+                EmitArmAlu(e, d, raw);
+                EmitCycleCallImm(e, StaticCycleOp::Internal, 1u, addr);
+                const size_t endAt = e.EmitBPlaceholder();
+                e.PatchBranch(guard, static_cast<int32_t>(e.Offset() - guard));
+                // Predicated-off: AddCycles_C only (no internal shift cycle).
+                EmitCycleCallImm(e, StaticCycleOp::Code, 0u, addr);
+                e.PatchBranch(endAt, static_cast<int32_t>(e.Offset() - endAt));
+            } else {
+                const size_t guard = EmitCondGuard(e, d.cond);
+                EmitArmAlu(e, d, raw);
+                FinishCondGuard(e, guard);
+                EmitCycleForAlu(e, extraInternal, addr);
+            }
+            EmitCheckpoint(e, addr + 8u);
             continue;
         }
         if (d.mnemonic == Mnemonic::Mrs || d.mnemonic == Mnemonic::Msr) {
             const size_t guard = EmitCondGuard(e, d.cond);
             EmitArmSpecial(e, d, raw, addr);
             FinishCondGuard(e, guard);
+            EmitCycleCallImm(e, StaticCycleOp::Code, 0u, addr);
+            EmitCheckpoint(e, addr + 8u);
             continue;
         }
         if (d.mnemonic == Mnemonic::Mrc || d.mnemonic == Mnemonic::Mcr) {
-            EmitArmCpTransfer(e, d, raw, addr, instrCount);
+            EmitArmCpTransfer(e, d, raw, addr);
             terminated = true;
             break;
         }
         if (d.mnemonic == Mnemonic::Swi) {
             EmitSpecialCall(e, StaticSpecialOp::Svc, raw, addr);
-            EmitEpilogue(e, instrCount);
+            EmitEpilogue(e);
             terminated = true;
             break;
         }
         if (isTerm) {
-            EmitArmTerminator(e, d, addr, instrCount);
+            EmitArmTerminator(e, d, addr);
             terminated = true;
             break;
         }
-        {
-            const size_t guard = EmitCondGuard(e, d.cond);
-            if (IsSingleMemory(d.mnemonic)) {
-                EmitArmMemory(e, d, raw, addr);
-                ++memoryOpCount;
-            } else if (d.mnemonic == Mnemonic::Ldm || d.mnemonic == Mnemonic::Stm ||
-                       d.mnemonic == Mnemonic::Push || d.mnemonic == Mnemonic::Pop) {
-                EmitArmMemory(e, d, raw, addr);
-                memoryOpCount += PopCount16(raw & 0xFFFFu);
-            } else {
-                return CompiledBlock{}; // unreachable for supported mnemonics
-            }
-            FinishCondGuard(e, guard);
+        if (IsSingleMemory(d.mnemonic)) {
+            EmitArmMemory(e, d, raw, addr);
+            ++memoryOpCount;
+        } else if (d.mnemonic == Mnemonic::Ldm || d.mnemonic == Mnemonic::Stm ||
+                   d.mnemonic == Mnemonic::Push || d.mnemonic == Mnemonic::Pop) {
+            EmitArmMemory(e, d, raw, addr);
+            memoryOpCount += PopCount16(raw & 0xFFFFu);
+        } else {
+            return CompiledBlock{}; // unreachable for supported mnemonics
         }
     }
 
     if (instrCount == 0u) return result;
     if (!terminated) {
         EmitStoreR15(e, guestAddr + offset + 4u);
-        EmitEpilogue(e, instrCount);
+        EmitEpilogue(e);
     }
 
     result.supported = true;
@@ -1557,15 +1716,16 @@ CompiledBlock CompileBlockThumb(const uint8_t* bytes, uint32_t maxBytes, uint32_
         const bool isTerm = d.flow != Flow::Seq;
         offset += len;
         instrCount++;
+        EmitCountInstr(e);
 
         if (isPair) {
-            EmitThumbBlPair(e, d, addr, cpuNum, instrCount);
+            EmitThumbBlPair(e, d, addr, cpuNum);
             terminated = true;
             break;
         }
         if (isTerm) {
             if (d.mnemonic == Mnemonic::Pop) memoryOpCount += PopCount16(d.imm);
-            EmitThumbTerminator(e, d, addr, cpuNum, instrCount);
+            EmitThumbTerminator(e, d, addr, cpuNum);
             terminated = true;
             break;
         }
@@ -1582,7 +1742,7 @@ CompiledBlock CompileBlockThumb(const uint8_t* bytes, uint32_t maxBytes, uint32_
         }
         if (d.mnemonic == Mnemonic::Lsl || d.mnemonic == Mnemonic::Lsr ||
             d.mnemonic == Mnemonic::Asr || d.mnemonic == Mnemonic::Ror) {
-            EmitThumbShift(e, d, hw);
+            EmitThumbShift(e, d, hw, addr);
             continue;
         }
         EmitThumbAlu(e, d, hw, addr, cpuNum);
@@ -1591,7 +1751,7 @@ CompiledBlock CompileBlockThumb(const uint8_t* bytes, uint32_t maxBytes, uint32_
     if (instrCount == 0u) return result;
     if (!terminated) {
         EmitStoreR15(e, guestAddr + offset + 2u);
-        EmitEpilogue(e, instrCount);
+        EmitEpilogue(e);
     }
 
     result.supported = true;

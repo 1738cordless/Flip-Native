@@ -643,7 +643,7 @@ fun SettingsScreen(
                                     SettingsGroup("Experimental") {
                                         SettingsToggleRow(
                                             title = "Static Core (Experimental)",
-                                            subtitle = "Compiles supported ARM/Thumb basic blocks to native ARM64 and falls back to the existing ARM64 JIT for unsupported blocks. Experimental — may affect timing and stability.",
+                                            subtitle = "Compiles supported ARM/Thumb basic blocks to native ARM64 with per-instruction cycle accounting and IRQ/halt/exception checkpoints, falling back to the existing ARM64 JIT for unsupported blocks. Experimental and unverified on-device — may affect timing and stability.",
                                             checked = settings.staticCoreExperimental
                                         ) { onUpdateSettings(settings.copy(staticCoreExperimental = it)) }
                                     }

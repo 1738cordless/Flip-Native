@@ -11,6 +11,8 @@
 //  - Guest code bytes are re-fetched and compared against the compile-time
 //    snapshot on every execution (basic self-modifying-code safety); a mismatch
 //    invalidates and recompiles the block.
+//  - Cycles are accounted per instruction by StaticCycleTrampoline, calling the
+//    core's own AddCycles_* methods with live region timings.
 //  - Guest fetches go through the CPU's CodeRead32/16 with a full snapshot of
 //    the mutable ARM core fetch state saved and restored around the reads.
 
@@ -361,15 +363,44 @@ void InsertMiss(uint64_t key, const CachePtr& entry) {
 
 } // namespace
 
+namespace {
+
+void AddStateCycles(StaticCpuState* state, int64_t delta) {
+    int64_t total = static_cast<int64_t>(state->Cycles) + delta;
+    if (total > INT32_MAX) total = INT32_MAX;
+    if (total < INT32_MIN) total = INT32_MIN;
+    state->Cycles = static_cast<int32_t>(total);
+}
+
+// Actionable StopExecution state, matching what ARM.cpp's post-block handler can
+// act on: Halted, IdleLoop, or a pending IRQ that is not masked by CPSR.I.
+// melonDS's TriggerIRQ returns immediately when CPSR.I is set, and the
+// interpreter/JIT keep executing instructions in that case, so a masked IRQ
+// must not terminate a static block either.
+uint32_t ComputeStatusFlags(const melonDS::ARM* cpu) {
+    uint32_t status = 0;
+    if (cpu->Halted) status |= kStaticStatusHalted | kStaticStatusExit;
+    if (cpu->IdleLoop) status |= kStaticStatusIdleLoop | kStaticStatusExit;
+    if (cpu->IRQ && !(cpu->CPSR & 0x80u)) status |= kStaticStatusIrq | kStaticStatusExit;
+    return status;
+}
+
+} // namespace
+
 uint32_t StaticMemoryTrampoline(StaticCpuState* state, uint32_t rawOp,
-                                uint32_t addr, uint32_t value) {
+                                uint32_t addr, uint32_t value, uint32_t instrAddr) {
     if (!state || !state->CpuContext ||
-        rawOp > static_cast<uint32_t>(StaticMemoryOp::CompleteStore)) {
+        rawOp > static_cast<uint32_t>(StaticMemoryOp::Write32Sequential)) {
         return 0;
     }
     auto* cpu = static_cast<melonDS::ARM*>(state->CpuContext);
     for (int i = 0; i < 16; ++i) cpu->R[i] = state->R[i];
     cpu->CPSR = state->CPSR;
+    const bool thumb = (state->CPSR & 0x20u) != 0u;
+    const uint32_t pipelinePC = instrAddr + (thumb ? 4u : 8u);
+    // DataAbort (ARM9) builds LR from R[15]; mirror the interpreter pipeline PC.
+    cpu->R[15] = pipelinePC;
+    const uint32_t entryCpsr = cpu->CPSR;
 
     const auto op = static_cast<StaticMemoryOp>(rawOp);
     uint32_t result = 0;
@@ -382,19 +413,6 @@ uint32_t StaticMemoryTrampoline(StaticCpuState* state, uint32_t rawOp,
         case StaticMemoryOp::Write16: cpu->DataWrite16(addr, value); break;
         case StaticMemoryOp::Write32: cpu->DataWrite32(addr, value); break;
         case StaticMemoryOp::Write32Sequential: cpu->DataWrite32S(addr, value); break;
-        case StaticMemoryOp::CompleteLoad:
-        case StaticMemoryOp::CompleteStore: {
-            const int32_t before = static_cast<int32_t>(cpu->Cycles);
-            if (op == StaticMemoryOp::CompleteLoad) cpu->AddCycles_CDI();
-            else cpu->AddCycles_CD();
-            const int64_t delta = static_cast<int64_t>(cpu->Cycles) - before;
-            cpu->Cycles = before;
-            int64_t total = static_cast<int64_t>(state->Cycles) + delta;
-            if (total > INT32_MAX) total = INT32_MAX;
-            if (total < INT32_MIN) total = INT32_MIN;
-            state->Cycles = static_cast<int32_t>(total);
-            return 0;
-        }
     }
 
     gMemoryOperations.fetch_add(1, std::memory_order_relaxed);
@@ -402,6 +420,17 @@ uint32_t StaticMemoryTrampoline(StaticCpuState* state, uint32_t rawOp,
         const uint32_t rotate = (addr & 3u) * 8u;
         if (rotate != 0u) result = (result >> rotate) | (result << (32u - rotate));
     }
+
+    // An ARM9 data abort runs DataAbort() -> JumpTo(vector), which changes CPSR
+    // (mode/T) and R[15] (and R[14]/SPSR). A normal bus access never does.
+    const bool exceptionTaken = (cpu->CPSR != entryCpsr) || (cpu->R[15] != pipelinePC);
+    for (int i = 0; i < 15; ++i) state->R[i] = cpu->R[i];
+    state->CPSR = cpu->CPSR;
+    if (exceptionTaken) state->R[15] = cpu->R[15];
+    state->DataCycles = cpu->DataCycles;
+    uint32_t status = ComputeStatusFlags(cpu);
+    if (exceptionTaken) status |= kStaticStatusDataAbort | kStaticStatusExit;
+    state->Status = status;
     return result;
 }
 
@@ -414,43 +443,117 @@ uint32_t StaticShiftTrampoline(StaticCpuState* state, uint32_t rawOp, uint32_t v
     return result;
 }
 
+// Per-instruction cycle accounting. See StaticAotRuntime.h for the semantics and
+// why this is a runtime helper instead of a compile-time precomputed cost.
+uint32_t StaticCycleTrampoline(StaticCpuState* state, uint32_t rawOp, uint32_t arg1,
+                               uint32_t arg2, uint32_t instrAddr) {
+    if (!state || !state->CpuContext) return 0;
+    if (rawOp > static_cast<uint32_t>(StaticCycleOp::DataLoadPostJump)) return 0;
+    auto* cpu = static_cast<melonDS::ARM*>(state->CpuContext);
+    const auto op = static_cast<StaticCycleOp>(rawOp);
+    const bool thumb = (state->CPSR & 0x20u) != 0u;
+
+    const int32_t before = cpu->Cycles;
+
+    if (op == StaticCycleOp::DataLoadPostJump) {
+        // Thumb POP {pc}: melonDS's T_POP calls JumpTo(pc) *before*
+        // AddCycles_CDI(), so CodeCycles/RegionCodeCycles/CodeRegion/CPSR/R[15]
+        // are the jump target's values and only DataCycles/DataRegion come from
+        // the pop. The Jump helper already left CPU state in that shape.
+        cpu->CPSR = state->CPSR;
+        cpu->AddCycles_CDI();
+        AddStateCycles(state, static_cast<int64_t>(cpu->Cycles) - before);
+        cpu->Cycles = before;
+        return 0;
+    }
+
+    const uint32_t pipelinePC = instrAddr + (thumb ? 4u : 8u);
+    cpu->R[15] = pipelinePC;
+    cpu->CPSR = state->CPSR;
+
+    int32_t codeSide = 0;
+    if (cpu->Num == 0) {
+        auto* v5 = static_cast<melonDS::ARMv5*>(cpu);
+        const int32_t cc = Arm9CodeFetchCycles(v5->RegionCodeCycles, v5->ITCMSize,
+                                               instrAddr, thumb);
+        cpu->CodeCycles = cc;
+        codeSide = cc;
+    } else {
+        const int32_t idx = static_cast<int32_t>(cpu->CodeCycles); // ARM7MemTimings index (addr >> 15)
+        const bool seq = (op == StaticCycleOp::Code);
+        if (idx >= 0 && idx < 0x20000) {
+            codeSide = cpu->NDS.ARM7MemTimings[idx][thumb ? (seq ? 1 : 0) : (seq ? 3 : 2)];
+        }
+    }
+    state->CodeCycles = codeSide;
+
+    switch (op) {
+        case StaticCycleOp::Code:
+            cpu->AddCycles_C();
+            break;
+        case StaticCycleOp::Internal:
+            cpu->AddCycles_CI(static_cast<int32_t>(arg1));
+            break;
+        case StaticCycleOp::DataLoad:
+            cpu->AddCycles_CDI();
+            break;
+        case StaticCycleOp::DataStore:
+            cpu->AddCycles_CD();
+            break;
+        case StaticCycleOp::InternalArm7Mul:
+            cpu->AddCycles_CI(Arm7MulInternalCycles(static_cast<StaticArm7MulKind>(arg1), arg2));
+            break;
+        case StaticCycleOp::DataLoadPostJump:
+            break;
+    }
+    AddStateCycles(state, static_cast<int64_t>(cpu->Cycles) - before);
+    cpu->Cycles = before;
+    return 0;
+}
+
 namespace {
 
 // Mirrors A_UNK / T_UNK in melonDS's ARMInterpreter.cpp: enter the
-// undefined-instruction exception vector with LR pointing at the offending
-// instruction. `pcAddr` is the guest address of the faulting instruction.
-void EnterUndefinedException(melonDS::ARM* cpu, bool thumb, uint32_t pcAddr) {
+// undefined-instruction exception vector with LR = R[15] - 4 (ARM) or
+// R[15] - 2 (Thumb). The trampoline sets cpu->R[15] to the instruction's
+// pipeline PC (pcAddr + 8 ARM / +4 Thumb) before calling this.
+void EnterUndefinedException(melonDS::ARM* cpu, bool thumb) {
     const uint32_t oldcpsr = cpu->CPSR;
     cpu->CPSR &= ~0xBFu;
     cpu->CPSR |= 0x9Bu;
     cpu->UpdateMode(oldcpsr, cpu->CPSR);
 
     cpu->R_UND[2] = oldcpsr;
-    cpu->R[14] = thumb ? (pcAddr + 2u) : pcAddr;
+    cpu->R[14] = cpu->R[15] - (thumb ? 2u : 4u);
     cpu->JumpTo(cpu->ExceptionBase + 0x04u);
 }
 
 } // namespace
 
 // Mirror of the melonDS interpreter paths that need full core state:
-//   Svc -> A_SVC / T_SVC (ARMInterpreter.cpp)
-//   Mrs -> A_MRS, Msr -> A_MSR_REG / A_MSR_IMM
-//   Mrc -> A_MRC, Mcr -> A_MCR (CP15 on ARM9, CP14 debug no-op on ARM7,
-//          undefined-instruction exception otherwise)
+//   Svc  -> A_SVC / T_SVC (ARMInterpreter.cpp)
+//   Mrs  -> A_MRS, Msr -> A_MSR_REG / A_MSR_IMM
+//   Mrc  -> A_MRC, Mcr -> A_MCR (CP15 on ARM9, CP14 debug no-op on ARM7,
+//           undefined-instruction exception otherwise)
+//   Jump -> cpu->JumpTo(target): pipeline refill cycles, RegionCodeCycles /
+//           CodeRegion / CodeCycles updates, ARM9 prefetch abort, MonitorARM9Jump
 uint32_t StaticSpecialTrampoline(StaticCpuState* state, uint32_t rawOp, uint32_t raw,
                                  uint32_t pcAddr) {
     if (!state || !state->CpuContext) return 0;
-    if (rawOp > static_cast<uint32_t>(StaticSpecialOp::Mcr)) return 0;
+    if (rawOp > static_cast<uint32_t>(StaticSpecialOp::Jump)) return 0;
 
     auto* cpu = static_cast<melonDS::ARM*>(state->CpuContext);
     for (int i = 0; i < 16; ++i) cpu->R[i] = state->R[i];
     cpu->CPSR = state->CPSR;
     const bool thumb = (state->CPSR & 0x20u) != 0u;
     const auto op = static_cast<StaticSpecialOp>(rawOp);
+    // Interpreter/JIT pipeline PC at execute time; JumpTo/A_SVC/A_UNK use it.
+    cpu->R[15] = pcAddr + (thumb ? 4u : 8u);
 
+    const int32_t beforeCycles = cpu->Cycles;
     // Return value: 1 when the helper changed PC (SVC, or an undefined
     // instruction exception raised by MRC/MCR); 0 for plain register/CP15
-    // updates where execution falls through to the next instruction.
+    // updates and Jump (the block terminates either way).
     uint32_t tookException = 0;
     switch (op) {
         case StaticSpecialOp::Svc: {
@@ -460,11 +563,14 @@ uint32_t StaticSpecialTrampoline(StaticCpuState* state, uint32_t rawOp, uint32_t
             cpu->UpdateMode(oldcpsr, cpu->CPSR);
 
             cpu->R_SVC[2] = oldcpsr;
-            cpu->R[14] = thumb ? (pcAddr + 2u) : pcAddr;
+            cpu->R[14] = cpu->R[15] - (thumb ? 2u : 4u);
             cpu->JumpTo(cpu->ExceptionBase + 0x08u);
             tookException = 1;
             break;
         }
+        case StaticSpecialOp::Jump:
+            cpu->JumpTo(raw);
+            break;
         case StaticSpecialOp::Mrs: {
             uint32_t psr;
             if (raw & (1u << 22)) {
@@ -537,7 +643,7 @@ uint32_t StaticSpecialTrampoline(StaticCpuState* state, uint32_t rawOp, uint32_t
         case StaticSpecialOp::Mrc:
         case StaticSpecialOp::Mcr: {
             if ((cpu->CPSR & 0x1Fu) == 0x10u) {
-                EnterUndefinedException(cpu, thumb, pcAddr);
+                EnterUndefinedException(cpu, thumb);
                 tookException = 1;
                 break;
             }
@@ -556,15 +662,21 @@ uint32_t StaticSpecialTrampoline(StaticCpuState* state, uint32_t rawOp, uint32_t
             } else if (cpu->Num == 1 && cp == 14u) {
                 // melonDS logs and continues for ARM7 CP14 debug accesses.
             } else {
-                EnterUndefinedException(cpu, thumb, pcAddr);
+                EnterUndefinedException(cpu, thumb);
                 tookException = 1;
             }
             break;
         }
     }
 
+    // SVC / undefined instructions / Jump call JumpTo, which adds pipeline
+    // refill fetch cycles to cpu->Cycles. Fold that delta into state->Cycles.
+    AddStateCycles(state, static_cast<int64_t>(cpu->Cycles) - beforeCycles);
+    cpu->Cycles = beforeCycles;
+
     for (int i = 0; i < 16; ++i) state->R[i] = cpu->R[i];
     state->CPSR = cpu->CPSR;
+    state->Status = ComputeStatusFlags(cpu);
     return tookException;
 }
 
@@ -583,6 +695,9 @@ void SyncToState(StaticCpuState& out, melonDS::ARM* cpu, bool thumb) {
     out.MemoryHelper = &StaticMemoryTrampoline;
     out.ShiftHelper = &StaticShiftTrampoline;
     out.SpecialHelper = &StaticSpecialTrampoline;
+    out.CycleHelper = &StaticCycleTrampoline;
+    out.Status = 0;
+    out.DataCycles = static_cast<int32_t>(cpu->DataCycles);
 }
 
 void SyncFromState(const StaticCpuState& in, melonDS::ARM* cpu) {
@@ -590,30 +705,15 @@ void SyncFromState(const StaticCpuState& in, melonDS::ARM* cpu) {
     for (int i = 0; i < 16; ++i) cpu->R[i] = in.R[i];
     cpu->CPSR = in.CPSR;
 
-    int64_t cycles = 0;
-    if (in.Cycles != 0) {
-        cycles = in.Cycles;
-    } else if (in.InstrCount != 0) {
-        int64_t perInstr = 0;
-        if (cpu->Num == 0) {
-            perInstr = std::max<int64_t>(static_cast<int64_t>(in.CodeCycles), 0);
-        } else {
-            // On ARM7, CodeCycles is an index into ARM7MemTimings, not a raw
-            // per-instruction cycle count.
-            int64_t idx = static_cast<int64_t>(in.CodeCycles);
-            if (idx < 0) idx = 0;
-            const uint32_t uidx = static_cast<uint32_t>(idx) & 0x1FFFFu;
-            perInstr = std::max<int64_t>(
-                static_cast<int64_t>(cpu->NDS.ARM7MemTimings[uidx][(in.CPSR & 0x20) ? 1 : 3]),
-                0);
-        }
-        cycles = static_cast<int64_t>(in.InstrCount) * perInstr;
-    }
-
-    int64_t total = static_cast<int64_t>(cpu->Cycles) + cycles;
-    if (total > INT32_MAX) total = INT32_MAX;
-    if (total < INT32_MIN) total = INT32_MIN;
-    cpu->Cycles = static_cast<int32_t>(total);
+    // Cycles is accumulated per instruction by StaticCycleTrampoline; no
+    // InstrCount/CodeCycles estimate remains. StopExecution (Halted/IRQ/
+    // IdleLoop), CodeRegion and the core timing fields are owned by the CPU
+    // object and left untouched, so ARM.cpp's post-block handling is identical
+    // to the JIT path.
+    const int64_t total = static_cast<int64_t>(cpu->Cycles) + in.Cycles;
+    if (total > INT32_MAX) cpu->Cycles = INT32_MAX;
+    else if (total < INT32_MIN) cpu->Cycles = INT32_MIN;
+    else cpu->Cycles = static_cast<int32_t>(total);
 }
 
 void SetStaticAotEnabled(bool enabled) {
@@ -655,6 +755,16 @@ bool TryRunStaticBlock(melonDS::ARM* cpu, uint32_t instrAddr, bool thumb) {
     if (!cpu) return false;
     const uint32_t cpuNum = cpu->Num;
     if (cpuNum > 1) return false;
+
+    // Block-boundary checkpoint: if an actionable StopExecution condition is
+    // already pending (unmasked IRQ, Halted, IdleLoop), skip block execution and
+    // let ARM.cpp's shared post-block StopExecution handler act exactly as it
+    // would after a JIT block. A masked pending IRQ is not actionable (melonDS's
+    // TriggerIRQ returns immediately and execution continues), so it must not
+    // spin here with zero cycles consumed.
+    if (cpu->Halted || cpu->IdleLoop || (cpu->IRQ && !(cpu->CPSR & 0x80u))) {
+        return true;
+    }
 
     instrAddr &= thumb ? ~1u : ~3u;
 
