@@ -64,6 +64,8 @@ class FlipSessionController {
 
     /** Experimental static core diagnostics snapshot (never throws). */
     fun staticCoreStats(): StaticCoreStats = StaticCoreDiagnostics.read()
+    /** Null when the packaged native library does not expose static-core stats. */
+    fun staticCoreStatsOrNull(): StaticCoreStats? = StaticCoreDiagnostics.readOrNull()
     fun resetStaticCoreStats() = StaticCoreDiagnostics.reset()
 
     fun setPaused(p: Boolean) {

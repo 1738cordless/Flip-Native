@@ -49,11 +49,15 @@ data class StaticCoreStats(
 object StaticCoreDiagnostics {
     const val EXPERIMENTAL_LABEL = "Static Core (EXPERIMENTAL)"
 
-    fun read(): StaticCoreStats {
+    /**
+     * Snapshot of the native counters, or null when the native library in this
+     * build does not expose the 12-long stats array. Callers that surface
+     * static-core metrics in reports use this to state "unavailable" instead of
+     * showing zeros as measurements.
+     */
+    fun readOrNull(): StaticCoreStats? {
         val arr = runCatching { FlipNativeBridge.nativeGetStaticAotStats() }.getOrNull()
-        if (arr == null || arr.size < 12) {
-            return StaticCoreStats(enabled = isEnabled())
-        }
+        if (arr == null || arr.size < 12) return null
         return StaticCoreStats(
             enabled = arr[0] != 0L,
             executions = arr[1].coerceAtLeast(0L),
@@ -69,6 +73,11 @@ object StaticCoreDiagnostics {
             cacheInvalidations = arr[11].coerceAtLeast(0L)
         )
     }
+
+    fun read(): StaticCoreStats = readOrNull() ?: StaticCoreStats(enabled = isEnabled())
+
+    /** True when the native static-core counters are readable in this build. */
+    fun isAvailable(): Boolean = readOrNull() != null
 
     fun isEnabled(): Boolean =
         runCatching { FlipNativeBridge.nativeIsStaticAotEnabled() }.getOrDefault(false)

@@ -78,10 +78,11 @@ fun FlipKeyboard(
     onBackspace: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
-    doneLabel: String = "DONE"
+    doneLabel: String = "DONE",
+    startSymbols: Boolean = false
 ) {
     val c = FlipColors.current
-    var symbols by remember { mutableStateOf(false) }
+    var symbols by remember(startSymbols) { mutableStateOf(startSymbols) }
     var shift by remember { mutableStateOf(false) }
     var selRow by remember { mutableIntStateOf(0) }
     var selIndex by remember { mutableIntStateOf(0) }

@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.GridOn
@@ -103,6 +104,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import com.flipnative.app.BuildConfig
 import com.flipnative.app.data.BenchmarkHistory
 import com.flipnative.app.data.BenchmarkSnapshot
+import com.flipnative.app.data.ComparisonNote
 import com.flipnative.app.data.StaticCoreDiagnostics
 import com.flipnative.app.data.StaticCoreStats
 import com.flipnative.app.engine.DsButton
@@ -119,6 +121,7 @@ import com.flipnative.app.model.GameEntry
 import com.flipnative.app.model.GameProfile
 import com.flipnative.app.model.ScreenLayoutMode
 import com.flipnative.app.model.ShaderProfile
+import com.flipnative.app.ui.components.FlipKeyboard
 import com.flipnative.app.ui.components.TouchControlsOverlay
 import com.flipnative.app.ui.components.flipControllerClick
 import com.flipnative.app.ui.components.flipControllerConfirm
@@ -791,6 +794,18 @@ private fun Modifier.bringFocusedIntoView(focused: Boolean): Modifier {
         if (focused) {
             runCatching { requester.bringIntoView() }
         }
+    }
+    return this.bringIntoViewRequester(requester)
+}
+
+/** Scrolls a newly composed block (e.g. the inline note keyboard) into view after layout. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.bringIntoViewOnCompose(): Modifier {
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(Unit) {
+        delay(80)
+        runCatching { requester.bringIntoView() }
     }
     return this.bringIntoViewRequester(requester)
 }
@@ -1642,6 +1657,7 @@ private data class BenchmarkResult(
     val aotBefore: IntArray,
     val aotAfter: IntArray,
     val staticCoreEnabled: Boolean,
+    val staticStatsAvailable: Boolean,
     val staticBefore: StaticCoreStats,
     val staticAfter: StaticCoreStats
 )
@@ -1663,6 +1679,8 @@ private data class StaticCoreSmokeResult(
     val on: PhaseSamples,
     val restoredEnabled: Boolean
 )
+
+private enum class ComparisonField { REFERENCE_FPS, NOTE }
 
 private data class BenchmarkMetrics(
     val targetFps: Int,
@@ -1827,9 +1845,11 @@ private fun buildBenchmarkReport(
     aotAfter: IntArray,
     metrics: BenchmarkMetrics,
     staticCoreEnabled: Boolean,
+    staticStatsAvailable: Boolean,
     staticBefore: StaticCoreStats,
     staticAfter: StaticCoreStats,
-    baseline: BenchmarkSnapshot? = null
+    baseline: BenchmarkSnapshot? = null,
+    comparisonNote: ComparisonNote = ComparisonNote()
 ): String = buildString {
     val bootSource = if (game.isBuilt) "NATIVE BUILD" else "DIRECT ROM"
     val coverageBefore = aotCoveragePercent(aotBefore)
@@ -1898,17 +1918,38 @@ private fun buildBenchmarkReport(
     appendLine("Hint coverage: ${fmtDec(coverageAfter, 2)}% (before: ${fmtDec(coverageBefore, 2)}%)")
     appendLine("Valid registered hints: ${aotAfter.getOrElse(2) { 0 }} (before: ${aotBefore.getOrElse(2) { 0 }})")
     appendLine()
-    appendLine("--- Experimental Static Core (EXPERIMENTAL) ---")
-    if (staticCoreEnabled || staticAfter.enabled) {
-        val sd = StaticCoreDiagnostics.delta(staticBefore, staticAfter)
-        StaticCoreDiagnostics.formatRunLines(sd).forEach { appendLine(it) }
+    appendLine("--- Static core metrics (EXPERIMENTAL — not full static recompilation) ---")
+    appendLine("JIT hint coverage (AOT index): ${fmtDec(coverageAfter, 2)}% (${aotAfter.getOrElse(0) { 0 }} / ${aotAfter.getOrElse(1) { 0 }} cached blocks hinted, ${aotAfter.getOrElse(2) { 0 }} valid registered hints)")
+    if (game.staticTotalBlocks > 0) {
         appendLine(
-            "Fallback ratio = dispatches routed back to the ARM64 JIT (unsupported codegen rejections + " +
-                "non-executable/error declines) over all dispatches offered to the static core. Numbers are " +
-                "per-run deltas of the native counters."
+            "Static codegen eligibility (build-time Phase 4a scan): ${game.staticEligibleBlocks} / ${game.staticTotalBlocks} blocks " +
+                "(${fmtDec(staticEligiblePercent(game), 2)}%), ${fmtDec(game.staticEligibleBytes / 1024.0, 1)} KB"
         )
     } else {
-        appendLine("Toggle: OFF (default) — ARM64 JIT path only; no static-core dispatches were recorded during this run.")
+        appendLine("Static codegen eligibility (build-time Phase 4a scan): n/a — manifest has no static eligibility data; rebuild game to measure")
+    }
+    if (staticStatsAvailable) {
+        val staticOn = staticCoreEnabled || staticAfter.enabled
+        if (staticOn) {
+            val sd = StaticCoreDiagnostics.delta(staticBefore, staticAfter)
+            StaticCoreDiagnostics.formatRunLines(sd).forEach { appendLine(it) }
+            appendLine(
+                "Static metrics summary: blocks compiled ${sd.compilations} • blocks executed ${sd.executions} " +
+                    "(${StaticCoreDiagnostics.fmtPercent(sd.executionPercent)} of ${sd.attempts} dispatches) • " +
+                    "fallback ratio ${StaticCoreDiagnostics.fmtPercent(sd.jitFallbackPercent)} (JIT-routed) • " +
+                    "hint coverage ${fmtDec(coverageAfter, 2)}%"
+            )
+            appendLine(
+                "Fallback ratio = dispatches routed back to the ARM64 JIT (unsupported codegen rejections + " +
+                    "non-executable/error declines) over all dispatches offered to the static core. Numbers are " +
+                    "per-run deltas of the native counters."
+            )
+        } else {
+            appendLine("Toggle: OFF (default) — ARM64 JIT path only; 0 static-core dispatches were recorded during this run.")
+            appendLine("Static metrics summary: blocks compiled 0 • blocks executed 0 (0.0% of 0 dispatches) • fallback ratio 0.0% (no dispatches) • hint coverage ${fmtDec(coverageAfter, 2)}%")
+        }
+    } else {
+        appendLine("Native static-core counters unavailable in this build — compiled/executed/fallback metrics omitted.")
     }
     appendLine(
         "Note: experimental hybrid static core with automatic JIT fallback; not full static recompilation. " +
@@ -1979,6 +2020,37 @@ private fun buildBenchmarkReport(
         )
         appendLine("Delta convention: positive = current run higher than baseline; lower frame time is better, higher FPS / battery / score is better.")
     }
+    appendLine()
+    appendLine("--- Comparison note (user-entered, optional) ---")
+    if (comparisonNote.isEmpty) {
+        appendLine("No user-entered comparison note for ${game.gameCode}. Add an optional reference FPS or note in Performance Lab — for example another emulator on the same device, or a Direct ROM run in Flip Native — to include it in this report.")
+    } else {
+        val refFps = comparisonNote.referenceFps
+        if (refFps != null) {
+            appendLine("User-entered reference FPS: ${fmtDec(refFps, 2)}")
+            val dRef = avgFps.toDouble() - refFps
+            appendLine(
+                "Delta average FPS vs user-entered reference: ${fmtSigned(dRef, 2)} " +
+                    "(reference ${fmtDec(refFps, 2)} -> this run ${fmtDec(avgFps.toDouble(), 2)}); positive = this run higher"
+            )
+        } else {
+            appendLine("User-entered reference FPS: not set")
+        }
+        if (comparisonNote.note.isNotBlank()) appendLine("User note: ${comparisonNote.note}")
+        if (comparisonNote.updatedAt > 0L) {
+            val noteStamp = runCatching {
+                java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(java.util.Date(comparisonNote.updatedAt))
+            }.getOrDefault("unknown time")
+            appendLine("Note last updated: $noteStamp")
+        }
+        appendLine("Caveat: these values were typed in by the user and are NOT measured by Flip Native. Only compare runs captured on the same device with comparable settings (resolution/scale, audio, frame limit, game scene, thermal state); other emulators may use different timing or frame pacing, so treat the delta as context, not a controlled benchmark.")
+    }
+    appendLine()
+    appendLine("--- Methodology & caveats ---")
+    appendLine("Benchmark capture: 10 s live capture of the running game with telemetry sampled every 250 ms. Samples from the first 1.5 s warm-up and paused/fast-forward/zero samples are skipped before computing average/min/max FPS and frame times. A single short capture is noisy (scene content, thermal state, background load).")
+    appendLine("Scorecard (0-100): Smoothness 35% (avg FPS / target FPS) + Stability 25% (70% min FPS vs target + 30% worst-frame spike vs target frame time) + Efficiency 25% (estimated power on a 1.0-4.5 W scale, adjusted for battery mode) + AOT Readiness 15% (75% hint coverage + 25% valid registered hints). It is computed on-device from this run only.")
+    appendLine("Static core metrics: native counters are per-run deltas sampled before and after the capture. The experimental core is default-off, runs a verified ARM/Thumb subset as native ARM64 blocks with automatic JIT fallback, and is not full static recompilation. Host tests cover the pure codegen/cache/stats modules; on-device behavior is not verified by automated tests.")
+    appendLine("Baseline deltas: saved baselines are measured by Flip Native on this device. Compare runs with the same game, boot source, profile settings and battery capacity for a meaningful delta.")
     appendLine()
     appendLine("--- Core architecture & caveats ---")
     appendLine("Flip Native normally uses its ARM64 JIT. The default-off Static Core (Experimental) can execute a verified ARM/Thumb subset as native ARM64 blocks, including conservative memory transfers, per-instruction cycle accounting, IRQ/halt/data-abort checkpoints and a self-modifying-code-safe page-generation block cache with JIT cache invalidation, and falls back to the JIT for unsupported or non-executable code. This is not full static recompilation.")
@@ -2052,7 +2124,75 @@ private fun BenchmarkPage(
         mutableStateOf(BenchmarkHistory.loadBaseline(context, game.gameCode))
     }
     var baselineNote by remember { mutableStateOf<String?>(null) }
+    var comparisonNote by remember(game.gameCode) {
+        mutableStateOf(BenchmarkHistory.loadComparisonNote(context, game.gameCode))
+    }
+    var editingField by remember(game.gameCode) { mutableStateOf<ComparisonField?>(null) }
+    var editBuffer by remember { mutableStateOf("") }
+    var editError by remember { mutableStateOf<String?>(null) }
+    var comparisonSavedNote by remember { mutableStateOf<String?>(null) }
+    val comparisonEditFocus = remember { FocusRequester() }
+    var restoreComparisonFocus by remember { mutableStateOf(false) }
     val menuOpenNow = rememberUpdatedState(menuOpen)
+
+    LaunchedEffect(restoreComparisonFocus, editingField) {
+        if (restoreComparisonFocus && editingField == null) {
+            restoreComparisonFocus = false
+            runCatching { comparisonEditFocus.requestFocus() }
+        }
+    }
+
+    fun openComparisonEditor(field: ComparisonField) {
+        editingField = field
+        editError = null
+        comparisonSavedNote = null
+        editBuffer = when (field) {
+            ComparisonField.REFERENCE_FPS ->
+                comparisonNote.referenceFps?.let { fmtDec(it, 2).trimEnd('0').trimEnd('.') } ?: ""
+            ComparisonField.NOTE -> comparisonNote.note
+        }
+    }
+
+    fun commitComparisonEditor() {
+        val field = editingField ?: return
+        when (field) {
+            ComparisonField.REFERENCE_FPS -> {
+                val raw = editBuffer.trim()
+                val parsed = if (raw.isEmpty()) null else raw.toDoubleOrNull()
+                if (raw.isNotEmpty() && (parsed == null || !parsed.isFinite() || parsed <= 0.0 || parsed > 240.0)) {
+                    editError = "Enter a number between 0 and 240 FPS, or leave blank to clear"
+                    return
+                }
+                val updated = comparisonNote.copy(
+                    referenceFps = parsed,
+                    updatedAt = System.currentTimeMillis()
+                )
+                comparisonNote = updated
+                runCatching { BenchmarkHistory.saveComparisonNote(context, game.gameCode, updated) }
+                comparisonSavedNote = if (parsed == null) "Reference FPS cleared" else "Reference FPS saved"
+            }
+            ComparisonField.NOTE -> {
+                val updated = comparisonNote.copy(
+                    note = editBuffer.trim().take(BenchmarkHistory.COMPARISON_NOTE_MAX_CHARS),
+                    updatedAt = System.currentTimeMillis()
+                )
+                comparisonNote = updated
+                runCatching { BenchmarkHistory.saveComparisonNote(context, game.gameCode, updated) }
+                comparisonSavedNote = if (updated.isEmpty) "Comparison note cleared" else "Comparison note saved"
+            }
+        }
+        editingField = null
+        editError = null
+        restoreComparisonFocus = true
+    }
+
+    fun clearComparison() {
+        comparisonNote = ComparisonNote()
+        editingField = null
+        editError = null
+        runCatching { BenchmarkHistory.clearComparisonNote(context, game.gameCode) }
+        comparisonSavedNote = "Comparison note cleared"
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -2073,7 +2213,8 @@ private fun BenchmarkPage(
         job = scope.launch {
             try {
                 val aotBefore = runCatching { session.aotCoverage() }.getOrNull() ?: intArrayOf(0, 0, 0)
-                val staticBefore = runCatching { session.staticCoreStats() }.getOrNull() ?: StaticCoreStats()
+                val staticBeforeRaw = runCatching { session.staticCoreStatsOrNull() }.getOrNull()
+                val staticBefore = staticBeforeRaw ?: StaticCoreStats()
                 val totalMs = 10_000L
                 val fpsSamples = ArrayList<Float>(40)
                 val msSamples = ArrayList<Double>(40)
@@ -2102,7 +2243,8 @@ private fun BenchmarkPage(
                 progress = 1f
                 runCatching { session.setPaused(true) }
                 val aotAfter = runCatching { session.aotCoverage() }.getOrNull() ?: aotBefore
-                val staticAfter = runCatching { session.staticCoreStats() }.getOrNull() ?: StaticCoreStats()
+                val staticAfterRaw = runCatching { session.staticCoreStatsOrNull() }.getOrNull()
+                val staticAfter = staticAfterRaw ?: StaticCoreStats()
                 if (fpsSamples.isEmpty() || msSamples.isEmpty()) {
                     status = "No samples collected — the game must be running (not paused or fast-forwarding)"
                     return@launch
@@ -2124,6 +2266,7 @@ private fun BenchmarkPage(
                     aotBefore = aotBefore,
                     aotAfter = aotAfter,
                     staticCoreEnabled = staticAfter.enabled,
+                    staticStatsAvailable = staticBeforeRaw != null && staticAfterRaw != null,
                     staticBefore = staticBefore,
                     staticAfter = staticAfter
                 )
@@ -2356,6 +2499,144 @@ private fun BenchmarkPage(
             }
         }
 
+        MenuSectionBox("Comparison Note (optional, user-entered)") {
+            Text(
+                "Optional: record a reference FPS you measured on the same device in another emulator, or with Direct ROM in Flip Native, plus notes (settings, scene, resolution). Flip Native never measures this value — it is only added to the shared report for context.",
+                color = FlipTextMuted,
+                fontSize = 8.5.sp,
+                lineHeight = 11.sp
+            )
+            BenchmarkStatRow(
+                "Reference FPS (user-entered)",
+                comparisonNote.referenceFps?.let { "${fmtDec(it, 2)} FPS" } ?: "not set"
+            )
+            BenchmarkStatRow(
+                "Reference note",
+                if (comparisonNote.note.isBlank()) "not set"
+                else "${comparisonNote.note.length} / ${BenchmarkHistory.COMPARISON_NOTE_MAX_CHARS} chars"
+            )
+            if (comparisonNote.note.isNotBlank()) {
+                Text(
+                    comparisonNote.note,
+                    color = FlipText,
+                    fontSize = 9.sp,
+                    lineHeight = 11.5.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            result?.let { res ->
+                comparisonNote.referenceFps?.let { ref ->
+                    val d = res.avgFps.toDouble() - ref
+                    BenchmarkStatRow(
+                        "This run vs reference",
+                        "${fmtSigned(d, 2)} FPS (run ${fmtDec(res.avgFps.toDouble(), 2)})"
+                    )
+                }
+            }
+            if (editingField == null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    MenuActionButton(
+                        label = if (comparisonNote.referenceFps != null) "EDIT REF FPS" else "SET REF FPS",
+                        icon = Icons.Default.Edit,
+                        modifier = Modifier.weight(1f).focusRequester(comparisonEditFocus)
+                    ) { openComparisonEditor(ComparisonField.REFERENCE_FPS) }
+                    MenuActionButton(
+                        label = if (comparisonNote.note.isBlank()) "ADD NOTE" else "EDIT NOTE",
+                        icon = Icons.Default.Edit,
+                        modifier = Modifier.weight(1f)
+                    ) { openComparisonEditor(ComparisonField.NOTE) }
+                }
+                if (!comparisonNote.isEmpty) {
+                    MenuActionButton(
+                        label = "CLEAR COMPARISON NOTE",
+                        icon = Icons.Default.Delete,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { clearComparison() }
+                }
+                comparisonSavedNote?.let {
+                    Text(it, color = FlipPrimary, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            } else {
+                Text(
+                    if (editingField == ComparisonField.REFERENCE_FPS) {
+                        "Enter reference FPS (digits and decimal point; leave blank to clear):"
+                    } else {
+                        "Type a comparison note (max ${BenchmarkHistory.COMPARISON_NOTE_MAX_CHARS} characters):"
+                    },
+                    color = FlipText,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 11.sp
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(FlipBg)
+                        .border(1.dp, FlipPrimary.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(
+                        if (editBuffer.isEmpty()) {
+                            if (editingField == ComparisonField.REFERENCE_FPS) "e.g. 58.5" else "e.g. Other emulator, default settings, 2x scale"
+                        } else editBuffer,
+                        color = if (editBuffer.isEmpty()) FlipTextDim else FlipText,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                editError?.let {
+                    Text(it, color = FlipRed, fontSize = 8.5.sp, lineHeight = 11.sp)
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewOnCompose()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(FlipBg)
+                        .border(1.dp, FlipBorderStrong, RoundedCornerShape(12.dp))
+                ) {
+                    FlipKeyboard(
+                        onKey = { key ->
+                            when (editingField) {
+                                ComparisonField.REFERENCE_FPS -> {
+                                    val next = editBuffer + key
+                                    if (next.length <= 6 &&
+                                        next.count { it == '.' } <= 1 &&
+                                        next.all { it.isDigit() || it == '.' }
+                                    ) {
+                                        editBuffer = next
+                                        editError = null
+                                    }
+                                }
+                                ComparisonField.NOTE -> {
+                                    if (editBuffer.length < BenchmarkHistory.COMPARISON_NOTE_MAX_CHARS) {
+                                        editBuffer = editBuffer + key
+                                    }
+                                }
+                                null -> Unit
+                            }
+                        },
+                        onBackspace = {
+                            editBuffer = editBuffer.dropLast(1)
+                            editError = null
+                        },
+                        onDone = { commitComparisonEditor() },
+                        doneLabel = "SAVE",
+                        startSymbols = editingField == ComparisonField.REFERENCE_FPS
+                    )
+                }
+            }
+        }
+
         MenuSectionBox("Static Core Diagnostic (EXPERIMENTAL)") {
             Text(
                 "Runs two consecutive 10 s captures in the same session — Static Core OFF, then ON — compares FPS and frame time, and reads the native static-core counters (executions, compilations, fallback ratio, cache). Your Static Core setting is restored afterwards.",
@@ -2439,9 +2720,11 @@ private fun BenchmarkPage(
                 aotAfter = r.aotAfter,
                 metrics = m,
                 staticCoreEnabled = r.staticCoreEnabled,
+                staticStatsAvailable = r.staticStatsAvailable,
                 staticBefore = r.staticBefore,
                 staticAfter = r.staticAfter,
-                baseline = baseline
+                baseline = baseline,
+                comparisonNote = comparisonNote
             )
             val coveragePct = aotCoveragePercent(r.aotAfter)
 
@@ -2461,31 +2744,42 @@ private fun BenchmarkPage(
                     if (m.missedFps > 0.0) "~${fmtDec(m.missedFps, 1)} fps (~${m.missedFramesTotal} in ${r.durationSec}s)" else "None — on target"
                 )
                 BenchmarkStatRow("Samples", "${r.samples} over ${r.durationSec}s")
-                BenchmarkStatRow("Hint coverage", "${fmtDec(coveragePct, 1)}% (${r.aotAfter.getOrElse(0) { 0 }} / ${r.aotAfter.getOrElse(1) { 0 }} blocks)")
-                BenchmarkStatRow("Valid registered hints", "${r.aotAfter.getOrElse(2) { 0 }}")
                 BenchmarkStatRow("AOT hints (game)", "ARM9 ${game.arm9AotBlocks} / ARM7 ${game.arm7AotBlocks}")
                 BenchmarkStatRow("Static codegen", staticCodegenStatText(game))
                 BenchmarkStatRow(
-                    "Static Core (EXPERIMENTAL)",
-                    if (r.staticCoreEnabled) "ON — experimental" else "OFF — default (ARM64 JIT)"
+                    "Hint coverage (AOT index)",
+                    "${fmtDec(coveragePct, 1)}% (${r.aotAfter.getOrElse(0) { 0 }} / ${r.aotAfter.getOrElse(1) { 0 }} blocks)"
                 )
-                if (r.staticCoreEnabled) {
+                BenchmarkStatRow("Valid registered hints", "${r.aotAfter.getOrElse(2) { 0 }}")
+                BenchmarkStatRow(
+                    "Static Core (EXPERIMENTAL)",
+                    when {
+                        !r.staticStatsAvailable -> "native stats unavailable"
+                        r.staticCoreEnabled -> "ON — experimental"
+                        else -> "OFF — default (ARM64 JIT)"
+                    }
+                )
+                if (r.staticStatsAvailable) {
                     val sd = StaticCoreDiagnostics.delta(r.staticBefore, r.staticAfter)
+                    BenchmarkStatRow("Blocks compiled (this run)", "${sd.compilations}")
                     BenchmarkStatRow(
-                        "Static block executions",
+                        "Blocks executed (this run)",
                         "${sd.executions} (${StaticCoreDiagnostics.fmtPercent(sd.executionPercent)} of attempts)"
                     )
-                    BenchmarkStatRow("Static block compilations", "${sd.compilations}")
                     BenchmarkStatRow(
-                        "Static fallback ratio",
-                        "${StaticCoreDiagnostics.fmtPercent(sd.jitFallbackPercent)} JIT-routed (unsupported ${sd.unsupported}, ${StaticCoreDiagnostics.fmtPercent(sd.unsupportedPercent)})"
+                        "Fallback ratio (JIT-routed)",
+                        "${StaticCoreDiagnostics.fmtPercent(sd.jitFallbackPercent)} (unsupported ${sd.unsupported})"
                     )
-                    BenchmarkStatRow(
-                        "Static block cache",
-                        "${sd.cacheBlocks} blocks • ${StaticCoreDiagnostics.fmtBytes(sd.cacheBytes)}"
-                    )
+                    if (r.staticCoreEnabled) {
+                        BenchmarkStatRow(
+                            "Static block cache",
+                            "${sd.cacheBlocks} blocks • ${StaticCoreDiagnostics.fmtBytes(sd.cacheBytes)}"
+                        )
+                    } else {
+                        BenchmarkStatRow("Static dispatches this run", "0 — toggle off, ARM64 JIT only")
+                    }
                 } else {
-                    BenchmarkStatRow("Static attempts this run", "0 — toggle off, ARM64 JIT only")
+                    BenchmarkStatRow("Static core metrics", "native counters unavailable in this build")
                 }
             }
 
@@ -2676,15 +2970,19 @@ private fun BenchmarkPage(
 
             MenuSectionBox("Native Build vs Direct ROM") {
                 Text(
-                    "Run this same 10s benchmark once with Direct ROM / Direct launch from ROM and once with a native build to compare FPS, stability and hint coverage on-device.",
+                    "Run this same 10s benchmark once with Direct ROM / Direct launch from ROM and once with a native build to compare FPS, stability and hint coverage on-device. You can record the other result in the optional Comparison Note above (Reference FPS + note) so it travels with the shared report.",
                     color = FlipText,
                     fontSize = 9.sp,
                     lineHeight = 12.sp
                 )
                 BenchmarkStatRow("This run's boot source", if (game.isBuilt) "NATIVE BUILD" else "DIRECT ROM")
                 BenchmarkStatRow("Hint coverage", "${fmtDec(coveragePct, 1)}%")
+                BenchmarkStatRow(
+                    "Comparison note",
+                    comparisonNote.referenceFps?.let { "ref ${fmtDec(it, 2)} FPS" } ?: if (comparisonNote.note.isBlank()) "none" else "note saved"
+                )
                 Text(
-                    "Normal execution uses the ARM64 JIT. Static Core (Experimental) runs only its verified subset with per-instruction cycle timing, IRQ/halt/exception checkpoints, a self-modifying-code-safe page-generation cache and automatic JIT fallback; it is not full static recompilation and is unverified on-device. Battery/power numbers above are model estimates, not hardware measurements.",
+                    "Normal execution uses the ARM64 JIT. Static Core (Experimental) runs only its verified subset with per-instruction cycle timing, IRQ/halt/exception checkpoints, a self-modifying-code-safe page-generation cache and automatic JIT fallback; it is not full static recompilation and is unverified on-device. Battery/power numbers above are model estimates, not hardware measurements. The shared report lists the full methodology and caveats.",
                     color = FlipTextMuted,
                     fontSize = 8.5.sp,
                     lineHeight = 11.sp
