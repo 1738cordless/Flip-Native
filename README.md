@@ -7,7 +7,7 @@
 </p>
 
 <p>
-  <img alt="Release" src="https://img.shields.io/badge/release-0.1.45--alpha-FFFFFF?style=for-the-badge">
+  <img alt="Release" src="https://img.shields.io/badge/release-0.1.47--alpha-FFFFFF?style=for-the-badge">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android%208.0%2B%20(ARM64)-34D399?style=for-the-badge">
   <img alt="Systems" src="https://img.shields.io/badge/systems-DS%20%7C%20DSi--Enhanced-818CF8?style=for-the-badge">
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=for-the-badge">
@@ -23,7 +23,7 @@
 </div>
 
 > [!NOTE]
-> **Flip Native `0.1.45-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
+> **Flip Native `0.1.47-alpha`** is in active alpha development. It is not affiliated with Nintendo. You must supply your own legally dumped `.nds` game files.
 
 ## Contents
 
@@ -72,6 +72,7 @@ Powered by an ARM64 JIT C++ core, pre-warmed OpenGL ES 3.0 shader profiles, and 
 - **v0.1.44 — Responsive D-pad/Stick Navigation & Dev Context** — Physical D-pad now passes natively to Compose (OS auto-repeat swallowed so one press = one step) instead of synthetic key pulses; analog stick damping retuned for responsiveness (0.55 arm threshold, 2 frames, 340 ms hold delay, 130 ms repeat, 0.42 release). Added docs/FLIP_NATIVE_DEV_CONTEXT.md with full build/release/git-core-patch/static-recompiler context for Kanban workers.
 - **v0.1.45 — Static Core Native Memory Codegen (Phase 5)** — The experimental Static Core now emits ARM64 for conservative ARM/Thumb LDR/STR byte/halfword/word forms, pre/post-index writeback, literal loads, LDM/STM and PUSH/POP. Every access uses a stable runtime trampoline into the real ARM data bus (including MMIO side effects, sequential transfers, interpreter-matching cycle hooks and ARM unaligned-word rotation); unsupported or PC-loading forms remain on JIT fallback. Added committed Unicorn helper-ABI coverage and dynamic static-memory diagnostics. On-device behavior remains unverified.
 - **v0.1.46 — Signing Security Fix & Static Core Memory Codegen Polish** — Removed the exposed signing keystore and hard-coded password fallback from the repository; local builds read ~/.flipnative-signing/signing.properties and CI uses GitHub Actions secrets with a rotated key (existing installs need one uninstall/reinstall). Fixed joystick arming off-by-one (now steps after exactly 2 deflected frames), corrected docs submodule patch path, and clarified Performance Lab/README hybrid-static status.
+- **v0.1.47 — CI Core Patch Verification & Build Integrity Checks** — CI now verifies the committed local core patch applies cleanly to the pristine pinned core submodule commit before building, asserts the Static Core integration hooks are present after patching, and fails early with a clear error/regeneration instruction if the patch is stale or truncated. Added `scripts/verify_core_patch.sh` (clean-tree `git apply --cached --check` via temporary index, hook assertion, and local dirty-submodule-matches-patch guard) and `scripts/verify_toolchain.sh` (SDK/NDK/CMake/Gradle version consistency plus `flip-native.<version>.apk` release asset naming check). Toolchain versions are declared once in the workflow, CI verifies the built APK version with aapt2 before upload/release, and docs/README now document patch regeneration, local submodule dirty-state expectations, and exact build requirements. No on-device behavior changed in this release.
 - **Single Build in Your Chosen Builds Folder** — When a Builds folder is selected in Settings, native compilation streams `game.fnrom`, `aot_index.bin` and `build_manifest.json` directly into that folder only (one build, no duplicate in app storage), the library discovers builds from that folder, and games launch straight from its payload via a SAF file descriptor (no cache copy). App storage is used only as a fallback if the selected folder is unavailable.
 - **OLED-black Game Canvas** — Every single-screen layout (Stacked, Side-by-Side, Hybrid, Book, Single Focus) renders over pure `#000000` OLED black, including dual-screen Presentation displays.
 - **Controller-Friendly In-Game Menu** — The quick menu is fully navigable with D-pad/stick and A/B, opens on the first save slot, and features four clean Save State slots with live SAVED/EMPTY status at the top, inline save/load feedback, Resume on the left and equal-size Exit Game right beside it, and clear Mic Blow / Close Lid explanations.
@@ -122,7 +123,7 @@ Powered by an ARM64 JIT C++ core, pre-warmed OpenGL ES 3.0 shader profiles, and 
 
 <!-- FLIPNATIVE begin: Supported games table generated from profiles/games.tsv -->
 
-Flip Native **0.1.45-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
+Flip Native **0.1.47-alpha** ships with **46 tuned per-game & shader profiles** ready for Direct Play or Native Build compilation.
 
 | Game | Game Code | System | Shader Profile | Default Layout | Battery Profile | Status |
 |---|---|---|---|---|---|---|
@@ -191,11 +192,14 @@ Flip Native **0.1.45-alpha** ships with **46 tuned per-game & shader profiles** 
 
 ```bash
 git clone --recursive https://github.com/1738cordless/Flip-Native.git
-cd Flip-Native/android
-./gradlew :app:assembleDebug
+cd Flip-Native
+bash scripts/verify_core_patch.sh
+(cd android/app/src/main/cpp/third_party/melonDS && git apply ../../patches/melonDS-flipnative.patch)
+cd android
+gradle :app:assembleDebug
 ```
 
-Requirements: JDK 17, Android SDK 35, Android NDK 28 (or 26), CMake 3.22.1.
+Requirements: JDK 17, Android SDK 35 (compile/target SDK 35, build-tools 35.0.0), Android NDK 28.2.13676358, CMake 3.22.1, Gradle 8.14.3. The local core submodule patch must be applied before building; `scripts/verify_core_patch.sh` verifies it against the pinned submodule commit and `scripts/verify_toolchain.sh` checks toolchain/release-naming consistency (see [docs/FLIP_NATIVE_DEV_CONTEXT.md](docs/FLIP_NATIVE_DEV_CONTEXT.md) for patch regeneration after editing the core).
 
 ---
 

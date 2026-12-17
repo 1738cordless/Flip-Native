@@ -24,8 +24,9 @@
 - Kanban workers: coder/reviewer profiles are configured with `approvals.single_query_mode: approve` so one-shot worker runs can push to git; always verify push/CI/release asset and never print tokens.
 1. Bump `versionCode`/`versionName` in `android/app/build.gradle.kts`, update `profiles/VERSION`, `README.md` version/changelog.
 2. Build; verify with `aapt2 dump badging`.
-3. Commit with `git -c core.safecrlf=false commit -m ...`; annotated tag with notes file; push `HEAD:main` and tag.
-4. Push auth (never print the token):
+3. Run `bash scripts/verify_toolchain.sh` and `bash scripts/verify_core_patch.sh`.
+4. Commit with `git -c core.safecrlf=false commit -m ...`; annotated tag with notes file; push `HEAD:main` and tag.
+5. Push auth (never print the token):
    ```bash
    export FLIP_TOKEN=$(printf 'protocol=https\nhost=github.com\nusername=1738cordless\n\n' | GIT_TERMINAL_PROMPT=0 timeout 15 git credential fill 2>/dev/null | awk -F= '/^password=/{print $2}')
    # create an executable GIT_ASKPASS script that echoes $FLIP_TOKEN, then:
@@ -33,19 +34,30 @@
    git push "https://1738cordless@github.com/1738cordless/Flip-Native.git" HEAD:main
    git push "https://1738cordless@github.com/1738cordless/Flip-Native.git" refs/tags/vX.Y.Z-alpha
    ```
-5. GitHub CLI auth uses `GH_TOKEN=$FLIP_TOKEN`; workflow `android-build.yml` builds APK and publishes prerelease on tags. Check `gh run list` / `gh run watch` and verify release asset exists.
+6. GitHub CLI auth uses `GH_TOKEN=$FLIP_TOKEN`; workflow `android-build.yml` builds APK and publishes prerelease on tags. Check `gh run list` / `gh run watch` and verify release asset exists.
 
 ## Core submodule patch (IMPORTANT)
 `android/app/src/main/cpp/third_party/melonDS` is an upstream-pinned git submodule. Local changes inside it (currently `src/ARM.cpp`, `src/ARMJIT_Memory.cpp`) are **not** part of the parent repo commit. They are stored in `android/app/src/main/cpp/patches/melonDS-flipnative.patch` and applied by `.github/workflows/android-build.yml` before Gradle build.
-- After editing anything under `third_party/melonDS`, regenerate the patch:
+- The submodule working tree is intentionally dirty locally (`git status` shows `m android/app/src/main/cpp/third_party/melonDS`). Never stage or commit the submodule pointer bump; commit only the regenerated patch file in the parent repo.
+- After editing anything under `third_party/melonDS`, regenerate the patch and verify it:
   ```bash
-  cd android/app/src/main/cpp/third_party/melonDS
-  git diff > ../../patches/melonDS-flipnative.patch
+  SUB=android/app/src/main/cpp/third_party/melonDS
+  git -C "$SUB" diff HEAD --no-color > android/app/src/main/cpp/patches/melonDS-flipnative.patch
+  bash scripts/verify_core_patch.sh
   ```
-  and commit the patch file. Keep local submodule dirty state matching the patch so local builds and CI match.
-- Before pushing, check the patch applies cleanly to a clean submodule (`git apply --check`) or run CI.
+  Keep the local dirty submodule state matching the patch so local builds and CI match.
+- `scripts/verify_core_patch.sh` (run it before every commit/push, and in CI):
+  - checks the committed patch applies cleanly to the pristine pinned submodule commit using a temporary git index (`git apply --cached --check`), independent of local dirty state or CRLF settings;
+  - applies the patch to that temporary index and asserts the required Static Core integration hooks are present in `src/ARM.cpp` and `src/ARMJIT_Memory.cpp` (guards against a truncated/empty patch silently dropping core edits);
+  - in a local checkout, fails if the dirty submodule diff does not exactly match the committed patch (guards against forgetting to regenerate it).
+- CI runs `scripts/verify_toolchain.sh` and `scripts/verify_core_patch.sh` before the "Apply Flip Native core patches" step, which fails with a clear error if the patch cannot be applied.
 
-## Static recompiler status (v0.1.45)
+## Build integrity / toolchain consistency
+- Toolchain versions are declared once in `.github/workflows/android-build.yml` env: `FLIP_COMPILE_SDK=35`, `FLIP_BUILD_TOOLS=35.0.0`, `FLIP_NDK_VERSION=28.2.13676358`, `FLIP_CMAKE_VERSION=3.22.1`, `FLIP_GRADLE_VERSION=8.14.3` (JDK 17).
+- `scripts/verify_toolchain.sh` asserts those values match `android/app/build.gradle.kts` (`compileSdk`/`targetSdk`/`ndkVersion`), `CMakeLists.txt` (`cmake_minimum_required`), the Gradle wrapper properties, and the APK release asset naming `flip-native.<versionName>.apk` used by Gradle's `outputFileName`, the artifact upload, the release upload and the CI aapt2 check. Run it locally before releases; CI runs it before building.
+- CI verifies the built APK exists at `android/app/build/outputs/apk/debug/flip-native.<versionName>.apk` and that `aapt2 dump badging` reports the expected `versionName` before upload/release.
+
+## Static recompiler status (v0.1.47)
 - `android/app/src/main/cpp/StaticAot/ArmDecode.{h,cpp}`: ARMv4T/ARMv5TE + Thumb-1 decoder, `Flow`/`Mnemonic` classification, conservative stage-1 eligibility.
 - `StaticAot/AArch64Emitter.{h,cpp}`: AArch64 little-endian encoding primitives (32- and 64-bit helpers).
 - `StaticAot/StaticAotCodegen.{h,cpp}`: compiles unconditional ARM/Thumb ALU/branches plus conservative word/byte/halfword loads/stores, literal loads, writeback, LDM/STM and PUSH/POP to AArch64. Memory operations call the documented `StaticCpuState` trampoline ABI and unsupported/PC-loading forms return `supported=false` for JIT fallback. Host-verified with Unicorn (1539 legacy block executions plus the memory-helper model suite).
