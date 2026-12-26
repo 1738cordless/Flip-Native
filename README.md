@@ -7,7 +7,7 @@
 </p>
 
 <p>
-  <img alt="Release" src="https://img.shields.io/badge/release-0.1.56--alpha-FFFFFF?style=for-the-badge">
+  <img alt="Release" src="https://img.shields.io/badge/release-0.1.57--alpha-FFFFFF?style=for-the-badge">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android%208.0%2B%20(ARM64%20%7C%20x86__64)-34D399?style=for-the-badge">
   <img alt="Systems" src="https://img.shields.io/badge/systems-Nintendo%20DS%20%7C%20DSi-818CF8?style=for-the-badge">
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=for-the-badge">

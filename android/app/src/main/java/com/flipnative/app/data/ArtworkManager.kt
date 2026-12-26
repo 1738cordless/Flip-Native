@@ -34,8 +34,8 @@ object ArtworkManager {
     private val coverMemCache = object : LruCache<String, Bitmap>(40) {
         override fun sizeOf(key: String, value: Bitmap): Int = 1
     }
-    private val bgMemCache = object : LruCache<String, Bitmap>(10) {}
-    private val blurredBgMemCache = object : LruCache<String, Bitmap>(8) {}
+    private val bgMemCache = object : LruCache<String, Bitmap>(12) {}
+    private val blurredBgMemCache = object : LruCache<String, Bitmap>(12) {}
 
     fun coverCacheDir(context: Context): File = File(context.filesDir, "art_cache/covers").apply { mkdirs() }
     fun customBgDir(context: Context): File = File(context.filesDir, "backgrounds").apply { mkdirs() }
@@ -184,16 +184,22 @@ object ArtworkManager {
                 }
             }
 
-            // 2. Scraped box art (high-resolution full-bleed key art)
-            fetchOrLoadBoxArt(context, code, allowNetwork = allowNetwork)?.let { boxArt ->
-                bgMemCache.put(code, boxArt)
-                return@withContext boxArt
-            }
-
-            // 3. Bundled cartridge scan cropped tightly to its inner cover art window
+            // 2. Pick the highest-quality source available for this game:
+            //    prefer a high-resolution scraped GameTDB cover (768x680 coverHQ) when it is genuinely
+            //    hi-res; otherwise use the bundled authentic cartridge scan crop. Low-res scrape
+            //    thumbnails (coverS) are skipped in favour of the bundled scan, and bundled scans are
+            //    used as fallback if offline scraping fails.
+            val scraped = runCatching {
+                fetchOrLoadBoxArt(context, code, allowNetwork = allowNetwork)
+            }.getOrNull()?.takeIf { !it.isRecycled }
             val bundled = runCatching {
                 context.assets.open("carts/$code.webp").use { BitmapFactory.decodeStream(it) }
-            }.getOrNull()
+            }.getOrNull()?.takeIf { !it.isRecycled }
+            val scrapedIsHiRes = scraped != null && scraped.width >= 480
+            if (scraped != null && (scrapedIsHiRes || bundled == null)) {
+                bgMemCache.put(code, scraped)
+                return@withContext scraped
+            }
             if (bundled != null) {
                 val x = (bundled.width * 0.10f).toInt().coerceAtLeast(0)
                 val y = (bundled.height * 0.19f).toInt().coerceAtLeast(0)
@@ -204,7 +210,8 @@ object ArtworkManager {
                 bgMemCache.put(code, cropped)
                 return@withContext cropped
             }
-            null
+            scraped?.let { bgMemCache.put(code, it) }
+            scraped
         }
     }
 
@@ -222,7 +229,7 @@ object ArtworkManager {
         blurredBgMemCache.get(code)?.takeIf { !it.isRecycled }?.let { return it }
         val raw = loadGameBackground(context, code, cleanTitle, allowNetwork) ?: return null
         return withContext(Dispatchers.Default) {
-            val blurred = createFastGaussianBlur(raw, targetWidth = 180, radius = 12)
+            val blurred = createFastGaussianBlur(raw, targetWidth = 300, radius = 18)
             blurredBgMemCache.put(code, blurred)
             blurred
         }
