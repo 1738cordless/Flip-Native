@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "profiles": [
     {
       "id": "native_sharp",
@@ -8,6 +8,14 @@
       "fragmentShader": "native_sharp.frag",
       "batteryImpact": "Lowest",
       "recommendedFor": "2D RPGs, Strategy, Platformers"
+    },
+    {
+      "id": "nds_color",
+      "name": "DS Color Accurate",
+      "description": "Authentic Nintendo DS LCD gamut matrix with sharp pixels — restores natural warm skin tones and skies.",
+      "fragmentShader": "nds_color.frag",
+      "batteryImpact": "Lowest",
+      "recommendedFor": "Authentic Hardware Colors"
     },
     {
       "id": "oled_crisp",
@@ -23,7 +31,15 @@
       "description": "Balanced gamma & vibrance tuned for 3D Nintendo DS games.",
       "fragmentShader": "hd_3d_clean.frag",
       "batteryImpact": "Low",
-      "recommendedFor": "3D Racing, Action, Pokemon Gen 4/5"
+      "recommendedFor": "3D Racing, Action, RPGs"
+    },
+    {
+      "id": "scale2x_clean",
+      "name": "Scale2x Smooth",
+      "description": "EPX-style diagonal edge smoothing that refines jagged pixel staircases while keeping sprites crisp.",
+      "fragmentShader": "scale2x_clean.frag",
+      "batteryImpact": "Low",
+      "recommendedFor": "2D Sprites & Pixel Art"
     },
     {
       "id": "lcd_grid",
@@ -34,6 +50,22 @@
       "recommendedFor": "Classic Handheld Feel"
     },
     {
+      "id": "sharp_lcd",
+      "name": "Sharp LCD",
+      "description": "Sharp-bilinear scaling with a subtle DS LCD line mask — crisp 2D and clean 3D.",
+      "fragmentShader": "sharp_lcd.frag",
+      "batteryImpact": "Lowest",
+      "recommendedFor": "All games, pixel-crisp handheld look"
+    },
+    {
+      "id": "lcd_dotmatrix",
+      "name": "Dot Matrix LCD",
+      "description": "Authentic rounded dot-matrix LCD pixels with gentle inter-dot glow.",
+      "fragmentShader": "lcd_dotmatrix.frag",
+      "batteryImpact": "Low",
+      "recommendedFor": "2D classics, RPGs"
+    },
+    {
       "id": "crt_handheld",
       "name": "Soft Scanline",
       "description": "Gentle scanline softening with balanced brightness.",
@@ -42,28 +74,28 @@
       "recommendedFor": "Arcade & Action"
     },
     {
-      "id": "sharp_lcd",
-      "name": "Sharp LCD",
-      "description": "RetroArch-style sharp-bilinear scaling with a subtle DS LCD line mask \u2014 crisp 2D and clean 3D.",
-      "fragmentShader": "sharp_lcd.frag",
+      "id": "hd_scanlines",
+      "name": "HD Scanlines",
+      "description": "Crisp modern scanline mask with subtle RGB stripe refinement for a clean HD handheld look.",
+      "fragmentShader": "hd_scanlines.frag",
+      "batteryImpact": "Low",
+      "recommendedFor": "All games, crisp HD scanline look"
+    },
+    {
+      "id": "hd_scanlines_soft",
+      "name": "HD Scanlines Soft",
+      "description": "Gentle smoothed scanlines with a slight contrast polish — easy on the eyes for long sessions.",
+      "fragmentShader": "hd_scanlines_soft.frag",
       "batteryImpact": "Lowest",
-      "recommendedFor": "All games, pixel-crisp handheld look"
+      "recommendedFor": "Long RPG sessions, OLED screens"
     },
     {
       "id": "crt_geom",
       "name": "CRT Geometric",
-      "description": "Curved-glass CRT inspired by RetroArch geometry shaders: scanlines, RGB aperture triads and soft vignette.",
+      "description": "Curved-glass CRT with scanlines, RGB aperture triads and soft vignette.",
       "fragmentShader": "crt_geom.frag",
       "batteryImpact": "Low",
       "recommendedFor": "2D action, arcade ports, retro TV feel"
-    },
-    {
-      "id": "lcd_dotmatrix",
-      "name": "Dot Matrix LCD",
-      "description": "Authentic rounded dot-matrix LCD pixels with gentle inter-dot glow.",
-      "fragmentShader": "lcd_dotmatrix.frag",
-      "batteryImpact": "Low",
-      "recommendedFor": "GBA/DS 2D classics, RPGs"
     },
     {
       "id": "crt_arcade",

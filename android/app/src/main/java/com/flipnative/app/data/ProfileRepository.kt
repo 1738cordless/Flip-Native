@@ -1,17 +1,13 @@
 package com.flipnative.app.data
 
 import android.content.Context
-import com.flipnative.app.model.BatteryPerfMode
-import com.flipnative.app.model.GameMetadata
-import com.flipnative.app.model.GameProfile
-import com.flipnative.app.model.ScreenLayoutMode
-import com.flipnative.app.model.ShaderProfile
+import com.flipnative.app.model.*
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
 class ProfileRepository(private val context: Context) {
-    private val bundledProfiles = LinkedHashMap<String, GameProfile>()
+    private val bundledDefaults = LinkedHashMap<String, GameProfile>()
     private val bundledMetadata = LinkedHashMap<String, GameMetadata>()
     private val shaderProfiles = mutableListOf<ShaderProfile>()
     private val overridesFile: File = File(context.filesDir, "user_profile_overrides.json")
@@ -25,45 +21,88 @@ class ProfileRepository(private val context: Context) {
 
     fun getShaderProfiles(): List<ShaderProfile> = shaderProfiles.toList()
 
-    fun getBundledProfileCount(): Int = bundledProfiles.size
-
-    fun isSupported(gameCode: String): Boolean = bundledProfiles.containsKey(gameCode)
-
     fun getMetadataForGame(gameCode: String): GameMetadata =
-        bundledMetadata[gameCode] ?: GameMetadata()
+        bundledMetadata[gameCode.uppercase()] ?: GameMetadata()
 
-    fun getProfileForGame(gameCode: String, cleanTitle: String, isDsiEnhanced: Boolean): GameProfile {
-        userOverrides[gameCode]?.let { return it }
-        bundledProfiles[gameCode]?.let { return it }
+    fun hasUserOverride(gameCode: String): Boolean = userOverrides.containsKey(gameCode.uppercase())
+
+    fun buildDefaultProfile(
+        gameCode: String,
+        cleanTitle: String,
+        isDsiEnhanced: Boolean,
+        global: AppSettings
+    ): GameProfile {
+        val bundled = bundledDefaults[gameCode.uppercase()]
         return GameProfile(
-            gameCode = gameCode,
+            gameCode = gameCode.uppercase(),
             cleanTitle = cleanTitle,
-            shadersEnabled = true,
-            shaderProfile = "native_sharp",
-            resolutionScale = 1,
+            shadersEnabled = global.shadersEnabled,
+            shaderProfile = global.defaultShaderProfile.ifBlank { bundled?.shaderProfile ?: "native_sharp" },
+            textureFilter = global.textureFilter,
+            integerScaling = global.integerScaling,
+            keepAspectRatio = global.keepAspectRatio,
+            screenGapDp = global.screenGapDp,
+            hybridRatio = global.hybridRatio,
+            defaultLayout = bundled?.defaultLayout ?: global.defaultLayout,
+            screensSwapped = global.screensSwapped,
+            screenOrientation = global.screenOrientation,
+            hideAllUi = false,
+            showPerfHud = global.showPerformanceHud,
+            showTouchControls = global.showTouchControls,
+            frameskipMode = global.frameskipMode,
+            frameskipValue = global.frameskipValue,
+            fastForwardSpeedCap = global.fastForwardSpeedCap,
+            jitEnabled = global.jitEnabled,
+            jitMaxBlockSize = global.jitMaxBlockSize,
+            jitBranchOpt = global.jitBranchOpt,
+            jitLiteralOpt = global.jitLiteralOpt,
+            jitFastMemory = global.jitFastMemory,
+            threaded3D = global.threaded3D,
+            frameLimitFps = 60,
+            batteryMode = global.defaultBatteryMode,
+            soundEnabled = global.soundEnabled,
+            volume = global.masterVolume,
+            audioInterpolation = global.audioInterpolation,
+            audioBitDepth = global.audioBitDepth,
+            micSource = global.defaultMicSource,
+            micGain = global.micGain,
             dsiEnhanced = isDsiEnhanced,
-            notes = "Default Flip Native profile."
+            preferDsiMode = global.preferDsiMode && isDsiEnhanced,
+            slot2Addon = global.defaultSlot2Addon,
+            vibrationEnabled = global.vibrationEnabled,
+            autoSaveOnExit = global.autosaveInterval != AutosaveInterval.OFF,
+            notes = bundled?.notes ?: "",
+            cheatsEnabled = false,
+            cheatText = "",
+            cheatsJson = "",
+            buttonOverrides = ""
         )
     }
 
+    fun getProfileForGame(
+        gameCode: String,
+        cleanTitle: String,
+        isDsiEnhanced: Boolean,
+        global: AppSettings = AppSettings()
+    ): GameProfile {
+        val code = gameCode.uppercase()
+        userOverrides[code]?.let { return it }
+        return buildDefaultProfile(code, cleanTitle, isDsiEnhanced, global)
+    }
+
     fun saveUserOverride(profile: GameProfile) {
-        userOverrides[profile.gameCode] = profile
+        val code = profile.gameCode.uppercase()
+        userOverrides[code] = profile.copy(gameCode = code)
         persistOverrides()
-        LogManager.i("Profiles", "Saved per-game config for ${profile.cleanTitle} (${profile.gameCode}): shaders=${profile.shadersEnabled}/${profile.shaderProfile}, layout=${profile.defaultLayout.id}")
+        LogManager.i("Profiles", "Saved per-game config for ${profile.cleanTitle} ($code)")
     }
 
     fun resetUserOverride(gameCode: String) {
-        userOverrides.remove(gameCode)
+        userOverrides.remove(gameCode.uppercase())
         persistOverrides()
-        LogManager.i("Profiles", "Reset per-game config for $gameCode")
+        LogManager.i("Profiles", "Reset per-game config for $gameCode to global defaults")
     }
 
-    fun hasUserOverride(gameCode: String): Boolean = userOverrides.containsKey(gameCode)
-
-    /**
-     * Loads the exact GLSL ES 3.00 fragment shader for a game profile.
-     * When shadersEnabled is false, returns the raw zero-processing passthrough shader.
-     */
     fun loadActiveShaderSource(profile: GameProfile): String {
         if (!profile.shadersEnabled) {
             return loadShaderAsset("passthrough.frag")
@@ -123,55 +162,120 @@ class ProfileRepository(private val context: Context) {
             val arr = root.getJSONArray("games")
             for (i in 0 until arr.length()) {
                 val g = arr.getJSONObject(i)
-                val code = g.getString("gameCode")
+                val code = g.getString("gameCode").uppercase()
                 val cleanTitle = g.getString("cleanTitle")
                 val p = g.getJSONObject("profile")
-                val audioInt = when (p.optString("audioInterp", "linear")) {
-                    "none" -> 0
-                    "cosine" -> 2
-                    "cubic" -> 3
-                    else -> 1
-                }
                 bundledMetadata[code] = GameMetadata(
                     publisher = g.optString("publisher", "Nintendo DS"),
-                    genre = g.optString("genre", "Action"),
-                    releaseYear = g.optInt("releaseYear", 2008)
+                    genre = g.optString("genre", "Nintendo DS"),
+                    releaseYear = g.optInt("releaseYear", 0)
                 )
-                bundledProfiles[code] = GameProfile(
+                bundledDefaults[code] = GameProfile(
                     gameCode = code,
                     cleanTitle = cleanTitle,
-                    shadersEnabled = p.optBoolean("shadersEnabled", true),
                     shaderProfile = p.optString("shaderProfile", "native_sharp"),
-                    resolutionScale = p.optInt("resolutionScale", 1),
-                    jitEnabled = p.optBoolean("jitEnabled", true),
-                    jitMaxBlockSize = p.optInt("jitMaxBlockSize", 32),
-                    jitBranchOpt = p.optBoolean("jitBranchOpt", true),
-                    jitLiteralOpt = p.optBoolean("jitLiteralOpt", true),
-                    jitFastMemory = p.optBoolean("jitFastMemory", true),
-                    threaded3D = p.optBoolean("threaded3D", true),
-                    frameLimitFps = p.optInt("frameLimitFps", 60),
-                    batteryMode = BatteryPerfMode.fromId(p.optString("batteryMode", "battery_smart")),
                     defaultLayout = ScreenLayoutMode.fromId(p.optString("defaultLayout", "stacked")),
-                    audioInterpolation = audioInt,
                     dsiEnhanced = p.optBoolean("dsiEnhanced", false),
-                    preferDsiMode = false,
-                    notes = p.optString("notes", ""),
-                    outputScale = 1,
-                    integerScaling = false,
-                    keepAspectRatio = true,
-                    micSource = "blow",
-                    fastForwardSpeedCap = 0,
-                    vibrationEnabled = true,
-                    autoSaveOnExit = false,
-                    cheatsEnabled = false,
-                    cheatText = "",
-                    buttonOverrides = ""
+                    notes = p.optString("notes", "")
                 )
             }
-            LogManager.i("Profiles", "Loaded ${bundledProfiles.size} bundled game profiles & metadata")
+            LogManager.i("Profiles", "Loaded ${bundledDefaults.size} optional game metadata hints")
         }.onFailure {
-            LogManager.e("Profiles", "Failed loading bundled games.json", it)
+            LogManager.w("Profiles", "Optional games.json unavailable: ${it.message}")
         }
+    }
+
+    private fun parseProfileJson(o: JSONObject): GameProfile {
+        val code = o.getString("gameCode").uppercase()
+        return GameProfile(
+            gameCode = code,
+            cleanTitle = o.optString("cleanTitle", code),
+            shadersEnabled = o.optBoolean("shadersEnabled", true),
+            shaderProfile = o.optString("shaderProfile", "native_sharp"),
+            textureFilter = TextureFilterMode.fromId(o.optString("textureFilter", TextureFilterMode.SHARP.id)),
+            integerScaling = o.optBoolean("integerScaling", false),
+            keepAspectRatio = o.optBoolean("keepAspectRatio", true),
+            screenGapDp = o.optInt("screenGapDp", 6).coerceIn(0, 32),
+            hybridRatio = o.optDouble("hybridRatio", 0.68).toFloat().coerceIn(0.55f, 0.82f),
+            defaultLayout = ScreenLayoutMode.fromId(o.optString("defaultLayout", "stacked")),
+            screensSwapped = o.optBoolean("screensSwapped", false),
+            screenOrientation = ScreenOrientationMode.fromId(o.optString("screenOrientation", "auto")),
+            hideAllUi = o.optBoolean("hideAllUi", false),
+            showPerfHud = o.optBoolean("showPerfHud", false),
+            showTouchControls = o.optBoolean("showTouchControls", true),
+            frameskipMode = FrameskipMode.fromId(o.optString("frameskipMode", "off")),
+            frameskipValue = o.optInt("frameskipValue", 1).coerceIn(1, 9),
+            fastForwardSpeedCap = o.optInt("fastForwardSpeedCap", 3),
+            jitEnabled = o.optBoolean("jitEnabled", true),
+            jitMaxBlockSize = o.optInt("jitMaxBlockSize", 32).coerceIn(1, 32),
+            jitBranchOpt = o.optBoolean("jitBranchOpt", true),
+            jitLiteralOpt = o.optBoolean("jitLiteralOpt", true),
+            jitFastMemory = o.optBoolean("jitFastMemory", true),
+            threaded3D = o.optBoolean("threaded3D", true),
+            frameLimitFps = o.optInt("frameLimitFps", 60),
+            batteryMode = BatteryPerfMode.fromId(o.optString("batteryMode", "battery_smart")),
+            soundEnabled = o.optBoolean("soundEnabled", true),
+            volume = o.optDouble("volume", 1.0).toFloat().coerceIn(0f, 1f),
+            audioInterpolation = o.optInt("audioInterpolation", 2).coerceIn(0, 4),
+            audioBitDepth = AudioBitDepthMode.fromId(o.optInt("audioBitDepth", 0)),
+            micSource = o.optString("micSource", "blow"),
+            micGain = o.optDouble("micGain", 1.0).toFloat().coerceIn(0.25f, 3.0f),
+            dsiEnhanced = o.optBoolean("dsiEnhanced", false),
+            preferDsiMode = o.optBoolean("preferDsiMode", false),
+            slot2Addon = Slot2AddonType.fromId(o.optInt("slot2Addon", 0)),
+            vibrationEnabled = o.optBoolean("vibrationEnabled", true),
+            autoSaveOnExit = o.optBoolean("autoSaveOnExit", true),
+            notes = o.optString("notes", ""),
+            cheatsEnabled = o.optBoolean("cheatsEnabled", false),
+            cheatText = o.optString("cheatText", ""),
+            cheatsJson = o.optString("cheatsJson", ""),
+            buttonOverrides = o.optString("buttonOverrides", "")
+        )
+    }
+
+    private fun serializeProfile(p: GameProfile): JSONObject = JSONObject().apply {
+        put("gameCode", p.gameCode)
+        put("cleanTitle", p.cleanTitle)
+        put("shadersEnabled", p.shadersEnabled)
+        put("shaderProfile", p.shaderProfile)
+        put("textureFilter", p.textureFilter.id)
+        put("integerScaling", p.integerScaling)
+        put("keepAspectRatio", p.keepAspectRatio)
+        put("screenGapDp", p.screenGapDp)
+        put("hybridRatio", p.hybridRatio.toDouble())
+        put("defaultLayout", p.defaultLayout.id)
+        put("screensSwapped", p.screensSwapped)
+        put("screenOrientation", p.screenOrientation.id)
+        put("hideAllUi", p.hideAllUi)
+        put("showPerfHud", p.showPerfHud)
+        put("showTouchControls", p.showTouchControls)
+        put("frameskipMode", p.frameskipMode.id)
+        put("frameskipValue", p.frameskipValue)
+        put("fastForwardSpeedCap", p.fastForwardSpeedCap)
+        put("jitEnabled", p.jitEnabled)
+        put("jitMaxBlockSize", p.jitMaxBlockSize)
+        put("jitBranchOpt", p.jitBranchOpt)
+        put("jitLiteralOpt", p.jitLiteralOpt)
+        put("jitFastMemory", p.jitFastMemory)
+        put("threaded3D", p.threaded3D)
+        put("frameLimitFps", p.frameLimitFps)
+        put("batteryMode", p.batteryMode.id)
+        put("soundEnabled", p.soundEnabled)
+        put("volume", p.volume.toDouble())
+        put("audioInterpolation", p.audioInterpolation)
+        put("audioBitDepth", p.audioBitDepth.id)
+        put("micSource", p.micSource)
+        put("micGain", p.micGain.toDouble())
+        put("dsiEnhanced", p.dsiEnhanced)
+        put("preferDsiMode", p.preferDsiMode)
+        put("slot2Addon", p.slot2Addon.id)
+        put("vibrationEnabled", p.vibrationEnabled)
+        put("autoSaveOnExit", p.autoSaveOnExit)
+        put("notes", p.notes)
+        put("cheatsEnabled", p.cheatsEnabled)
+        put("cheatText", p.cheatText)
+        put("cheatsJson", p.cheatsJson)
+        put("buttonOverrides", p.buttonOverrides)
     }
 
     private fun loadUserOverrides() {
@@ -179,43 +283,8 @@ class ProfileRepository(private val context: Context) {
         runCatching {
             val arr = JSONArray(overridesFile.readText())
             for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val code = o.getString("gameCode")
-                userOverrides[code] = GameProfile(
-                    gameCode = code,
-                    cleanTitle = o.optString("cleanTitle", code),
-                    shadersEnabled = o.optBoolean("shadersEnabled", true),
-                    shaderProfile = o.optString("shaderProfile", "native_sharp"),
-                    resolutionScale = o.optInt("resolutionScale", 1),
-                    jitEnabled = o.optBoolean("jitEnabled", true),
-                    jitMaxBlockSize = o.optInt("jitMaxBlockSize", 32),
-                    jitBranchOpt = o.optBoolean("jitBranchOpt", true),
-                    jitLiteralOpt = o.optBoolean("jitLiteralOpt", true),
-                    jitFastMemory = o.optBoolean("jitFastMemory", true),
-                    threaded3D = o.optBoolean("threaded3D", true),
-                    frameLimitFps = o.optInt("frameLimitFps", 60),
-                    batteryMode = BatteryPerfMode.fromId(o.optString("batteryMode", "battery_smart")),
-                    defaultLayout = ScreenLayoutMode.fromId(o.optString("defaultLayout", "stacked")),
-                    screensSwapped = o.optBoolean("screensSwapped", false),
-                    hideAllUi = o.optBoolean("hideAllUi", false),
-                    showPerfHud = o.optBoolean("showPerfHud", false),
-                    showTouchControls = o.optBoolean("showTouchControls", true),
-                    directLaunchFromRom = o.optBoolean("directLaunchFromRom", false),
-                    audioInterpolation = o.optInt("audioInterpolation", 1),
-                    dsiEnhanced = o.optBoolean("dsiEnhanced", false),
-                    preferDsiMode = o.optBoolean("preferDsiMode", false),
-                    notes = o.optString("notes", ""),
-                    outputScale = o.optInt("outputScale", 1),
-                    integerScaling = o.optBoolean("integerScaling", false),
-                    keepAspectRatio = o.optBoolean("keepAspectRatio", true),
-                    micSource = o.optString("micSource", "blow"),
-                    fastForwardSpeedCap = o.optInt("fastForwardSpeedCap", 0),
-                    vibrationEnabled = o.optBoolean("vibrationEnabled", true),
-                    autoSaveOnExit = o.optBoolean("autoSaveOnExit", false),
-                    cheatsEnabled = o.optBoolean("cheatsEnabled", false),
-                    cheatText = o.optString("cheatText", ""),
-                    buttonOverrides = o.optString("buttonOverrides", "")
-                )
+                val prof = parseProfileJson(arr.getJSONObject(i))
+                userOverrides[prof.gameCode] = prof
             }
         }.onFailure {
             LogManager.e("Profiles", "Failed reading user overrides", it)
@@ -223,86 +292,15 @@ class ProfileRepository(private val context: Context) {
     }
 
     fun exportOverridesJson(): String = JSONArray().also { arr ->
-        userOverrides.values.forEach { p ->
-            arr.put(JSONObject().apply {
-                put("gameCode", p.gameCode)
-                put("cleanTitle", p.cleanTitle)
-                put("shadersEnabled", p.shadersEnabled)
-                put("shaderProfile", p.shaderProfile)
-                put("resolutionScale", p.resolutionScale)
-                put("jitEnabled", p.jitEnabled)
-                put("jitMaxBlockSize", p.jitMaxBlockSize)
-                put("jitBranchOpt", p.jitBranchOpt)
-                put("jitLiteralOpt", p.jitLiteralOpt)
-                put("jitFastMemory", p.jitFastMemory)
-                put("threaded3D", p.threaded3D)
-                put("frameLimitFps", p.frameLimitFps)
-                put("batteryMode", p.batteryMode.id)
-                put("defaultLayout", p.defaultLayout.id)
-                put("screensSwapped", p.screensSwapped)
-                put("hideAllUi", p.hideAllUi)
-                put("showPerfHud", p.showPerfHud)
-                put("showTouchControls", p.showTouchControls)
-                put("directLaunchFromRom", p.directLaunchFromRom)
-                put("audioInterpolation", p.audioInterpolation)
-                put("dsiEnhanced", p.dsiEnhanced)
-                put("preferDsiMode", p.preferDsiMode)
-                put("notes", p.notes)
-                put("outputScale", p.outputScale)
-                put("integerScaling", p.integerScaling)
-                put("keepAspectRatio", p.keepAspectRatio)
-                put("micSource", p.micSource)
-                put("fastForwardSpeedCap", p.fastForwardSpeedCap)
-                put("vibrationEnabled", p.vibrationEnabled)
-                put("autoSaveOnExit", p.autoSaveOnExit)
-                put("cheatsEnabled", p.cheatsEnabled)
-                put("cheatText", p.cheatText)
-                put("buttonOverrides", p.buttonOverrides)
-            })
-        }
+        userOverrides.values.forEach { arr.put(serializeProfile(it)) }
     }.toString(2)
 
     fun importOverridesJson(json: String) {
         runCatching {
             val arr = JSONArray(json)
             for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val code = o.getString("gameCode")
-                userOverrides[code] = GameProfile(
-                    gameCode = code,
-                    cleanTitle = o.optString("cleanTitle", code),
-                    shadersEnabled = o.optBoolean("shadersEnabled", true),
-                    shaderProfile = o.optString("shaderProfile", "native_sharp"),
-                    resolutionScale = o.optInt("resolutionScale", 1),
-                    jitEnabled = o.optBoolean("jitEnabled", true),
-                    jitMaxBlockSize = o.optInt("jitMaxBlockSize", 32),
-                    jitBranchOpt = o.optBoolean("jitBranchOpt", true),
-                    jitLiteralOpt = o.optBoolean("jitLiteralOpt", true),
-                    jitFastMemory = o.optBoolean("jitFastMemory", true),
-                    threaded3D = o.optBoolean("threaded3D", true),
-                    frameLimitFps = o.optInt("frameLimitFps", 60),
-                    batteryMode = BatteryPerfMode.fromId(o.optString("batteryMode", "battery_smart")),
-                    defaultLayout = ScreenLayoutMode.fromId(o.optString("defaultLayout", "stacked")),
-                    screensSwapped = o.optBoolean("screensSwapped", false),
-                    hideAllUi = o.optBoolean("hideAllUi", false),
-                    showPerfHud = o.optBoolean("showPerfHud", false),
-                    showTouchControls = o.optBoolean("showTouchControls", true),
-                    directLaunchFromRom = o.optBoolean("directLaunchFromRom", false),
-                    audioInterpolation = o.optInt("audioInterpolation", 1),
-                    dsiEnhanced = o.optBoolean("dsiEnhanced", false),
-                    preferDsiMode = o.optBoolean("preferDsiMode", false),
-                    notes = o.optString("notes", ""),
-                    outputScale = o.optInt("outputScale", 1),
-                    integerScaling = o.optBoolean("integerScaling", false),
-                    keepAspectRatio = o.optBoolean("keepAspectRatio", true),
-                    micSource = o.optString("micSource", "blow"),
-                    fastForwardSpeedCap = o.optInt("fastForwardSpeedCap", 0),
-                    vibrationEnabled = o.optBoolean("vibrationEnabled", true),
-                    autoSaveOnExit = o.optBoolean("autoSaveOnExit", false),
-                    cheatsEnabled = o.optBoolean("cheatsEnabled", false),
-                    cheatText = o.optString("cheatText", ""),
-                    buttonOverrides = o.optString("buttonOverrides", "")
-                )
+                val prof = parseProfileJson(arr.getJSONObject(i))
+                userOverrides[prof.gameCode] = prof
             }
             persistOverrides()
         }.onFailure { LogManager.e("Profiles", "Failed importing profiles", it) }
@@ -310,45 +308,7 @@ class ProfileRepository(private val context: Context) {
 
     private fun persistOverrides() {
         runCatching {
-            val arr = JSONArray()
-            userOverrides.values.forEach { p ->
-                arr.put(JSONObject().apply {
-                    put("gameCode", p.gameCode)
-                    put("cleanTitle", p.cleanTitle)
-                    put("shadersEnabled", p.shadersEnabled)
-                    put("shaderProfile", p.shaderProfile)
-                    put("resolutionScale", p.resolutionScale)
-                    put("jitEnabled", p.jitEnabled)
-                    put("jitMaxBlockSize", p.jitMaxBlockSize)
-                    put("jitBranchOpt", p.jitBranchOpt)
-                    put("jitLiteralOpt", p.jitLiteralOpt)
-                    put("jitFastMemory", p.jitFastMemory)
-                    put("threaded3D", p.threaded3D)
-                    put("frameLimitFps", p.frameLimitFps)
-                    put("batteryMode", p.batteryMode.id)
-                    put("defaultLayout", p.defaultLayout.id)
-                    put("screensSwapped", p.screensSwapped)
-                    put("hideAllUi", p.hideAllUi)
-                    put("showPerfHud", p.showPerfHud)
-                    put("showTouchControls", p.showTouchControls)
-                    put("directLaunchFromRom", p.directLaunchFromRom)
-                    put("audioInterpolation", p.audioInterpolation)
-                    put("dsiEnhanced", p.dsiEnhanced)
-                    put("preferDsiMode", p.preferDsiMode)
-                    put("notes", p.notes)
-                    put("outputScale", p.outputScale)
-                    put("integerScaling", p.integerScaling)
-                    put("keepAspectRatio", p.keepAspectRatio)
-                    put("micSource", p.micSource)
-                    put("fastForwardSpeedCap", p.fastForwardSpeedCap)
-                    put("vibrationEnabled", p.vibrationEnabled)
-                    put("autoSaveOnExit", p.autoSaveOnExit)
-                    put("cheatsEnabled", p.cheatsEnabled)
-                    put("cheatText", p.cheatText)
-                    put("buttonOverrides", p.buttonOverrides)
-                })
-            }
-            overridesFile.writeText(arr.toString(2))
+            overridesFile.writeText(exportOverridesJson())
         }.onFailure {
             LogManager.e("Profiles", "Failed writing user overrides", it)
         }

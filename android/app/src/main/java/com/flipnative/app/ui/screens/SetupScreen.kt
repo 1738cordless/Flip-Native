@@ -1,6 +1,5 @@
 package com.flipnative.app.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -39,6 +38,8 @@ import com.flipnative.app.ui.components.flipControllerClick
 import com.flipnative.app.ui.components.flipControllerConfirm
 import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.theme.FlipColors
+import com.flipnative.app.ui.theme.ThemePreset
+import com.flipnative.app.ui.theme.paletteFor
 import kotlinx.coroutines.delay
 
 @Composable
@@ -46,9 +47,7 @@ fun SetupScreen(
     settings: AppSettings,
     onUpdateSettings: (AppSettings) -> Unit,
     onPickRomFolder: () -> Unit,
-    onPickBuildsFolder: () -> Unit,
     onPickSavesFolder: () -> Unit,
-    onPickUnifiedFolder: () -> Unit,
     onFinishSetup: () -> Unit
 ) {
     val c = FlipColors.current
@@ -72,12 +71,12 @@ fun SetupScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 480.dp)
+                .widthIn(max = 500.dp)
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(15.dp)
         ) {
-            // Minimal Geometric Mark
+            // Minimal Dual-Screen Emblem
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(
                     modifier = Modifier
@@ -107,14 +106,14 @@ fun SetupScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "v${BuildConfig.VERSION_NAME} • Setup your theme and storage folders",
+                    "v${BuildConfig.VERSION_NAME}  •  Nintendo DS & DSi Emulator Setup",
                     color = c.textMuted,
                     fontSize = 12.sp,
                     textAlign = TextAlign.Center
                 )
             }
 
-            // 1. Theme Picker (Dark vs Light)
+            // 1. Appearance & Palette
             SetupCard("Appearance") {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -124,9 +123,9 @@ fun SetupScreen(
                     ThemeChoiceCard(
                         icon = Icons.Default.DarkMode,
                         title = "Dark",
-                        subtitle = "Pure OLED Black",
+                        subtitle = "Studio Dark / OLED",
                         selected = settings.darkTheme,
-                        previewBg = Color(0xFF000000),
+                        previewBg = Color(0xFF06070B),
                         previewFg = Color(0xFFFFFFFF),
                         modifier = Modifier.weight(1f).focusRequester(firstFocus)
                     ) { onUpdateSettings(settings.copy(darkTheme = true)) }
@@ -134,81 +133,74 @@ fun SetupScreen(
                     ThemeChoiceCard(
                         icon = Icons.Default.LightMode,
                         title = "Light",
-                        subtitle = "Crisp White",
+                        subtitle = "Crisp Daylight",
                         selected = !settings.darkTheme,
-                        previewBg = Color(0xFFF6F6F7),
+                        previewBg = Color(0xFFF6F6F8),
                         previewFg = Color(0xFF09090B),
                         modifier = Modifier.weight(1f)
                     ) { onUpdateSettings(settings.copy(darkTheme = false)) }
                 }
+
+                HorizontalDivider(color = c.border)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Colour Theme", color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        ThemePreset.entries.forEach { preset ->
+                            val swatch = paletteFor(preset, settings.darkTheme).primary
+                            val active = settings.themePreset == preset.id
+                            var focused by remember { mutableStateOf(false) }
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .flipFocusOutline(focused = focused, cornerRadius = 13.dp, unfocusedColor = Color.Transparent)
+                                    .clip(CircleShape)
+                                    .background(swatch)
+                                    .border(if (active) 2.5.dp else 1.dp, if (active) c.text else c.border, CircleShape)
+                                    .onFocusChanged { focused = it.isFocused }
+                                    .flipControllerClick(onClickLabel = preset.label) {
+                                        onUpdateSettings(settings.copy(themePreset = preset.id))
+                                    }
+                            )
+                        }
+                    }
+                }
             }
 
-            // 2. Storage Locations (ROMs, Builds, Saves, & Same-Folder Toggle)
-            SetupCard("Storage & Folders") {
+            // 2. Game Library & Optional External Saves
+            SetupCard("Games & Saves") {
                 FolderPickerRow(
-                    title = "Games (.nds) Folder",
-                    value = settings.romFolderDisplayName ?: "Not selected yet",
+                    title = "Nintendo DS Games Folder",
+                    value = settings.romFolderDisplayName ?: "Pick folder with .nds, .dsi, or .zip games",
                     emptyValue = settings.romFolderDisplayName == null,
                     onPick = onPickRomFolder
                 )
-
                 HorizontalDivider(color = c.border)
-
-                SetupToggleRow(
-                    title = "Use Same Folder for Builds & Saves",
-                    subtitle = if (settings.sameFolderForBuildsAndSaves) "Builds and saves stay together in one folder"
-                    else "Choose separate folders for Builds and Saves",
-                    checked = settings.sameFolderForBuildsAndSaves
-                ) { same ->
-                    val updated = if (same && settings.buildsFolderUri != null) {
-                        settings.copy(
-                            sameFolderForBuildsAndSaves = true,
-                            savesFolderUri = settings.buildsFolderUri,
-                            savesFolderDisplayName = settings.buildsFolderDisplayName
-                        )
-                    } else {
-                        settings.copy(sameFolderForBuildsAndSaves = same)
-                    }
-                    onUpdateSettings(updated)
-                }
-
-                HorizontalDivider(color = c.border)
-
-                AnimatedVisibility(visible = settings.sameFolderForBuildsAndSaves) {
-                    FolderPickerRow(
-                        title = "Builds & Saves Folder",
-                        value = settings.buildsFolderDisplayName ?: "Default (FlipNative/Builds & Saves)",
-                        emptyValue = settings.buildsFolderDisplayName == null,
-                        onPick = onPickUnifiedFolder
-                    )
-                }
-
-                AnimatedVisibility(visible = !settings.sameFolderForBuildsAndSaves) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        FolderPickerRow(
-                            title = "Builds Folder",
-                            value = settings.buildsFolderDisplayName ?: "Default (FlipNative/Builds)",
-                            emptyValue = settings.buildsFolderDisplayName == null,
-                            onPick = onPickBuildsFolder
-                        )
-                        HorizontalDivider(color = c.border)
-                        FolderPickerRow(
-                            title = "Saves Folder",
-                            value = settings.savesFolderDisplayName ?: "Default (FlipNative/Saves)",
-                            emptyValue = settings.savesFolderDisplayName == null,
-                            onPick = onPickSavesFolder
-                        )
-                    }
-                }
+                FolderPickerRow(
+                    title = "External Saves Folder (Optional)",
+                    value = settings.savesFolderDisplayName ?: "App storage (tap to mirror .sav files)",
+                    emptyValue = settings.savesFolderDisplayName == null,
+                    onPick = onPickSavesFolder
+                )
             }
 
-            // 3. Launch Style
-            SetupCard("Launch Behavior") {
+            // 3. Artwork & Loading Experience
+            SetupCard("Cartridges & Loading Screen") {
                 SetupToggleRow(
-                    title = "Always Launch Directly from ROM",
-                    subtitle = "Play .nds files straight away without creating a build",
-                    checked = settings.alwaysDirectLaunch
-                ) { onUpdateSettings(settings.copy(alwaysDirectLaunch = it)) }
+                    title = "Auto-Scrape DS Box Art & Backgrounds",
+                    subtitle = "Automatically fetches official covers for 3D cartridges and loading screens",
+                    checked = settings.autoScrapeArtwork
+                ) { onUpdateSettings(settings.copy(autoScrapeArtwork = it)) }
+                HorizontalDivider(color = c.border)
+                SetupToggleRow(
+                    title = "Blurred Game Loading Screen",
+                    subtitle = "Displays each game's blurred artwork with its spinning 3D cartridge",
+                    checked = settings.blurredLoadingScreen
+                ) { onUpdateSettings(settings.copy(blurredLoadingScreen = it)) }
             }
 
             Button(
@@ -216,18 +208,11 @@ fun SetupScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
-                    .flipFocusOutline(
-                        focused = ctaFocused,
-                        cornerRadius = 14.dp,
-                        unfocusedColor = Color.Transparent
-                    )
+                    .flipFocusOutline(focused = ctaFocused, cornerRadius = 14.dp, unfocusedColor = Color.Transparent)
                     .onFocusChanged { ctaFocused = it.isFocused }
                     .flipControllerConfirm { onFinishSetup() },
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = c.primary,
-                    contentColor = c.onPrimary
-                )
+                colors = ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = c.onPrimary)
             ) {
                 Text("GET STARTED", fontWeight = FontWeight.Black, letterSpacing = 1.2.sp, fontSize = 13.sp)
             }
@@ -257,24 +242,9 @@ private fun SetupCard(title: String, content: @Composable ColumnScope.() -> Unit
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(c.primary)
-            )
-            Text(
-                title.uppercase(),
-                color = c.textDim,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(Modifier.width(3.dp).height(10.dp).clip(RoundedCornerShape(2.dp)).background(c.primary))
+            Text(title.uppercase(), color = c.textDim, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         }
         content()
     }
@@ -292,21 +262,16 @@ private fun SetupToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = 50.dp)
             .flipFocusOutline(focused = focused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
             .clip(RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }
-            .flipControllerClick(
-                onClickLabel = if (checked) "Turn off $title" else "Turn on $title"
-            ) { onCheckedChange(!checked) }
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .flipControllerClick(onClickLabel = title) { onCheckedChange(!checked) }
+            .padding(horizontal = 6.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            modifier = Modifier.weight(1f).padding(end = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
+        Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Text(subtitle, color = c.textMuted, fontSize = 11.sp, lineHeight = 15.sp)
         }
@@ -314,14 +279,10 @@ private fun SetupToggleRow(
     }
 }
 
-/** Non-focusable visual switch; the containing row owns focus and controller activation. */
 @Composable
 private fun FlipSwitch(checked: Boolean) {
     val c = FlipColors.current
-    val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 20.dp else 2.dp,
-        label = "setupSwitchThumb"
-    )
+    val thumbOffset by animateDpAsState(targetValue = if (checked) 20.dp else 2.dp, label = "setupSwitchThumb")
     Box(
         modifier = Modifier
             .width(44.dp)
@@ -350,21 +311,13 @@ private fun FolderPickerRow(
 ) {
     val c = FlipColors.current
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                value,
-                color = if (emptyValue) c.textDim else c.textMuted,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Text(value, color = if (emptyValue) c.textDim else c.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         SetupChooseButton(onClick = onPick)
     }
@@ -383,10 +336,7 @@ private fun SetupChooseButton(onClick: () -> Unit) {
             .onFocusChanged { focused = it.isFocused }
             .flipControllerConfirm { onClick() },
         border = BorderStroke(1.dp, if (focused) c.primary else c.border),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = c.surfaceElevated,
-            contentColor = c.text
-        ),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = c.surfaceElevated, contentColor = c.text),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -416,13 +366,9 @@ private fun ThemeChoiceCard(
     val shape = RoundedCornerShape(16.dp)
     Column(
         modifier = modifier
-            .heightIn(min = 118.dp)
+            .heightIn(min = 114.dp)
             .scale(scale)
-            .flipFocusOutline(
-                focused = focused,
-                cornerRadius = 16.dp,
-                unfocusedColor = if (selected) c.primary else c.border
-            )
+            .flipFocusOutline(focused = focused, cornerRadius = 16.dp, unfocusedColor = if (selected) c.primary else c.border)
             .clip(shape)
             .background(previewBg)
             .onFocusChanged { focused = it.isFocused }
@@ -433,36 +379,24 @@ private fun ThemeChoiceCard(
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(36.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(previewFg.copy(alpha = 0.08f))
                 .border(1.dp, previewFg.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = previewFg, modifier = Modifier.size(19.dp))
+            Icon(icon, contentDescription = null, tint = previewFg, modifier = Modifier.size(18.dp))
         }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, color = previewFg, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text(
-                subtitle,
-                color = previewFg.copy(alpha = 0.68f),
-                fontSize = 10.sp,
-                textAlign = TextAlign.Center
-            )
+            Text(subtitle, color = previewFg.copy(alpha = 0.68f), fontSize = 10.sp, textAlign = TextAlign.Center)
         }
         Box(
             modifier = Modifier
                 .height(18.dp)
                 .clip(RoundedCornerShape(50))
                 .background(if (selected) previewFg else Color.Transparent)
-                .border(
-                    1.dp,
-                    previewFg.copy(alpha = if (selected) 1f else 0.22f),
-                    RoundedCornerShape(50)
-                )
+                .border(1.dp, previewFg.copy(alpha = if (selected) 1f else 0.22f), RoundedCornerShape(50))
                 .padding(horizontal = 9.dp),
             contentAlignment = Alignment.Center
         ) {

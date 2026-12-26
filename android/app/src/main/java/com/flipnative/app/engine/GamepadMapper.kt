@@ -2,20 +2,17 @@ package com.flipnative.app.engine
 
 import android.view.KeyEvent
 import com.flipnative.app.model.AppSettings
+import com.flipnative.app.model.RightStickMode
 
-/**
- * Nintendo DS hardware keypad bit positions (active-low: 0 = pressed, 1 = released).
- * Bit 0=A, 1=B, 2=Select, 3=Start, 4=Right, 5=Left, 6=Up, 7=Down, 8=R, 9=L, 10=X, 11=Y
- */
 enum class DsButton(val bit: Int, val label: String) {
     A(0, "A"),
     B(1, "B"),
-    SELECT(2, "SEL"),
+    SELECT(2, "SELECT"),
     START(3, "START"),
-    RIGHT(4, "→"),
-    LEFT(5, "←"),
-    UP(6, "↑"),
-    DOWN(7, "↓"),
+    RIGHT(4, "D-Pad Right"),
+    LEFT(5, "D-Pad Left"),
+    UP(6, "D-Pad Up"),
+    DOWN(7, "D-Pad Down"),
     R(8, "R"),
     L(9, "L"),
     X(10, "X"),
@@ -27,26 +24,40 @@ enum class HotkeyAction {
     CYCLE_LAYOUT,
     FAST_FORWARD,
     QUICK_MENU,
-    MIC_BLOW
+    MIC_BLOW,
+    QUICK_SAVE,
+    QUICK_LOAD,
+    REWIND,
+    CLOSE_LID,
+    SCREENSHOT,
+    TOGGLE_TOUCH
 }
 
 class GamepadMapper {
-    // Active-high pressed bitset internally; converted to active-low 12-bit mask for the core
     private var touchPressedBits = 0
     private var gamepadPressedBits = 0
+    private var globalOverrides: Map<Int, DsButton> = emptyMap()
     private var profileOverrides: Map<Int, DsButton> = emptyMap()
 
-    /** Per-game controller remap loaded from GameProfile.buttonOverrides JSON. */
+    fun setGlobalOverrides(json: String) {
+        globalOverrides = parseOverrideMap(json)
+    }
+
     fun setProfileOverrides(json: String) {
-        if (json.isBlank()) { profileOverrides = emptyMap(); return }
-        profileOverrides = runCatching {
+        profileOverrides = parseOverrideMap(json)
+    }
+
+    private fun parseOverrideMap(json: String): Map<Int, DsButton> {
+        if (json.isBlank()) return emptyMap()
+        return runCatching {
             val obj = org.json.JSONObject(json)
             val map = mutableMapOf<Int, DsButton>()
             val keys = obj.keys()
             while (keys.hasNext()) {
                 val buttonName = keys.next()
                 val dsButton = runCatching { DsButton.valueOf(buttonName) }.getOrNull() ?: continue
-                map[obj.optInt(buttonName, -1)] = dsButton
+                val code = obj.optInt(buttonName, -1)
+                if (code > 0) map[code] = dsButton
             }
             map
         }.getOrDefault(emptyMap())
@@ -68,32 +79,24 @@ class GamepadMapper {
             DsButton.RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
         }
 
-        fun keyForButton(button: DsButton, overridesJson: String): Int {
+        fun keyForButton(button: DsButton, overridesJson: String, globalJson: String = ""): Int {
             if (overridesJson.isNotBlank()) {
                 runCatching {
                     val obj = org.json.JSONObject(overridesJson)
                     if (obj.has(button.name)) return obj.optInt(button.name)
                 }
             }
-            return defaultKeyForButton(button)
-        }
-
-        fun buttonForOverrideKey(keyCode: Int, overridesJson: String): DsButton? {
-            if (overridesJson.isBlank()) return null
-            return runCatching {
-                val obj = org.json.JSONObject(overridesJson)
-                val keys = obj.keys()
-                while (keys.hasNext()) {
-                    val name = keys.next()
-                    if (obj.optInt(name, -1) == keyCode) return DsButton.valueOf(name)
+            if (globalJson.isNotBlank()) {
+                runCatching {
+                    val obj = org.json.JSONObject(globalJson)
+                    if (obj.has(button.name)) return obj.optInt(button.name)
                 }
-                null
-            }.getOrNull()
+            }
+            return defaultKeyForButton(button)
         }
 
         fun withOverride(overridesJson: String, button: DsButton, keyCode: Int): String {
             val obj = runCatching { org.json.JSONObject(overridesJson.ifBlank { "{}" }) }.getOrElse { org.json.JSONObject() }
-            // Remove any previous button bound to this key
             val keys = obj.keys().asSequence().toList()
             for (name in keys) if (obj.optInt(name, -1) == keyCode) obj.remove(name)
             obj.put(button.name, keyCode)
@@ -110,12 +113,19 @@ class GamepadMapper {
         pushMask()
     }
 
-    fun setGamepadAxisDpad(x: Float, y: Float) {
-        val threshold = 0.45f
+    fun setGamepadAxisDpad(x: Float, y: Float, deadzone: Float = 0.35f) {
+        val threshold = deadzone.coerceIn(0.10f, 0.70f)
         setGamepadBit(DsButton.LEFT, x < -threshold)
         setGamepadBit(DsButton.RIGHT, x > threshold)
         setGamepadBit(DsButton.UP, y < -threshold)
         setGamepadBit(DsButton.DOWN, y > threshold)
+        pushMask()
+    }
+
+    fun setAnalogTriggers(lTrigger: Float, rTrigger: Float, enabled: Boolean) {
+        if (!enabled) return
+        setGamepadBit(DsButton.L, lTrigger > 0.45f)
+        setGamepadBit(DsButton.R, rTrigger > 0.45f)
         pushMask()
     }
 
@@ -125,38 +135,34 @@ class GamepadMapper {
         settings: AppSettings,
         onHotkey: (HotkeyAction, Boolean) -> Unit
     ): Boolean {
-        // Check hotkeys first
-        when (keyCode) {
-            settings.hotkeySwapScreens -> {
-                onHotkey(HotkeyAction.SWAP_SCREENS, isDown)
-                return true
-            }
-            settings.hotkeyCycleLayout -> {
-                onHotkey(HotkeyAction.CYCLE_LAYOUT, isDown)
-                return true
-            }
-            settings.hotkeyFastForward -> {
-                onHotkey(HotkeyAction.FAST_FORWARD, isDown)
-                return true
-            }
-            settings.hotkeyQuickMenu -> {
-                onHotkey(HotkeyAction.QUICK_MENU, isDown)
-                return true
-            }
-            settings.hotkeyMicBlow -> {
-                onHotkey(HotkeyAction.MIC_BLOW, isDown)
-                return true
+        if (keyCode != KeyEvent.KEYCODE_UNKNOWN) {
+            when (keyCode) {
+                settings.hotkeySwapScreens -> { onHotkey(HotkeyAction.SWAP_SCREENS, isDown); return true }
+                settings.hotkeyCycleLayout -> { onHotkey(HotkeyAction.CYCLE_LAYOUT, isDown); return true }
+                settings.hotkeyFastForward -> { onHotkey(HotkeyAction.FAST_FORWARD, isDown); return true }
+                settings.hotkeyQuickMenu -> { onHotkey(HotkeyAction.QUICK_MENU, isDown); return true }
+                settings.hotkeyMicBlow -> { onHotkey(HotkeyAction.MIC_BLOW, isDown); return true }
+                settings.hotkeyQuickSave -> { onHotkey(HotkeyAction.QUICK_SAVE, isDown); return true }
+                settings.hotkeyQuickLoad -> { onHotkey(HotkeyAction.QUICK_LOAD, isDown); return true }
+                settings.hotkeyRewind -> { onHotkey(HotkeyAction.REWIND, isDown); return true }
+                settings.hotkeyCloseLid -> { onHotkey(HotkeyAction.CLOSE_LID, isDown); return true }
+                settings.hotkeyScreenshot -> { onHotkey(HotkeyAction.SCREENSHOT, isDown); return true }
+                settings.hotkeyToggleTouch -> { onHotkey(HotkeyAction.TOGGLE_TOUCH, isDown); return true }
             }
         }
 
-        // Per-game overrides take priority over the default mapping
-        profileOverrides[keyCode]?.let { mapped ->
+        // Per-game override -> Global override -> Standard handheld layout
+        (profileOverrides[keyCode] ?: globalOverrides[keyCode])?.let { mapped ->
             setGamepadBit(mapped, isDown)
             pushMask()
             return true
         }
 
-        // Standard Nintendo/Android handheld button mapping
+        if (settings.analogTriggersAsLR) {
+            if (keyCode == KeyEvent.KEYCODE_BUTTON_L2) { setGamepadBit(DsButton.L, isDown); pushMask(); return true }
+            if (keyCode == KeyEvent.KEYCODE_BUTTON_R2) { setGamepadBit(DsButton.R, isDown); pushMask(); return true }
+        }
+
         val mapped = when (keyCode) {
             KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_Z -> DsButton.B
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_X -> DsButton.A
@@ -194,7 +200,6 @@ class GamepadMapper {
 
     private fun pushMask() {
         val combinedPressed = touchPressedBits or gamepadPressedBits
-        // Core SetKeyMask expects active-low bits (0 = pressed, 1 = not pressed)
         val activeLowMask = (0xFFF xor (combinedPressed and 0xFFF))
         FlipNativeBridge.nativeSetKeyMask(activeLowMask)
     }

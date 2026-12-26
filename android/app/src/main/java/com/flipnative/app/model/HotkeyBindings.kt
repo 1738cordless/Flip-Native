@@ -3,25 +3,34 @@ package com.flipnative.app.model
 import android.view.KeyEvent
 import com.flipnative.app.engine.HotkeyAction
 
-/** Read the current controller key code bound to a hotkey action. */
 fun AppSettings.hotkeyFor(action: HotkeyAction): Int = when (action) {
     HotkeyAction.SWAP_SCREENS -> hotkeySwapScreens
     HotkeyAction.CYCLE_LAYOUT -> hotkeyCycleLayout
     HotkeyAction.FAST_FORWARD -> hotkeyFastForward
     HotkeyAction.QUICK_MENU -> hotkeyQuickMenu
     HotkeyAction.MIC_BLOW -> hotkeyMicBlow
+    HotkeyAction.QUICK_SAVE -> hotkeyQuickSave
+    HotkeyAction.QUICK_LOAD -> hotkeyQuickLoad
+    HotkeyAction.REWIND -> hotkeyRewind
+    HotkeyAction.CLOSE_LID -> hotkeyCloseLid
+    HotkeyAction.SCREENSHOT -> hotkeyScreenshot
+    HotkeyAction.TOGGLE_TOUCH -> hotkeyToggleTouch
 }
 
-/** Return a copy of settings with a single hotkey action rebound. */
 fun AppSettings.withHotkey(action: HotkeyAction, keyCode: Int): AppSettings = when (action) {
     HotkeyAction.SWAP_SCREENS -> copy(hotkeySwapScreens = keyCode)
     HotkeyAction.CYCLE_LAYOUT -> copy(hotkeyCycleLayout = keyCode)
     HotkeyAction.FAST_FORWARD -> copy(hotkeyFastForward = keyCode)
     HotkeyAction.QUICK_MENU -> copy(hotkeyQuickMenu = keyCode)
     HotkeyAction.MIC_BLOW -> copy(hotkeyMicBlow = keyCode)
+    HotkeyAction.QUICK_SAVE -> copy(hotkeyQuickSave = keyCode)
+    HotkeyAction.QUICK_LOAD -> copy(hotkeyQuickLoad = keyCode)
+    HotkeyAction.REWIND -> copy(hotkeyRewind = keyCode)
+    HotkeyAction.CLOSE_LID -> copy(hotkeyCloseLid = keyCode)
+    HotkeyAction.SCREENSHOT -> copy(hotkeyScreenshot = keyCode)
+    HotkeyAction.TOGGLE_TOUCH -> copy(hotkeyToggleTouch = keyCode)
 }
 
-/** Restore the stock Flip Native hotkey bindings (R2, L2, R3, HOME/MODE, L3). */
 fun AppSettings.withDefaultHotkeys(): AppSettings {
     val defaults = AppSettings()
     return copy(
@@ -29,12 +38,18 @@ fun AppSettings.withDefaultHotkeys(): AppSettings {
         hotkeyCycleLayout = defaults.hotkeyCycleLayout,
         hotkeyFastForward = defaults.hotkeyFastForward,
         hotkeyQuickMenu = defaults.hotkeyQuickMenu,
-        hotkeyMicBlow = defaults.hotkeyMicBlow
+        hotkeyMicBlow = defaults.hotkeyMicBlow,
+        hotkeyQuickSave = defaults.hotkeyQuickSave,
+        hotkeyQuickLoad = defaults.hotkeyQuickLoad,
+        hotkeyRewind = defaults.hotkeyRewind,
+        hotkeyCloseLid = defaults.hotkeyCloseLid,
+        hotkeyScreenshot = defaults.hotkeyScreenshot,
+        hotkeyToggleTouch = defaults.hotkeyToggleTouch
     )
 }
 
-/** Human-friendly controller button name for a key code. */
 fun keyCodeDisplayName(keyCode: Int): String = when (keyCode) {
+    KeyEvent.KEYCODE_UNKNOWN, 0 -> "UNBOUND"
     KeyEvent.KEYCODE_BUTTON_A -> "A"
     KeyEvent.KEYCODE_BUTTON_B -> "B"
     KeyEvent.KEYCODE_BUTTON_X -> "X"
@@ -62,7 +77,6 @@ fun keyCodeDisplayName(keyCode: Int): String = when (keyCode) {
     else -> KeyEvent.keyCodeToString(keyCode).removePrefix("KEYCODE_").replace('_', ' ')
 }
 
-/** Action metadata shown by the mapping UI. */
 data class HotkeyDescriptor(
     val action: HotkeyAction,
     val title: String,
@@ -70,9 +84,15 @@ data class HotkeyDescriptor(
 )
 
 val HOTKEY_DESCRIPTORS = listOf(
+    HotkeyDescriptor(HotkeyAction.QUICK_MENU, "In-Game Menu", "Open or close the in-game pause popup (also Back)"),
     HotkeyDescriptor(HotkeyAction.SWAP_SCREENS, "Swap Screens", "Flip the top and bottom screens instantly"),
-    HotkeyDescriptor(HotkeyAction.CYCLE_LAYOUT, "Cycle Screen Layout", "Step through single-screen layouts"),
-    HotkeyDescriptor(HotkeyAction.FAST_FORWARD, "Fast Forward", "Toggle 3× fast forward while held or pressed"),
+    HotkeyDescriptor(HotkeyAction.CYCLE_LAYOUT, "Cycle Screen Layout", "Step through single-screen layout presets"),
+    HotkeyDescriptor(HotkeyAction.FAST_FORWARD, "Fast Forward", "Speed up gameplay while held or toggled"),
     HotkeyDescriptor(HotkeyAction.MIC_BLOW, "Blow Microphone", "Hold to blow into the DS microphone"),
-    HotkeyDescriptor(HotkeyAction.QUICK_MENU, "Quick Menu", "Open the in-game quick menu (also Back)")
+    HotkeyDescriptor(HotkeyAction.QUICK_SAVE, "Quick Save State", "Save immediately to the Quick Save slot"),
+    HotkeyDescriptor(HotkeyAction.QUICK_LOAD, "Quick Load State", "Restore immediately from the Quick Save slot"),
+    HotkeyDescriptor(HotkeyAction.REWIND, "Rewind Gameplay", "Step back ~1.5 seconds using the rewind buffer"),
+    HotkeyDescriptor(HotkeyAction.CLOSE_LID, "Close / Open Lid", "Toggle DS clamshell sleep mode"),
+    HotkeyDescriptor(HotkeyAction.SCREENSHOT, "Take Screenshot", "Capture both DS screens to Pictures/Flip Native"),
+    HotkeyDescriptor(HotkeyAction.TOGGLE_TOUCH, "Toggle Touch Controls", "Show or hide on-screen buttons on the fly")
 )

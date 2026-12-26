@@ -8,17 +8,17 @@ import android.view.Display
 import android.view.MotionEvent
 import android.widget.FrameLayout
 import com.flipnative.app.data.LogManager
+import com.flipnative.app.model.ExternalDisplayMode
+import com.flipnative.app.model.TextureFilterMode
 
-/**
- * Secondary display Presentation for dual-screen Android handhelds
- * (e.g. AYN Thor, Ayaneo Pocket DS, Surface Duo, LG Dual Screen).
- * Renders the Bottom DS Touch Screen natively on Display 1 and forwards stylus touch directly!
- */
 class DualScreenPresentation(
     outerContext: Context,
     display: Display,
     private val session: FlipSessionController,
-    private val shaderSource: String
+    private val shaderSource: String,
+    private val mode: ExternalDisplayMode = ExternalDisplayMode.SECOND_SCREEN,
+    private val integerScale: Boolean = false,
+    private val textureFilter: TextureFilterMode = TextureFilterMode.SHARP
 ) : Presentation(outerContext, display) {
 
     private var glView: GLSurfaceView? = null
@@ -27,8 +27,16 @@ class DualScreenPresentation(
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val r = DsScreenRenderer(session, SingleDisplayRole.BOTTOM_ONLY).apply {
+        val role = when (mode) {
+            ExternalDisplayMode.CLONE -> SingleDisplayRole.DUAL_PANEL
+            ExternalDisplayMode.TOP_ONLY -> SingleDisplayRole.TOP_ONLY
+            ExternalDisplayMode.BOTTOM_ONLY, ExternalDisplayMode.SECOND_SCREEN -> SingleDisplayRole.BOTTOM_ONLY
+            ExternalDisplayMode.OFF -> SingleDisplayRole.BOTTOM_ONLY
+        }
+        val r = DsScreenRenderer(session, role).apply {
             setFragmentShaderSource(shaderSource)
+            integerScaling = integerScale
+            this.textureFilter = textureFilter
         }
         renderer = r
 
@@ -57,7 +65,7 @@ class DualScreenPresentation(
         frameListener = listener
         session.addFrameListener(listener)
         setContentView(FrameLayout(context).apply { addView(view) })
-        LogManager.i("DualScreen", "Presentation active on secondary display '${display.name}' (id=${display.displayId})")
+        LogManager.i("DualScreen", "Presentation active on '${display.name}' (mode=${mode.id})")
     }
 
     fun setSwapped(swapped: Boolean) {
@@ -67,6 +75,11 @@ class DualScreenPresentation(
 
     fun updateShader(glsl: String) {
         renderer?.setFragmentShaderSource(glsl)
+        glView?.requestRender()
+    }
+
+    fun updateFilter(filter: TextureFilterMode) {
+        renderer?.updateFilter(filter)
         glView?.requestRender()
     }
 

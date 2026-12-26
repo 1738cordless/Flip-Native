@@ -136,12 +136,12 @@ object BackupManager {
 
     fun exportGameStates(
         libraryRepo: LibraryRepository,
-        buildFolderName: String,
+        fileKey: String,
         output: OutputStream
     ): Int {
         var count = 0
         ZipOutputStream(output.buffered()).use { zip ->
-            val prefix = "${buildFolderName}_"
+            val prefix = "${fileKey}_"
             libraryRepo.statesRootDir.listFiles()?.filter {
                 it.isFile && it.name.startsWith(prefix) && (it.name.endsWith(".fnstate") || it.name.endsWith(".png"))
             }?.forEach { file ->
@@ -156,11 +156,11 @@ object BackupManager {
 
     fun importGameStates(
         libraryRepo: LibraryRepository,
-        buildFolderName: String,
+        fileKey: String,
         input: InputStream
     ): Int {
         var count = 0
-        val prefix = "${buildFolderName}_"
+        val prefix = "${fileKey}_"
         ZipInputStream(BufferedInputStream(input)).use { zip ->
             var entry: ZipEntry? = zip.nextEntry
             while (entry != null) {

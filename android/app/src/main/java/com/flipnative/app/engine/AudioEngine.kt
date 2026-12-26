@@ -1,25 +1,22 @@
 package com.flipnative.app.engine
 
 import android.media.AudioAttributes
-import android.os.Process as AndroidProcess
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Process as AndroidProcess
+import com.flipnative.app.model.AudioLatencyLevel
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.LockSupport
 
 /**
- * Zero-crackle, low-latency Flip Native Audio Engine.
- * Uses a dedicated high-priority consumer thread with a 4096-frame (~85ms) circular PCM ring buffer
- * writing via AudioTrack.WRITE_BLOCKING so audio never drops samples, never pops on pause/underrun,
- * and never stalls the native DS emulation thread.
+ * Low-latency Flip Native Audio Engine with live volume, mute, and configurable latency.
  */
 class AudioEngine {
     companion object {
         private const val SAMPLE_RATE = 48000
-        // 8192 stereo frames = 16384 shorts (~170ms jitter buffer), power-of-two for bitmask wrapping
-        private const val RING_CAPACITY_SHORTS = 8192 * 2
+        private const val RING_CAPACITY_SHORTS = 16384 * 2 // 16384 stereo frames (~340ms max)
         private const val RING_MASK = RING_CAPACITY_SHORTS - 1
-        private const val CHUNK_SHORTS = 1024 // 512 stereo frames (~10.6ms per write)
+        private const val CHUNK_SHORTS = 1024
     }
 
     private val ring = ShortArray(RING_CAPACITY_SHORTS)
@@ -27,11 +24,29 @@ class AudioEngine {
     @Volatile private var writePos = 0
     private val running = AtomicBoolean(false)
     private val paused = AtomicBoolean(false)
+    @Volatile private var muted = false
+    @Volatile private var masterVolume = 1.0f
 
     private var track: AudioTrack? = null
     private var audioThread: Thread? = null
 
-    fun start() {
+    fun setMuted(isMuted: Boolean) {
+        muted = isMuted
+        if (isMuted) clearBuffer()
+        applyTrackGain()
+    }
+
+    fun setVolume(vol: Float) {
+        masterVolume = vol.coerceIn(0f, 1f)
+        applyTrackGain()
+    }
+
+    private fun applyTrackGain() {
+        val gain = if (muted) 0f else masterVolume
+        runCatching { track?.setVolume(gain) }
+    }
+
+    fun start(latency: AudioLatencyLevel = AudioLatencyLevel.MEDIUM) {
         if (running.getAndSet(true)) return
         readPos = 0
         writePos = 0
@@ -57,12 +72,16 @@ class AudioEngine {
                     .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                     .build()
             )
-            .setBufferSizeInBytes(minBuf * 3)
+            .setBufferSizeInBytes(minBuf * latency.bufferMultiplier.coerceIn(2, 6))
             .setTransferMode(AudioTrack.MODE_STREAM)
-            .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+            .setPerformanceMode(
+                if (latency == AudioLatencyLevel.LOW) AudioTrack.PERFORMANCE_MODE_LOW_LATENCY
+                else AudioTrack.PERFORMANCE_MODE_NONE
+            )
             .build()
 
         track = at
+        applyTrackGain()
         at.play()
 
         audioThread = Thread({
@@ -72,7 +91,7 @@ class AudioEngine {
             var lastR: Short = 0
 
             while (running.get()) {
-                if (paused.get()) {
+                if (paused.get() || muted) {
                     LockSupport.parkNanos(8_000_000L)
                     continue
                 }
@@ -89,7 +108,6 @@ class AudioEngine {
                     lastR = outChunk[CHUNK_SHORTS - 1]
                     at.write(outChunk, 0, CHUNK_SHORTS, AudioTrack.WRITE_BLOCKING)
                 } else if (avail >= 2) {
-                    // Drain partial samples + smooth decay to zero to prevent any pop
                     val toRead = (avail and 1.inv()).coerceAtMost(CHUNK_SHORTS)
                     var r = readPos
                     for (i in 0 until toRead) {
@@ -101,7 +119,6 @@ class AudioEngine {
                         lastL = outChunk[toRead - 2]
                         lastR = outChunk[toRead - 1]
                     }
-                    // Smooth exponential fade-out into silence for remaining samples
                     var curL = lastL.toInt()
                     var curR = lastR.toInt()
                     for (i in toRead until CHUNK_SHORTS step 2) {
@@ -114,7 +131,6 @@ class AudioEngine {
                     lastR = curR.toShort()
                     at.write(outChunk, 0, CHUNK_SHORTS, AudioTrack.WRITE_BLOCKING)
                 } else {
-                    // Brief wait for producer without spinning
                     LockSupport.parkNanos(2_000_000L)
                 }
             }
@@ -139,10 +155,9 @@ class AudioEngine {
     }
 
     fun writePcm(pcmStereo: ShortArray, frameCount: Int) {
-        if (!running.get() || paused.get() || frameCount <= 0) return
+        if (!running.get() || paused.get() || muted || frameCount <= 0) return
         val shorts = (frameCount * 2).coerceAtMost(pcmStereo.size)
 
-        // If buffer would overflow (>85ms behind), advance readPos smoothly to keep low latency
         val free = (RING_CAPACITY_SHORTS - 2) - availableShorts()
         if (shorts > free) {
             val drop = ((shorts - free) + 1) and 1.inv()

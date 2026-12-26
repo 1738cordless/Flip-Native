@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -6,12 +7,10 @@
 #include "FlipCoreEngine.h"
 #include "FlipLogger.h"
 #include "NdsRomAnalyzer.h"
-#include "StaticAot/StaticAotRuntime.h"
-
-#include <cstdint>
 
 namespace melonDS::Platform {
 void SetFlipMicSource(int mode);
+void SetFlipMicGain(float gain);
 void PushFlipMicPcm(const int16_t* samples, int count);
 }
 
@@ -34,9 +33,16 @@ JNIEXPORT jboolean JNICALL
 Java_com_flipnative_app_engine_FlipNativeBridge_nativeStartGame(
     JNIEnv* env, jobject,
     jstring jRomPath,
+    jint romFd,
+    jlong romSize,
     jstring jSavePath,
     jstring jDataDir,
     jstring jPlayerName,
+    jint firmwareLanguage,
+    jint firmwareColor,
+    jint birthdayMonth,
+    jint birthdayDay,
+    jstring jFirmwareMessage,
     jboolean jitEnabled,
     jint jitMaxBlockSize,
     jboolean jitBranchOpt,
@@ -44,79 +50,75 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeStartGame(
     jboolean jitFastMemory,
     jboolean threaded3D,
     jint audioInterp,
+    jint audioBitDepth,
     jboolean useDsiMode,
+    jboolean useUserBios,
+    jboolean bootViaFirmware,
+    jstring jBios9Path,
+    jstring jBios7Path,
+    jstring jFirmwarePath,
+    jstring jDsiBios9Path,
+    jstring jDsiBios7Path,
+    jstring jDsiFirmwarePath,
+    jstring jDsiNandPath,
+    jint slot2Addon,
+    jlong rtcOffsetSeconds,
     jboolean cheatsEnabled,
     jstring jCheatText,
-    jint micSource
+    jint micSource,
+    jfloat micGain
 ) {
     if (!gEngine) {
         gEngine = std::make_unique<flip::FlipCoreEngine>();
     }
     flip::CoreLaunchConfig cfg;
     cfg.romPath = JStringToStd(env, jRomPath);
+    cfg.romFd = static_cast<int>(romFd);
+    cfg.romSizeHint = static_cast<long long>(romSize);
     cfg.savePath = JStringToStd(env, jSavePath);
     cfg.dataDir = JStringToStd(env, jDataDir);
     cfg.playerName = JStringToStd(env, jPlayerName);
+    cfg.firmwareLanguage = static_cast<int>(firmwareLanguage);
+    cfg.firmwareColor = static_cast<int>(firmwareColor);
+    cfg.birthdayMonth = static_cast<int>(birthdayMonth);
+    cfg.birthdayDay = static_cast<int>(birthdayDay);
+    cfg.firmwareMessage = JStringToStd(env, jFirmwareMessage);
     cfg.jitEnabled = jitEnabled == JNI_TRUE;
-    cfg.jitMaxBlockSize = jitMaxBlockSize;
+    cfg.jitMaxBlockSize = static_cast<int>(jitMaxBlockSize);
     cfg.jitBranchOpt = jitBranchOpt == JNI_TRUE;
     cfg.jitLiteralOpt = jitLiteralOpt == JNI_TRUE;
     cfg.jitFastMemory = jitFastMemory == JNI_TRUE;
     cfg.threaded3D = threaded3D == JNI_TRUE;
-    cfg.audioInterpolation = audioInterp;
+    cfg.audioInterpolation = static_cast<int>(audioInterp);
+    cfg.audioBitDepth = static_cast<int>(audioBitDepth);
     cfg.useDsiMode = useDsiMode == JNI_TRUE;
+    cfg.useUserBios = useUserBios == JNI_TRUE;
+    cfg.bootViaFirmware = bootViaFirmware == JNI_TRUE;
+    cfg.bios9Path = JStringToStd(env, jBios9Path);
+    cfg.bios7Path = JStringToStd(env, jBios7Path);
+    cfg.firmwarePath = JStringToStd(env, jFirmwarePath);
+    cfg.dsiBios9Path = JStringToStd(env, jDsiBios9Path);
+    cfg.dsiBios7Path = JStringToStd(env, jDsiBios7Path);
+    cfg.dsiFirmwarePath = JStringToStd(env, jDsiFirmwarePath);
+    cfg.dsiNandPath = JStringToStd(env, jDsiNandPath);
+    cfg.slot2Addon = static_cast<int>(slot2Addon);
+    cfg.rtcOffsetSeconds = static_cast<long long>(rtcOffsetSeconds);
     cfg.cheatsEnabled = cheatsEnabled == JNI_TRUE;
     cfg.cheatText = JStringToStd(env, jCheatText);
-    cfg.micSource = micSource;
+    cfg.micSource = static_cast<int>(micSource);
+    cfg.micGain = static_cast<float>(micGain);
     return gEngine->LoadAndStart(cfg) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_flipnative_app_engine_FlipNativeBridge_nativeStartGameFd(
-    JNIEnv* env, jobject,
-    jint romFd,
-    jlong romSize,
-    jint aotFd,
-    jlong aotSize,
-    jstring jSavePath,
-    jstring jDataDir,
-    jstring jPlayerName,
-    jboolean jitEnabled,
-    jint jitMaxBlockSize,
-    jboolean jitBranchOpt,
-    jboolean jitLiteralOpt,
-    jboolean jitFastMemory,
-    jboolean threaded3D,
-    jint audioInterp,
-    jboolean useDsiMode,
-    jboolean cheatsEnabled,
-    jstring jCheatText,
-    jint micSource
-) {
-    if (!gEngine) {
-        gEngine = std::make_unique<flip::FlipCoreEngine>();
-    }
-    flip::CoreLaunchConfig cfg;
-    cfg.romPath = "game.nds";
-    cfg.romFd = romFd;
-    cfg.romSizeHint = romSize;
-    cfg.aotFd = aotFd;
-    cfg.aotSizeHint = aotSize;
-    cfg.savePath = JStringToStd(env, jSavePath);
-    cfg.dataDir = JStringToStd(env, jDataDir);
-    cfg.playerName = JStringToStd(env, jPlayerName);
-    cfg.jitEnabled = jitEnabled == JNI_TRUE;
-    cfg.jitMaxBlockSize = jitMaxBlockSize;
-    cfg.jitBranchOpt = jitBranchOpt == JNI_TRUE;
-    cfg.jitLiteralOpt = jitLiteralOpt == JNI_TRUE;
-    cfg.jitFastMemory = jitFastMemory == JNI_TRUE;
-    cfg.threaded3D = threaded3D == JNI_TRUE;
-    cfg.audioInterpolation = audioInterp;
-    cfg.useDsiMode = useDsiMode == JNI_TRUE;
-    cfg.cheatsEnabled = cheatsEnabled == JNI_TRUE;
-    cfg.cheatText = JStringToStd(env, jCheatText);
-    cfg.micSource = micSource;
-    return gEngine->LoadAndStart(cfg) ? JNI_TRUE : JNI_FALSE;
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeResetGame(JNIEnv*, jobject) {
+    if (!gEngine) return JNI_FALSE;
+    return gEngine->Reset() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeStopGame(JNIEnv*, jobject) {
+    if (gEngine) gEngine->Stop();
 }
 
 JNIEXPORT void JNICALL
@@ -126,8 +128,25 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeSetCheats(
 }
 
 JNIEXPORT void JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeSetThreaded3D(
+    JNIEnv*, jobject, jboolean threaded) {
+    if (gEngine) gEngine->SetThreaded3D(threaded == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeSetAudioSettings(
+    JNIEnv*, jobject, jint interpolation, jint bitDepth) {
+    if (gEngine) gEngine->SetAudioSettings(static_cast<int>(interpolation), static_cast<int>(bitDepth));
+}
+
+JNIEXPORT void JNICALL
 Java_com_flipnative_app_engine_FlipNativeBridge_nativeSetMicSource(JNIEnv*, jobject, jint mode) {
     melonDS::Platform::SetFlipMicSource(static_cast<int>(mode));
+}
+
+JNIEXPORT void JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeSetMicGain(JNIEnv*, jobject, jfloat gain) {
+    melonDS::Platform::SetFlipMicGain(static_cast<float>(gain));
 }
 
 JNIEXPORT void JNICALL
@@ -139,13 +158,6 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativePushMicPcm(JNIEnv* env, jo
     if (ptr) {
         melonDS::Platform::PushFlipMicPcm(reinterpret_cast<const int16_t*>(ptr), static_cast<int>(count));
         env->ReleaseShortArrayElements(jSamples, ptr, JNI_ABORT);
-    }
-}
-
-JNIEXPORT void JNICALL
-Java_com_flipnative_app_engine_FlipNativeBridge_nativeStopGame(JNIEnv*, jobject) {
-    if (gEngine) {
-        gEngine->Stop();
     }
 }
 
@@ -163,8 +175,6 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeRunFrameDirect(
     auto* botPtr = jBottomDirectBuf ? static_cast<uint32_t*>(env->GetDirectBufferAddress(jBottomDirectBuf)) : nullptr;
     const jsize audShorts = jAudioPcm ? env->GetArrayLength(jAudioPcm) : 0;
     const jsize audCap = audShorts / 2;
-    // Small stack scratch avoids pinning/copying the full 16 KB Java array every frame; only the
-    // valid stereo frames produced this tick are copied back via SetShortArrayRegion.
     int16_t audioScratch[4096 * 2];
     int16_t* audPtr = (jAudioPcm && audCap > 0) ? audioScratch : nullptr;
     const int scratchCap = (audPtr != nullptr) ? (audCap < 4096 ? audCap : 4096) : 0;
@@ -185,22 +195,6 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeRunFrameDirect(
         env->SetShortArrayRegion(jAudioPcm, 0, clamped, audioScratch);
     }
     return ok ? framesRead : -1;
-}
-
-JNIEXPORT jintArray JNICALL
-Java_com_flipnative_app_engine_FlipNativeBridge_nativeGetAotCoverage(JNIEnv* env, jobject) {
-    jint vals[3] = {0, 0, 0};
-    if (gEngine) {
-        auto v = gEngine->GetAotCoverage();
-        if (v.size() >= 3) {
-            vals[0] = v[0];
-            vals[1] = v[1];
-            vals[2] = v[2];
-        }
-    }
-    jintArray out = env->NewIntArray(3);
-    if (out) env->SetIntArrayRegion(out, 0, 3, vals);
-    return out;
 }
 
 JNIEXPORT void JNICALL
@@ -228,45 +222,9 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeSetMicBlow(JNIEnv*, jobjec
     if (gEngine) gEngine->SetMicBlow(active == JNI_TRUE);
 }
 
-JNIEXPORT void JNICALL
-Java_com_flipnative_app_engine_FlipNativeBridge_nativeSetStaticAotEnabled(JNIEnv*, jobject, jboolean enabled) {
-    flip::SetStaticAotEnabled(enabled == JNI_TRUE);
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_flipnative_app_engine_FlipNativeBridge_nativeIsStaticAotEnabled(JNIEnv*, jobject) {
-    return flip::staticaot::IsStaticAotEnabled() ? JNI_TRUE : JNI_FALSE;
-}
-
-// Experimental static core diagnostics. Returns 12 longs:
-//   0 enabled (0/1), 1 executions, 2 compilations, 3 attempts,
-//   4 fallbacks, 5 unsupported, 6 boundary checkpoints, 7 memory operations,
-//   8 cache blocks, 9 cache bytes, 10 cache evictions, 11 cache invalidations.
-JNIEXPORT jlongArray JNICALL
-Java_com_flipnative_app_engine_FlipNativeBridge_nativeGetStaticAotStats(JNIEnv* env, jobject) {
-    const flip::staticaot::StaticAotStatsSnapshot s = flip::staticaot::StaticGetStats();
-    jlong vals[12] = {
-        s.enabled ? 1 : 0,
-        static_cast<jlong>(s.executions),
-        static_cast<jlong>(s.compilations),
-        static_cast<jlong>(s.attempts),
-        static_cast<jlong>(s.fallbacks),
-        static_cast<jlong>(s.unsupported),
-        static_cast<jlong>(s.checkpoints),
-        static_cast<jlong>(s.memoryOperations),
-        static_cast<jlong>(s.cacheBlocks),
-        static_cast<jlong>(s.cacheBytes),
-        static_cast<jlong>(s.cacheEvictions),
-        static_cast<jlong>(s.cacheInvalidations),
-    };
-    jlongArray out = env->NewLongArray(12);
-    if (out) env->SetLongArrayRegion(out, 0, 12, vals);
-    return out;
-}
-
-JNIEXPORT void JNICALL
-Java_com_flipnative_app_engine_FlipNativeBridge_nativeResetStaticAotStats(JNIEnv*, jobject) {
-    flip::staticaot::ResetStaticAotStats();
+JNIEXPORT jint JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativePollRumbleMs(JNIEnv*, jobject) {
+    return gEngine ? static_cast<jint>(gEngine->PollRumbleMs()) : 0;
 }
 
 JNIEXPORT jboolean JNICALL
@@ -279,6 +237,31 @@ JNIEXPORT jboolean JNICALL
 Java_com_flipnative_app_engine_FlipNativeBridge_nativeLoadState(JNIEnv* env, jobject, jstring jPath) {
     if (!gEngine) return JNI_FALSE;
     return gEngine->LoadState(JStringToStd(env, jPath)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeSaveStateMemory(JNIEnv* env, jobject) {
+    if (!gEngine) return nullptr;
+    std::vector<uint8_t> bytes;
+    if (!gEngine->SaveStateToMemory(bytes) || bytes.empty()) return nullptr;
+    jbyteArray out = env->NewByteArray(static_cast<jsize>(bytes.size()));
+    if (out) {
+        env->SetByteArrayRegion(out, 0, static_cast<jsize>(bytes.size()),
+                                reinterpret_cast<const jbyte*>(bytes.data()));
+    }
+    return out;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_flipnative_app_engine_FlipNativeBridge_nativeLoadStateMemory(JNIEnv* env, jobject, jbyteArray jBytes) {
+    if (!gEngine || !jBytes) return JNI_FALSE;
+    jsize len = env->GetArrayLength(jBytes);
+    if (len <= 0) return JNI_FALSE;
+    jbyte* ptr = env->GetByteArrayElements(jBytes, nullptr);
+    if (!ptr) return JNI_FALSE;
+    bool ok = gEngine->LoadStateFromMemory(reinterpret_cast<const uint8_t*>(ptr), static_cast<size_t>(len));
+    env->ReleaseByteArrayElements(jBytes, ptr, JNI_ABORT);
+    return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jdouble JNICALL
@@ -298,38 +281,6 @@ Java_com_flipnative_app_engine_FlipNativeBridge_nativeExtractIcon(JNIEnv* env, j
                                reinterpret_cast<const jint*>(pixels.data()));
     }
     return out;
-}
-
-JNIEXPORT jstring JNICALL
-Java_com_flipnative_app_engine_FlipNativeBridge_nativeCompileBuild(
-    JNIEnv* env, jobject,
-    jstring jRomPath,
-    jstring jBuildDir,
-    jstring jCleanTitle,
-    jstring jShaderProfile,
-    jint jSafRomFd,
-    jint jSafAotFd,
-    jint jSafManifestFd
-) {
-    auto res = flip::NdsRomAnalyzer::CompileNativeBuild(
-        JStringToStd(env, jRomPath),
-        JStringToStd(env, jBuildDir),
-        JStringToStd(env, jCleanTitle),
-        JStringToStd(env, jShaderProfile),
-        static_cast<int>(jSafRomFd),
-        static_cast<int>(jSafAotFd),
-        static_cast<int>(jSafManifestFd)
-    );
-    std::string summary;
-    if (res.success) {
-        char buf[256];
-        snprintf(buf, sizeof(buf), "OK|%s|%u|%u|%08X",
-                 res.gameCode.c_str(), res.arm9BlockCount, res.arm7BlockCount, res.romCrc32);
-        summary = buf;
-    } else {
-        summary = "ERR|" + res.errorMessage;
-    }
-    return env->NewStringUTF(summary.c_str());
 }
 
 JNIEXPORT jstring JNICALL

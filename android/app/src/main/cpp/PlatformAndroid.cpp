@@ -45,6 +45,7 @@ struct DynamicLibrary {
 static std::string gLocalDataDir;
 static std::atomic<bool> gMicBlowActive{false};
 static std::atomic<int> gMicSourceMode{1}; // 0=off, 1=blow, 2=device mic
+static std::atomic<float> gMicGain{1.0f};
 static std::mutex gMicQueueMutex;
 static std::deque<s16> gMicQueue;
 static uint32_t gMicNoiseSeed = 0x1337C0DE;
@@ -55,6 +56,12 @@ void SetFlipLocalDataDir(const std::string& dir) {
 
 void SetFlipMicBlow(bool active) {
     gMicBlowActive.store(active, std::memory_order_relaxed);
+}
+
+void SetFlipMicGain(float gain) {
+    if (gain < 0.1f) gain = 0.1f;
+    if (gain > 4.0f) gain = 4.0f;
+    gMicGain.store(gain, std::memory_order_relaxed);
 }
 
 void SetFlipMicSource(int mode) {
@@ -382,10 +389,14 @@ int Mic_ReadInput(s16* data, int maxlength, void*) {
     const int mode = gMicSourceMode.load(std::memory_order_relaxed);
     if (mode == 2) {
         int produced = 0;
+        const float gain = gMicGain.load(std::memory_order_relaxed);
         {
             std::lock_guard<std::mutex> lock(gMicQueueMutex);
             while (produced < maxlength && !gMicQueue.empty()) {
-                data[produced++] = gMicQueue.front();
+                float scaled = static_cast<float>(gMicQueue.front()) * gain;
+                if (scaled > 32767.0f) scaled = 32767.0f;
+                if (scaled < -32768.0f) scaled = -32768.0f;
+                data[produced++] = static_cast<s16>(scaled);
                 gMicQueue.pop_front();
             }
         }
@@ -412,8 +423,16 @@ bool AAC_Configure(AACDecoder*, int, int) { return false; }
 bool AAC_DecodeFrame(AACDecoder*, const void*, int, void*, int) { return false; }
 
 bool Addon_KeyDown(KeyType, void*) { return false; }
-void Addon_RumbleStart(u32, void*) {}
-void Addon_RumbleStop(void*) {}
+void Addon_RumbleStart(u32 len, void* userdata) {
+    if (userdata) {
+        static_cast<flip::FlipCoreEngine*>(userdata)->OnRumbleStart(len);
+    }
+}
+void Addon_RumbleStop(void* userdata) {
+    if (userdata) {
+        static_cast<flip::FlipCoreEngine*>(userdata)->OnRumbleStop();
+    }
+}
 float Addon_MotionQuery(MotionQueryType, void*) { return 0.0f; }
 
 DynamicLibrary* DynamicLibrary_Load(const char* lib) {

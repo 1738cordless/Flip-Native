@@ -2,12 +2,10 @@ package com.flipnative.app.engine
 
 import android.graphics.Bitmap
 import com.flipnative.app.data.LogManager
-import com.flipnative.app.data.StaticCoreDiagnostics
-import com.flipnative.app.data.StaticCoreStats
-import com.flipnative.app.model.BatteryPerfMode
-import com.flipnative.app.model.GameEntry
+import com.flipnative.app.model.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.ArrayDeque
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -17,21 +15,38 @@ data class SessionTelemetry(
     val fps: Float = 0f,
     val frameMs: Double = 0.0,
     val fastForward: Boolean = false,
-    val paused: Boolean = false
+    val slowMotion: Boolean = false,
+    val paused: Boolean = false,
+    val rewindDepth: Int = 0
 )
 
 /**
- * High-efficiency Flip Native execution loop:
- * - Zero-copy Direct ByteBuffers (eliminates ~24 MB/s JNI array copies & CPU swizzle loops)
- * - Exact DS 59.8261 Hz sub-millisecond LockSupport.parkNanos pacing (zero busy-spin battery drain)
- * - On-demand frame-ready notifications driving GLSurfaceView RENDERMODE_WHEN_DIRTY (50%+ GPU savings on 120Hz OLEDs)
- * - Smart Fast-Forward frame skipping (3x-4x speed without saturating GPU)
+ * Pure Nintendo DS / DSi Emulation Session Controller:
+ * - Zero-copy Direct ByteBuffers (256x192 top + bottom)
+ * - Exact DS 59.8261 Hz sub-millisecond pacing with Battery Smart / Balanced / Max Perf modes
+ * - Frameskip (Off / Auto / Manual), Fast-Forward speed caps, Slow Motion (0.5x)
+ * - Rolling in-memory Rewind buffer (snapshots every ~1.5s, up to 20 steps)
+ * - Live audio volume, mute, interpolation, bit depth, and latency controls
+ * - Slot-2 Rumble Pak pulse polling callback
  */
 class FlipSessionController {
+    companion object {
+        private const val MAX_REWIND_SNAPSHOTS = 20
+        private const val REWIND_CAPTURE_INTERVAL_MS = 1500L
+    }
+
     private val running = AtomicBoolean(false)
     private val paused = AtomicBoolean(false)
     private val fastForward = AtomicBoolean(false)
-    @Volatile private var ffSpeedCap = 0
+    private val slowMotion = AtomicBoolean(false)
+    private val hasFirstNonBlackFrame = AtomicBoolean(false)
+
+    @Volatile private var ffSpeedCap = 3
+    @Volatile private var frameskipMode = FrameskipMode.OFF
+    @Volatile private var frameskipValue = 1
+    @Volatile private var rewindEnabled = true
+    @Volatile private var onRumblePulse: ((Int) -> Unit)? = null
+
     private val telemetryRef = AtomicReference(SessionTelemetry())
 
     private val frameLock = Any()
@@ -42,10 +57,19 @@ class FlipSessionController {
     private var botBack: ByteBuffer = ByteBuffer.allocateDirect(frameBytes).order(ByteOrder.nativeOrder())
     private val audioPcm = ShortArray(4096 * 2)
 
+    private val rewindLock = Any()
+    private val rewindBuffer = ArrayDeque<ByteArray>(MAX_REWIND_SNAPSHOTS + 2)
+    private val rewindPendingRequest = AtomicBoolean(false)
+
     private val frameListeners = CopyOnWriteArrayList<() -> Unit>()
     private val audioEngine = AudioEngine()
     @Volatile private var frameSequence: Long = 0L
+    @Volatile private var sessionStartedAtMs: Long = 0L
     private var workerThread: Thread? = null
+
+    fun setRumbleListener(listener: ((Int) -> Unit)?) {
+        onRumblePulse = listener
+    }
 
     fun addFrameListener(listener: () -> Unit) {
         frameListeners.addIfAbsent(listener)
@@ -59,14 +83,11 @@ class FlipSessionController {
     fun isRunning(): Boolean = running.get()
     fun isPaused(): Boolean = paused.get()
     fun isFastForward(): Boolean = fastForward.get()
+    fun isSlowMotion(): Boolean = slowMotion.get()
+    fun hasReceivedVideoFrame(): Boolean = hasFirstNonBlackFrame.get()
     fun currentFrameSequence(): Long = frameSequence
-    fun aotCoverage(): IntArray = runCatching { FlipNativeBridge.nativeGetAotCoverage() }.getOrNull() ?: intArrayOf(0, 0, 0)
-
-    /** Experimental static core diagnostics snapshot (never throws). */
-    fun staticCoreStats(): StaticCoreStats = StaticCoreDiagnostics.read()
-    /** Null when the packaged native library does not expose static-core stats. */
-    fun staticCoreStatsOrNull(): StaticCoreStats? = StaticCoreDiagnostics.readOrNull()
-    fun resetStaticCoreStats() = StaticCoreDiagnostics.reset()
+    fun sessionElapsedSeconds(): Long =
+        if (sessionStartedAtMs > 0L) ((System.currentTimeMillis() - sessionStartedAtMs) / 1000L).coerceAtLeast(0L) else 0L
 
     fun setPaused(p: Boolean) {
         paused.set(p)
@@ -80,109 +101,195 @@ class FlipSessionController {
         return next
     }
 
+    fun setFastForward(enabled: Boolean) {
+        if (enabled) slowMotion.set(false)
+        val prev = fastForward.getAndSet(enabled)
+        if (enabled && !prev) audioEngine.clearBuffer()
+        telemetryRef.set(telemetryRef.get().copy(fastForward = enabled, slowMotion = slowMotion.get()))
+    }
+
+    fun toggleSlowMotion(): Boolean {
+        val next = !slowMotion.get()
+        if (next) fastForward.set(false)
+        slowMotion.set(next)
+        telemetryRef.set(telemetryRef.get().copy(slowMotion = next, fastForward = fastForward.get()))
+        return next
+    }
+
     fun setFastForwardCap(cap: Int) {
         ffSpeedCap = cap.coerceAtLeast(0)
+    }
+
+    fun setFrameskip(mode: FrameskipMode, value: Int) {
+        frameskipMode = mode
+        frameskipValue = value.coerceIn(1, 9)
+    }
+
+    fun setRewindEnabled(enabled: Boolean) {
+        rewindEnabled = enabled
+        if (!enabled) {
+            synchronized(rewindLock) { rewindBuffer.clear() }
+        }
+    }
+
+    fun setSoundEnabled(enabled: Boolean) {
+        audioEngine.setMuted(!enabled)
+    }
+
+    fun setVolume(volume: Float) {
+        audioEngine.setVolume(volume)
+    }
+
+    fun setAudioCoreSettings(interpolation: Int, bitDepth: AudioBitDepthMode) {
+        FlipNativeBridge.nativeSetAudioSettings(interpolation, bitDepth.id)
+    }
+
+    fun setThreaded3D(threaded: Boolean) {
+        FlipNativeBridge.nativeSetThreaded3D(threaded)
     }
 
     fun setCheats(text: String, enabled: Boolean) {
         FlipNativeBridge.nativeSetCheats(text, enabled)
     }
 
-    fun setFastForward(enabled: Boolean) {
-        val prev = fastForward.getAndSet(enabled)
-        if (enabled && !prev) audioEngine.clearBuffer()
-        telemetryRef.set(telemetryRef.get().copy(fastForward = enabled))
+    fun reset(): Boolean {
+        val ok = FlipNativeBridge.nativeResetGame()
+        if (ok) {
+            audioEngine.clearBuffer()
+            synchronized(rewindLock) { rewindBuffer.clear() }
+        }
+        return ok
     }
+
+    /** Steps back ~1.5 seconds in gameplay using the rolling in-memory savestate ring buffer. */
+    fun rewindStep(): Boolean {
+        val snap = synchronized(rewindLock) {
+            if (rewindBuffer.isEmpty()) null else rewindBuffer.removeLast()
+        } ?: return false
+        val ok = FlipNativeBridge.nativeLoadStateMemory(snap)
+        if (ok) {
+            audioEngine.clearBuffer()
+            telemetryRef.set(telemetryRef.get().copy(rewindDepth = synchronized(rewindLock) { rewindBuffer.size }))
+        }
+        return ok
+    }
+
+    fun rewindAvailableSteps(): Int = synchronized(rewindLock) { rewindBuffer.size }
 
     fun start(
         entry: GameEntry,
+        settings: AppSettings,
         romPath: String? = null,
         romFd: Int = -1,
         romSize: Long = 0L,
-        aotFd: Int = -1,
-        aotSize: Long = 0L,
         savePath: String,
-        dataDir: String,
-        playerName: String
+        dataDir: String
     ): Boolean {
         stop()
         val p = entry.profile
-        val ok = if (romFd >= 0) {
-            FlipNativeBridge.nativeStartGameFd(
-                romFd = romFd,
-                romSize = romSize,
-                aotFd = aotFd,
-                aotSize = aotSize,
-                savePath = savePath,
-                dataDir = dataDir,
-                playerName = playerName.ifBlank { "Player" },
-                jitEnabled = p.jitEnabled,
-                jitMaxBlockSize = p.jitMaxBlockSize,
-                jitBranchOpt = p.jitBranchOpt,
-                jitLiteralOpt = p.jitLiteralOpt,
-                jitFastMemory = p.jitFastMemory,
-                threaded3D = p.threaded3D,
-                audioInterp = p.audioInterpolation,
-                useDsiMode = p.preferDsiMode,
-                cheatsEnabled = p.cheatsEnabled,
-                cheatText = p.cheatText,
-                micSource = when (p.micSource) { "off" -> 0; "device" -> 2; else -> 1 }
-            )
-        } else {
-            FlipNativeBridge.nativeStartGame(
-                romPath = romPath ?: "",
-                savePath = savePath,
-                dataDir = dataDir,
-                playerName = playerName.ifBlank { "Player" },
-                jitEnabled = p.jitEnabled,
-                jitMaxBlockSize = p.jitMaxBlockSize,
-                jitBranchOpt = p.jitBranchOpt,
-                jitLiteralOpt = p.jitLiteralOpt,
-                jitFastMemory = p.jitFastMemory,
-                threaded3D = p.threaded3D,
-                audioInterp = p.audioInterpolation,
-                useDsiMode = p.preferDsiMode,
-                cheatsEnabled = p.cheatsEnabled,
-                cheatText = p.cheatText,
-                micSource = when (p.micSource) { "off" -> 0; "device" -> 2; else -> 1 }
-            )
-        }
+        val effectiveCheatsEnabled = settings.cheatsEnabledGlobally && p.cheatsEnabled
+        val activeCheatCode = p.activeCheatText()
+
+        val ok = FlipNativeBridge.nativeStartGame(
+            romPath = romPath ?: "",
+            romFd = romFd,
+            romSize = romSize,
+            savePath = savePath,
+            dataDir = dataDir,
+            playerName = settings.playerName.ifBlank { "Player" },
+            firmwareLanguage = settings.firmwareLanguage,
+            firmwareColor = settings.firmwareColor,
+            birthdayMonth = settings.birthdayMonth,
+            birthdayDay = settings.birthdayDay,
+            firmwareMessage = settings.firmwareMessage,
+            jitEnabled = p.jitEnabled,
+            jitMaxBlockSize = p.jitMaxBlockSize,
+            jitBranchOpt = p.jitBranchOpt,
+            jitLiteralOpt = p.jitLiteralOpt,
+            jitFastMemory = p.jitFastMemory,
+            threaded3D = p.threaded3D,
+            audioInterp = p.audioInterpolation,
+            audioBitDepth = p.audioBitDepth.id,
+            useDsiMode = p.preferDsiMode,
+            useUserBios = settings.useUserBiosFirmware,
+            bootViaFirmware = settings.bootViaFirmware,
+            bios9Path = settings.dsBios9Path.orEmpty(),
+            bios7Path = settings.dsBios7Path.orEmpty(),
+            firmwarePath = settings.dsFirmwarePath.orEmpty(),
+            dsiBios9Path = settings.dsiBios9Path.orEmpty(),
+            dsiBios7Path = settings.dsiBios7Path.orEmpty(),
+            dsiFirmwarePath = settings.dsiFirmwarePath.orEmpty(),
+            dsiNandPath = settings.dsiNandPath.orEmpty(),
+            slot2Addon = p.slot2Addon.id,
+            rtcOffsetSeconds = if (settings.useSystemRtc) 0L else settings.customRtcOffsetSeconds,
+            cheatsEnabled = effectiveCheatsEnabled,
+            cheatText = activeCheatCode,
+            micSource = when (p.micSource) { "off" -> 0; "device" -> 2; else -> 1 },
+            micGain = p.micGain
+        )
         if (!ok) {
-            LogManager.e("Session", "Failed starting native core for ${entry.cleanTitle}")
+            LogManager.e("Session", "Failed starting DS core for ${entry.cleanTitle}")
             return false
         }
 
-        audioEngine.start()
+        audioEngine.setMuted(!p.soundEnabled)
+        audioEngine.setVolume(p.volume)
+        audioEngine.start(settings.audioLatency)
+
         frameSequence = 0L
+        hasFirstNonBlackFrame.set(false)
+        sessionStartedAtMs = System.currentTimeMillis()
         running.set(true)
         paused.set(false)
         fastForward.set(false)
+        slowMotion.set(false)
         ffSpeedCap = p.fastForwardSpeedCap.coerceAtLeast(0)
-        FlipNativeBridge.nativeSetMicSource(when (p.micSource) { "off" -> 0; "device" -> 2; else -> 1 })
+        frameskipMode = p.frameskipMode
+        frameskipValue = p.frameskipValue.coerceIn(1, 9)
+        rewindEnabled = settings.rewindEnabled
+        synchronized(rewindLock) { rewindBuffer.clear() }
 
-        // Exact Nintendo DS native refresh period (59.8261 Hz = 16,715,112 ns)
-        val targetFrameNs = if (p.frameLimitFps == 60) 16_715_112L else (1_000_000_000L / p.frameLimitFps.coerceIn(30, 120))
+        FlipNativeBridge.nativeSetMicSource(when (p.micSource) { "off" -> 0; "device" -> 2; else -> 1 })
+        FlipNativeBridge.nativeSetMicGain(p.micGain)
+
+        val baseFrameNs = 16_715_112L // Exact DS 59.8261 Hz
         val batteryMode = p.batteryMode
 
         workerThread = Thread({
             var frameCount = 0
             var ffSkipCounter = 0
+            var manualSkipCounter = 0
+            var autoSkipDebt = 0
             var fpsWindowStart = System.nanoTime()
             var nextDeadline = System.nanoTime()
+            var lastRewindCaptureMs = System.currentTimeMillis()
 
             while (running.get()) {
                 if (paused.get()) {
                     LockSupport.parkNanos(16_000_000L)
                     nextDeadline = System.nanoTime()
-                    // Keep the telemetry window fresh across pause gaps so the first frame
-                    // after resume never reports a near-zero FPS sample.
                     fpsWindowStart = System.nanoTime()
                     frameCount = 0
                     continue
                 }
 
                 val isFf = fastForward.get()
-                val skipVideo = isFf && (ffSkipCounter++ % 3 != 0)
+                val isSlow = slowMotion.get()
+
+                val skipVideo = when {
+                    isFf -> (ffSkipCounter++ % 3 != 0)
+                    frameskipMode == FrameskipMode.MANUAL -> {
+                        val step = frameskipValue + 1
+                        (manualSkipCounter++ % step != 0)
+                    }
+                    frameskipMode == FrameskipMode.AUTO -> {
+                        if (autoSkipDebt > 0) {
+                            autoSkipDebt--
+                            true
+                        } else false
+                    }
+                    else -> false
+                }
 
                 val samples = FlipNativeBridge.nativeRunFrameDirect(topBack, botBack, audioPcm, skipVideo)
                 if (samples < 0) {
@@ -191,19 +298,28 @@ class FlipSessionController {
                     break
                 }
 
-                if (!skipVideo) {
-                    // O(1) pointer swap — zero buffer copies!
-                    synchronized(frameLock) {
-                        val tmpTop = topFront
-                        topFront = topBack
-                        topBack = tmpTop
+                // Poll Slot-2 Rumble Pak pulse
+                val rumbleMs = FlipNativeBridge.nativePollRumbleMs()
+                if (rumbleMs > 0) {
+                    runCatching { onRumblePulse?.invoke(rumbleMs) }
+                }
 
-                        val tmpBot = botFront
-                        botFront = botBack
-                        botBack = tmpBot
+                if (!skipVideo) {
+                    if (!hasFirstNonBlackFrame.get()) {
+                        for (i in 0 until 256 * 192 step 127) {
+                            if ((topBack.getInt(i * 4) and 0x00FFFFFF) != 0 ||
+                                (botBack.getInt(i * 4) and 0x00FFFFFF) != 0
+                            ) {
+                                hasFirstNonBlackFrame.set(true)
+                                break
+                            }
+                        }
+                    }
+                    synchronized(frameLock) {
+                        val tmpTop = topFront; topFront = topBack; topBack = tmpTop
+                        val tmpBot = botFront; botFront = botBack; botBack = tmpBot
                     }
                     frameSequence++
-                    // Wake the TextureView GL host only when a genuinely new frame exists
                     for (listener in frameListeners) {
                         listener()
                     }
@@ -211,6 +327,21 @@ class FlipSessionController {
 
                 if (samples > 0 && !isFf) {
                     audioEngine.writePcm(audioPcm, samples)
+                }
+
+                // Periodic in-memory Rewind snapshot capture
+                if (rewindEnabled && !isFf && hasFirstNonBlackFrame.get()) {
+                    val nowMs = System.currentTimeMillis()
+                    if (nowMs - lastRewindCaptureMs >= REWIND_CAPTURE_INTERVAL_MS) {
+                        lastRewindCaptureMs = nowMs
+                        val snap = FlipNativeBridge.nativeSaveStateMemory()
+                        if (snap != null && snap.isNotEmpty()) {
+                            synchronized(rewindLock) {
+                                if (rewindBuffer.size >= MAX_REWIND_SNAPSHOTS) rewindBuffer.removeFirst()
+                                rewindBuffer.addLast(snap)
+                            }
+                        }
+                    }
                 }
 
                 frameCount++
@@ -224,37 +355,39 @@ class FlipSessionController {
                             fps = fps,
                             frameMs = frameMs,
                             fastForward = isFf,
-                            paused = paused.get()
+                            slowMotion = isSlow,
+                            paused = paused.get(),
+                            rewindDepth = synchronized(rewindLock) { rewindBuffer.size }
                         )
                     )
                     frameCount = 0
                     fpsWindowStart = now
                 }
 
-                // Precision low-power frame pacing (LockSupport.parkNanos lets ARM cores sleep cleanly)
+                // Frame pacing
+                val targetFrameNs = if (isSlow) baseFrameNs * 2L else baseFrameNs
                 if (!isFf) {
                     nextDeadline += targetFrameNs
                     val remainingNs = nextDeadline - System.nanoTime()
                     if (remainingNs > 500_000L) {
-                        val parkNs = if (batteryMode == BatteryPerfMode.BATTERY_SMART) {
-                            remainingNs
-                        } else {
-                            remainingNs - 300_000L
-                        }
+                        val parkNs = if (batteryMode == BatteryPerfMode.BATTERY_SMART) remainingNs
+                        else remainingNs - 300_000L
                         if (parkNs > 0L) LockSupport.parkNanos(parkNs)
-                    } else if (remainingNs < -targetFrameNs * 3) {
-                        nextDeadline = System.nanoTime()
+                    } else if (remainingNs < -targetFrameNs) {
+                        if (frameskipMode == FrameskipMode.AUTO && autoSkipDebt == 0) {
+                            autoSkipDebt = 1
+                        }
+                        if (remainingNs < -targetFrameNs * 3) {
+                            nextDeadline = System.nanoTime()
+                        }
                     }
                 } else {
                     val cap = ffSpeedCap
                     if (cap > 1) {
-                        nextDeadline += (targetFrameNs / cap).coerceAtLeast(2_000_000L)
+                        nextDeadline += (baseFrameNs / cap).coerceAtLeast(2_000_000L)
                         val remainingNs = nextDeadline - System.nanoTime()
-                        if (remainingNs > 0) {
-                            if (remainingNs > 500_000L) LockSupport.parkNanos(remainingNs)
-                        } else if (remainingNs < -targetFrameNs * 3) {
-                            nextDeadline = System.nanoTime()
-                        }
+                        if (remainingNs > 500_000L) LockSupport.parkNanos(remainingNs)
+                        else if (remainingNs < -baseFrameNs * 3) nextDeadline = System.nanoTime()
                     } else {
                         nextDeadline = System.nanoTime()
                     }
@@ -265,11 +398,10 @@ class FlipSessionController {
             start()
         }
 
-        LogManager.i("Session", "Started native session for ${entry.cleanTitle} (player=$playerName, mode=${p.batteryMode.label})")
+        LogManager.i("Session", "Started DS session for ${entry.cleanTitle} (player=${settings.playerName})")
         return true
     }
 
-    /** Snapshot of both screens stacked vertically (256x384) for screenshots. */
     fun captureScreenshotBitmap(scale: Int = 2): Bitmap? {
         val top = IntArray(256 * 192)
         val bottom = IntArray(256 * 192)
@@ -286,7 +418,6 @@ class FlipSessionController {
         return if (s == 1) combined else Bitmap.createScaledBitmap(combined, 256 * s, 384 * s, false)
     }
 
-    /** Compact 4:3 thumbnail used in the save-slot grid. Picks whichever screen has content. */
     fun captureSaveThumbnailBitmap(): Bitmap? {
         val top = IntArray(256 * 192)
         val bottom = IntArray(256 * 192)
@@ -300,12 +431,9 @@ class FlipSessionController {
         val pixels = if (useTop) top else bottom
         val bmp = Bitmap.createBitmap(256, 192, Bitmap.Config.ARGB_8888)
         bmp.setPixels(pixels, 0, 256, 0, 0, 256, 192)
-        return Bitmap.createScaledBitmap(bmp, 128, 96, true)
+        return Bitmap.createScaledBitmap(bmp, 160, 120, true)
     }
 
-    /**
-     * Provides direct zero-copy read access to the latest top & bottom ByteBuffers inside the frame lock.
-     */
     fun withLatestFrameBuffers(block: (top: ByteBuffer, bottom: ByteBuffer) -> Unit) {
         synchronized(frameLock) {
             topFront.position(0)
@@ -319,6 +447,7 @@ class FlipSessionController {
         workerThread?.join(500)
         workerThread = null
         audioEngine.stop()
+        synchronized(rewindLock) { rewindBuffer.clear() }
         FlipNativeBridge.nativeStopGame()
     }
 }

@@ -1,203 +1,114 @@
 #include "FlipCoreEngine.h"
 #include "FlipLogger.h"
-#include "StaticAot/StaticAotRuntime.h"
 
 #include "Args.h"
+#include "ARCodeFile.h"
+#include "AREngine.h"
+#include "DSi.h"
+#include "DSi_NAND.h"
+#include "GBACart.h"
 #include "GPU.h"
 #include "GPU_Soft.h"
 #include "NDS.h"
 #include "NDSCart.h"
-#include "AREngine.h"
-#include "ARMJIT.h"
-#include "ARCodeFile.h"
-#include "SPU.h"
+#include "Platform.h"
 #include "Savestate.h"
+#include "SPU.h"
 
-#include <cerrno>
 #include <algorithm>
-#include <chrono>
-#include <atomic>
-#include <unordered_set>
 #include <cctype>
+#include <cerrno>
+#include <chrono>
 #include <cstring>
+#include <ctime>
 #include <fcntl.h>
-#include <sstream>
 #include <fstream>
+#include <sstream>
 #include <unistd.h>
 
 namespace melonDS::Platform {
 void SetFlipLocalDataDir(const std::string& dir);
 void SetFlipMicBlow(bool active);
 void SetFlipMicSource(int mode);
+void SetFlipMicGain(float gain);
 }
 
 namespace flip {
 
 namespace {
 
-struct AotHintEntry {
-    uint32_t addr = 0;
-    uint32_t size = 0;
-    uint32_t flags = 0; // 0 = ARM, 1 = Thumb
-};
+bool ReadExactFile(const std::string& path, uint8_t* dst, size_t expectedSize) {
+    if (path.empty()) return false;
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in.is_open()) return false;
+    if (static_cast<size_t>(in.tellg()) != expectedSize) return false;
+    in.seekg(0, std::ios::beg);
+    return static_cast<bool>(in.read(reinterpret_cast<char*>(dst), static_cast<std::streamsize>(expectedSize)));
+}
 
-// Reads a FLIPAOT2 aot_index.bin from an open descriptor, or from a local file path.
-// Returns false if no valid index is available. Never throws or reads unbounded data.
-bool LoadAotIndex(int fd, const std::string& path, uint32_t& outArm9, uint32_t& outArm7,
-                  std::vector<AotHintEntry>& outHints) {
-    std::vector<uint8_t> blob;
-    if (fd >= 0) {
-        // Validate and read at most the maximum supported index size (8 + 12 + 65536*12).
-        constexpr size_t kMaxHints = 65536;
-        constexpr size_t kMaxBytes = 8 + 12 + kMaxHints * 12;
-        uint8_t magic[8] = {0};
-        ssize_t gotMagic = pread(fd, magic, sizeof(magic), 0);
-        if (gotMagic != static_cast<ssize_t>(sizeof(magic))) return false;
-        if (std::memcmp(magic, "FLIPAOT", 7) != 0 || (magic[7] != '2' && magic[7] != '3')) return false;
-        uint32_t header[3] = {0, 0, 0};
-        if (pread(fd, header, sizeof(header), 8) != static_cast<ssize_t>(sizeof(header))) return false;
-        const uint32_t version = header[0];
-        const uint32_t count9 = header[1];
-        const uint32_t count7 = header[2];
-        const uint32_t expectedVersion = (magic[7] == '3') ? 3u : 2u;
-        if (version != expectedVersion || count9 > kMaxHints || count7 > kMaxHints || count9 + count7 > kMaxHints) return false;
-        const size_t want = 20 + static_cast<size_t>(count9 + count7) * 12;
-        if (want > kMaxBytes) return false;
-        blob.resize(want);
-        size_t total = 0;
-        while (total < want) {
-            ssize_t n = pread(fd, blob.data() + total, want - total, static_cast<off_t>(total));
-            if (n < 0) {
-                if (errno == EINTR) continue;
-                // Some content providers do not support pread on every offset; fall back to sequential read.
-                lseek(fd, 0, SEEK_SET);
-                total = 0;
-                while (total < want) {
-                    ssize_t r = read(fd, blob.data() + total, want - total);
-                    if (r < 0) {
-                        if (errno == EINTR) continue;
-                        return false;
-                    }
-                    if (r == 0) break;
-                    total += static_cast<size_t>(r);
-                }
-                break;
-            }
-            if (n == 0) break;
-            total += static_cast<size_t>(n);
+bool ReadFileVector(const std::string& path, std::vector<uint8_t>& out, size_t minBytes, size_t maxBytes) {
+    if (path.empty()) return false;
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in.is_open()) return false;
+    const auto sz = static_cast<size_t>(in.tellg());
+    if (sz < minBytes || sz > maxBytes) return false;
+    out.resize(sz);
+    in.seekg(0, std::ios::beg);
+    return static_cast<bool>(in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(sz)));
+}
+
+melonDS::AudioInterpolation MapAudioInterp(int interp) {
+    switch (interp) {
+        case 1: return melonDS::AudioInterpolation::Linear;
+        case 2: return melonDS::AudioInterpolation::Cosine;
+        case 3: return melonDS::AudioInterpolation::Cubic;
+        case 4: return melonDS::AudioInterpolation::SNESGaussian;
+        default: return melonDS::AudioInterpolation::None;
+    }
+}
+
+melonDS::AudioBitDepth MapAudioBitDepth(int depth) {
+    switch (depth) {
+        case 1: return melonDS::AudioBitDepth::_10Bit;
+        case 2: return melonDS::AudioBitDepth::_16Bit;
+        default: return melonDS::AudioBitDepth::Auto;
+    }
+}
+
+void ConfigureFirmwareUserData(melonDS::Firmware& firmware, const CoreLaunchConfig& config) {
+    std::string nick = config.playerName.empty() ? "Player" : config.playerName;
+    if (nick.size() > 10) nick.resize(10);
+
+    std::string msg = config.firmwareMessage;
+    if (msg.size() > 26) msg.resize(26);
+
+    const int lang = std::clamp(config.firmwareLanguage, 0, 5);
+    const int color = std::clamp(config.firmwareColor, 0, 15);
+    const int month = std::clamp(config.birthdayMonth, 1, 12);
+    const int day = std::clamp(config.birthdayDay, 1, 31);
+
+    for (auto& ud : firmware.GetUserData()) {
+        std::memset(ud.Nickname, 0, sizeof(ud.Nickname));
+        for (size_t i = 0; i < nick.size(); ++i) {
+            ud.Nickname[i] = static_cast<char16_t>(static_cast<unsigned char>(nick[i]));
         }
-        if (total != want) return false;
-    } else if (!path.empty()) {
-        std::ifstream in(path, std::ios::binary | std::ios::ate);
-        if (!in.is_open()) return false;
-        std::streamsize sz = in.tellg();
-        if (sz < 20 || sz > static_cast<std::streamsize>(8 + 12 + 65536 * 12)) return false;
-        in.seekg(0, std::ios::beg);
-        blob.resize(static_cast<size_t>(sz));
-        if (!in.read(reinterpret_cast<char*>(blob.data()), sz)) return false;
-    } else {
-        return false;
-    }
+        ud.NameLength = static_cast<melonDS::u16>(nick.size());
 
-    auto rd32 = [&](size_t off) -> uint32_t {
-        return static_cast<uint32_t>(blob[off]) |
-               (static_cast<uint32_t>(blob[off + 1]) << 8) |
-               (static_cast<uint32_t>(blob[off + 2]) << 16) |
-               (static_cast<uint32_t>(blob[off + 3]) << 24);
-    };
-    if (blob.size() < 20 || std::memcmp(blob.data(), "FLIPAOT", 7) != 0 || (blob[7] != '2' && blob[7] != '3')) return false;
-    const uint32_t version = rd32(8);
-    const uint32_t count9 = rd32(12);
-    const uint32_t count7 = rd32(16);
-    const uint32_t expectedVersion = (blob[7] == '3') ? 3u : 2u;
-    if (version != expectedVersion || count9 > 65536 || count7 > 65536 || count9 + count7 > 65536) return false;
-    if (blob.size() != 20 + static_cast<size_t>(count9 + count7) * 12) return false;
-    outArm9 = count9;
-    outArm7 = count7;
-    outHints.clear();
-    outHints.reserve(count9 + count7);
-    size_t off = 20;
-    for (uint32_t i = 0; i < count9 + count7; ++i, off += 12) {
-        AotHintEntry h{};
-        h.addr = rd32(off);
-        h.size = rd32(off + 4);
-        h.flags = rd32(off + 8);
-        outHints.push_back(h);
-    }
-    return true;
-}
-
-// AOT hint registry for runtime coverage measurement.
-std::unordered_set<uint64_t> gAotHintKeys;
-bool gAotCoverageActive = false;
-int gAotRegisteredHints = 0;
-
-// Validates FLIPAOT2 hints against the cartridge's ARM9/ARM7 load ranges and registers them
-// for runtime coverage accounting. Returns the number of valid hints registered.
-int RegisterAotHints(melonDS::NDS& nds, const std::vector<AotHintEntry>& hints,
-                     uint32_t count9, uint32_t count7) {
-    gAotHintKeys.clear();
-    gAotCoverageActive = false;
-    gAotRegisteredHints = 0;
-    auto* cart = nds.GetNDSCart();
-    if (!cart) return 0;
-    const auto& hdr = cart->GetHeader();
-    auto inRange = [](uint32_t addr, uint32_t base, uint32_t size) -> bool {
-        if (size == 0 || base > 0xFFFFFFFFu - size) return false;
-        return addr >= base && addr < base + size;
-    };
-    int registered = 0;
-    const size_t total = std::min<size_t>(hints.size(), static_cast<size_t>(count9) + count7);
-    for (size_t i = 0; i < total; ++i) {
-        const auto& h = hints[i];
-        if (h.flags > 1u) continue;
-        const bool arm9 = i < count9;
-        const uint32_t base = arm9 ? hdr.ARM9RAMAddress : hdr.ARM7RAMAddress;
-        const uint32_t size = arm9 ? hdr.ARM9Size : hdr.ARM7Size;
-        const uint32_t align = h.flags == 1u ? 2u : 4u;
-        if ((h.addr & (align - 1u)) != 0 || !inRange(h.addr, base, size)) continue;
-        gAotHintKeys.insert((static_cast<uint64_t>(arm9 ? 0u : 1u) << 32) | h.addr);
-        registered++;
-    }
-    gAotRegisteredHints = registered;
-    gAotCoverageActive = true;
-    return registered;
-}
-
-void LogAotCoverageFromJitCache(const melonDS::NDS& nds) {
-#ifdef JIT_ENABLED
-    if (!gAotCoverageActive) return;
-    uint64_t total = 0, hinted = 0;
-    auto scan = [&](const auto& cache, int cpuNum) {
-        for (const auto& entry : cache) {
-            total++;
-            const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cpuNum)) << 32) | entry.first;
-            if (gAotHintKeys.find(key) != gAotHintKeys.end()) hinted++;
+        std::memset(ud.Message, 0, sizeof(ud.Message));
+        for (size_t i = 0; i < msg.size(); ++i) {
+            ud.Message[i] = static_cast<char16_t>(static_cast<unsigned char>(msg[i]));
         }
-    };
-    scan(nds.JIT.JitBlocks9, 0);
-    scan(nds.JIT.JitBlocks7, 1);
-    const double pct = total > 0 ? (100.0 * static_cast<double>(hinted) / static_cast<double>(total)) : 0.0;
-    FlipLogger::Log(LogSeverity::Info, "FlipCore",
-                    "AOT coverage at exit: %llu of %llu cached JIT blocks were hinted (%.1f%%)",
-                    static_cast<unsigned long long>(hinted), static_cast<unsigned long long>(total), pct);
-    gAotCoverageActive = false;
-    gAotHintKeys.clear();
-#else
-    (void)nds;
-#endif
+        ud.MessageLength = static_cast<melonDS::u16>(msg.size());
+
+        ud.FavoriteColor = static_cast<melonDS::u8>(color);
+        ud.BirthdayMonth = static_cast<melonDS::u8>(month);
+        ud.BirthdayDay = static_cast<melonDS::u8>(day);
+        ud.Settings = static_cast<melonDS::u16>((ud.Settings & ~0x7u) | static_cast<uint16_t>(lang));
+        ud.UpdateChecksum();
+    }
+    firmware.UpdateChecksums();
 }
 
-std::string AotIndexPathForBuild(const std::string& romPath) {
-    if (romPath.empty() || romPath == "game.nds") return {};
-    const auto slash = romPath.find_last_of("/\\");
-    if (slash == std::string::npos) return {};
-    return romPath.substr(0, slash + 1) + "aot_index.bin";
-}
-
-} // namespace
-
-namespace {
 std::vector<melonDS::ARCode> ParseActionReplayCheats(const std::string& text, bool enabled) {
     std::vector<melonDS::ARCode> result;
     std::vector<uint32_t> current;
@@ -217,16 +128,14 @@ std::vector<melonDS::ARCode> ParseActionReplayCheats(const std::string& text, bo
     std::string line;
     while (std::getline(stream, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        std::string hex;
-        for (char ch : line) {
-            if (std::isxdigit(static_cast<unsigned char>(ch))) hex.push_back(ch);
-            else if (!hex.empty() && (ch == ' ' || ch == '\t')) continue;
-        }
-        // Accept only pure code lines (8 or 16 hex digits, optionally 0x-prefixed)
         std::string trimmed = line;
         size_t a = trimmed.find_first_not_of(" \t");
         if (a == std::string::npos) { flush(); continue; }
         trimmed = trimmed.substr(a);
+        if (trimmed[0] == '#' || trimmed[0] == ';' || trimmed[0] == '[') {
+            flush();
+            continue;
+        }
         if (trimmed.rfind("0x", 0) == 0 || trimmed.rfind("0X", 0) == 0) trimmed = trimmed.substr(2);
         std::string cleaned;
         bool looksHex = true;
@@ -246,12 +155,29 @@ std::vector<melonDS::ARCode> ParseActionReplayCheats(const std::string& text, bo
     flush();
     return result;
 }
+
 } // namespace
 
 FlipCoreEngine::FlipCoreEngine() = default;
 
 FlipCoreEngine::~FlipCoreEngine() {
     Stop();
+}
+
+void FlipCoreEngine::ApplyCurrentRtcLocked() {
+    if (!nds_) return;
+    std::time_t now = std::time(nullptr);
+    now += static_cast<std::time_t>(rtcOffsetSeconds_);
+    std::tm tmBuf{};
+    localtime_r(&now, &tmBuf);
+    nds_->RTC.SetDateTime(
+        tmBuf.tm_year + 1900,
+        tmBuf.tm_mon + 1,
+        tmBuf.tm_mday,
+        tmBuf.tm_hour,
+        tmBuf.tm_min,
+        tmBuf.tm_sec
+    );
 }
 
 bool FlipCoreEngine::LoadAndStart(const CoreLaunchConfig& config) {
@@ -261,15 +187,21 @@ bool FlipCoreEngine::LoadAndStart(const CoreLaunchConfig& config) {
         nds_.reset();
     }
     running_.store(false);
+    pendingRumbleMs_.store(0);
 
     melonDS::Platform::SetFlipLocalDataDir(config.dataDir);
     savePath_ = config.savePath;
+    rtcOffsetSeconds_ = config.rtcOffsetSeconds;
+    cheatsEnabled_ = config.cheatsEnabled;
+    cheatText_ = config.cheatText;
 
     const bool fromFd = config.romFd >= 0;
-    FlipLogger::Log(LogSeverity::Info, "FlipCore", "Loading ROM: %s (JIT=%d, block=%d, threaded3D=%d, safFd=%d)",
-                    fromFd ? "selected-builds-folder/game.fnrom" : config.romPath.c_str(),
+    FlipLogger::Log(LogSeverity::Info, "FlipCore",
+                    "Booting ROM: %s (JIT=%d, block=%d, threaded3D=%d, dsi=%d, userBios=%d, slot2=%d)",
+                    fromFd ? "<SAF-FD>" : config.romPath.c_str(),
                     config.jitEnabled ? 1 : 0, config.jitMaxBlockSize,
-                    config.threaded3D ? 1 : 0, config.romFd);
+                    config.threaded3D ? 1 : 0, config.useDsiMode ? 1 : 0,
+                    config.useUserBios ? 1 : 0, config.slot2Addon);
 
     std::streamsize romSize = 0;
     std::unique_ptr<melonDS::u8[]> romBuffer;
@@ -295,6 +227,8 @@ bool FlipCoreEngine::LoadAndStart(const CoreLaunchConfig& config) {
                 got = pread(config.romFd, romBuffer.get() + total, wanted - total, static_cast<off_t>(total));
                 if (got < 0 && errno == ESPIPE) {
                     sequential = true;
+                    lseek(config.romFd, 0, SEEK_SET);
+                    total = 0;
                     continue;
                 }
             } else {
@@ -302,68 +236,31 @@ bool FlipCoreEngine::LoadAndStart(const CoreLaunchConfig& config) {
             }
             if (got < 0) {
                 if (errno == EINTR) continue;
-                FlipLogger::Log(LogSeverity::Error, "FlipCore", "Failed to read ROM from SAF descriptor (%s)", strerror(errno));
+                FlipLogger::Log(LogSeverity::Error, "FlipCore", "Failed reading ROM from SAF FD (%s)", strerror(errno));
                 return false;
             }
             if (got == 0) break;
             total += static_cast<size_t>(got);
         }
         if (total != wanted) {
-            FlipLogger::Log(LogSeverity::Error, "FlipCore", "Short read from SAF ROM descriptor (%zu of %zu bytes)", total, wanted);
+            FlipLogger::Log(LogSeverity::Error, "FlipCore", "Short read from SAF ROM FD (%zu of %zu)", total, wanted);
             return false;
         }
-        FlipLogger::Log(LogSeverity::Info, "FlipCore",
-                        "Native build payload streamed directly from the selected Builds folder (%lld bytes)",
-                        static_cast<long long>(wanted));
     } else {
         std::ifstream romFile(config.romPath, std::ios::binary | std::ios::ate);
         if (!romFile.is_open()) {
             FlipLogger::Log(LogSeverity::Error, "FlipCore", "Failed to open ROM file: %s", config.romPath.c_str());
             return false;
         }
-        // Validate precompiled native build metadata when booting a local build package
-        {
-            std::string buildDir;
-            const auto slashPos = config.romPath.find_last_of("/\\");
-            if (slashPos != std::string::npos) buildDir = config.romPath.substr(0, slashPos);
-            if (!buildDir.empty()) {
-                std::ifstream aotIn(buildDir + "/aot_index.bin", std::ios::binary);
-                if (aotIn.is_open()) {
-                    char magic[8] = {0};
-                    aotIn.read(magic, 8);
-                    if (aotIn.gcount() == 8 && std::memcmp(magic, "FLIPAOT", 7) == 0) {
-                        uint32_t version = 0, a9 = 0, a7 = 0;
-                        if (magic[7] == '2') {
-                            aotIn.read(reinterpret_cast<char*>(&version), 4);
-                            aotIn.read(reinterpret_cast<char*>(&a9), 4);
-                            aotIn.read(reinterpret_cast<char*>(&a7), 4);
-                        } else {
-                            aotIn.read(reinterpret_cast<char*>(&a9), 4);
-                            aotIn.read(reinterpret_cast<char*>(&a7), 4);
-                            version = 1;
-                        }
-                        FlipLogger::Log(LogSeverity::Info, "FlipCore",
-                                        "Native build package detected: AOT index v%u (ARM9=%u blocks, ARM7=%u blocks)",
-                                        version, a9, a7);
-                    }
-                } else if (config.romPath.size() >= 6 &&
-                           config.romPath.compare(config.romPath.size() - 6, 6, ".fnrom") == 0) {
-                    FlipLogger::Log(LogSeverity::Warn, "FlipCore",
-                                    "Build payload has no aot_index.bin; booting with runtime JIT only");
-                }
-            }
-        }
-
         romSize = romFile.tellg();
         if (romSize <= 512) {
             FlipLogger::Log(LogSeverity::Error, "FlipCore", "ROM file too small (%lld bytes)", static_cast<long long>(romSize));
             return false;
         }
         romFile.seekg(0, std::ios::beg);
-
         romBuffer = std::make_unique<melonDS::u8[]>(static_cast<size_t>(romSize));
         if (!romFile.read(reinterpret_cast<char*>(romBuffer.get()), romSize)) {
-            FlipLogger::Log(LogSeverity::Error, "FlipCore", "Failed to read ROM bytes");
+            FlipLogger::Log(LogSeverity::Error, "FlipCore", "Failed reading ROM bytes");
             return false;
         }
         romFile.close();
@@ -387,48 +284,89 @@ bool FlipCoreEngine::LoadAndStart(const CoreLaunchConfig& config) {
 
     auto cart = melonDS::NDSCart::ParseROM(std::move(romBuffer), static_cast<melonDS::u32>(romSize), this, std::move(cartArgs));
     if (!cart) {
-        FlipLogger::Log(LogSeverity::Error, "FlipCore", "NDSCart::ParseROM failed for %s",
-                        fromFd ? "selected-builds-folder/game.fnrom" : config.romPath.c_str());
+        FlipLogger::Log(LogSeverity::Error, "FlipCore", "NDSCart::ParseROM failed");
         return false;
     }
 
-    melonDS::NDSArgs args;
-    if (config.jitEnabled) {
-        melonDS::JITArgs jit;
-        jit.MaxBlockSize = static_cast<unsigned>(config.jitMaxBlockSize);
-        jit.BranchOptimizations = config.jitBranchOpt;
-        jit.LiteralOptimizations = config.jitLiteralOpt;
-        jit.FastMemory = config.jitFastMemory;
-        args.JIT = jit;
-    } else {
-        args.JIT = std::nullopt;
-    }
-
-    args.OutputSampleRate = 48000.0;
-    switch (config.audioInterpolation) {
-        case 1: args.Interpolation = melonDS::AudioInterpolation::Linear; break;
-        case 2: args.Interpolation = melonDS::AudioInterpolation::Cosine; break;
-        case 3: args.Interpolation = melonDS::AudioInterpolation::Cubic; break;
-        default: args.Interpolation = melonDS::AudioInterpolation::None; break;
-    }
-
-    // Configure Flip Native DS Firmware player identity (replaces default upstream nickname)
-    std::string nick = config.playerName.empty() ? "Player" : config.playerName;
-    if (nick.size() > 10) nick.resize(10);
-    for (auto& ud : args.Firmware.GetUserData()) {
-        memset(ud.Nickname, 0, sizeof(ud.Nickname));
-        for (size_t i = 0; i < nick.size(); ++i) {
-            ud.Nickname[i] = static_cast<char16_t>(static_cast<unsigned char>(nick[i]));
+    // Prepare base NDS/DSi args
+    auto applyCommonArgs = [&](melonDS::NDSArgs& args, bool isDsi) {
+        if (config.jitEnabled) {
+            melonDS::JITArgs jit;
+            jit.MaxBlockSize = static_cast<unsigned>(std::clamp(config.jitMaxBlockSize, 1, 32));
+            jit.BranchOptimizations = config.jitBranchOpt;
+            jit.LiteralOptimizations = config.jitLiteralOpt;
+            jit.FastMemory = config.jitFastMemory;
+            args.JIT = jit;
+        } else {
+            args.JIT = std::nullopt;
         }
-        ud.NameLength = static_cast<melonDS::u16>(nick.size());
-        ud.FavoriteColor = 4; // Sky Blue
-        ud.UpdateChecksum();
-    }
-    args.Firmware.UpdateChecksums();
 
-    // Construct NDS with default SoftwareRenderer, then configure threading cleanly
-    args.Renderer = nullptr;
-    nds_ = std::make_unique<melonDS::NDS>(std::move(args), this);
+        args.OutputSampleRate = 48000.0;
+        args.Interpolation = MapAudioInterp(config.audioInterpolation);
+        args.BitDepth = MapAudioBitDepth(config.audioBitDepth);
+        args.Renderer = nullptr;
+
+        if (config.useUserBios) {
+            auto b9 = std::make_unique<melonDS::ARM9BIOSImage>();
+            auto b7 = std::make_unique<melonDS::ARM7BIOSImage>();
+            if (ReadExactFile(config.bios9Path, b9->data(), b9->size()) &&
+                ReadExactFile(config.bios7Path, b7->data(), b7->size())) {
+                args.ARM9BIOS = std::move(b9);
+                args.ARM7BIOS = std::move(b7);
+                FlipLogger::Log(LogSeverity::Info, "FlipCore", "Loaded user-provided DS BIOS9/BIOS7");
+            }
+            const std::string& fwPath = (isDsi && !config.dsiFirmwarePath.empty()) ? config.dsiFirmwarePath : config.firmwarePath;
+            std::vector<uint8_t> fwBytes;
+            if (ReadFileVector(fwPath, fwBytes, 0x20000, 0x80000)) {
+                args.Firmware = melonDS::Firmware(fwBytes.data(), static_cast<melonDS::u32>(fwBytes.size()));
+                FlipLogger::Log(LogSeverity::Info, "FlipCore", "Loaded user-provided firmware (%zu bytes)", fwBytes.size());
+            } else {
+                args.Firmware = melonDS::Firmware(isDsi ? 1 : 0);
+            }
+        } else {
+            args.Firmware = melonDS::Firmware(isDsi ? 1 : 0);
+        }
+        ConfigureFirmwareUserData(args.Firmware, config);
+    };
+
+    bool launchedDsi = false;
+    if (config.useDsiMode && config.useUserBios &&
+        !config.dsiBios9Path.empty() && !config.dsiBios7Path.empty() && !config.dsiNandPath.empty()) {
+        auto b9i = std::make_unique<melonDS::DSiBIOSImage>();
+        auto b7i = std::make_unique<melonDS::DSiBIOSImage>();
+        if (ReadExactFile(config.dsiBios9Path, b9i->data(), b9i->size()) &&
+            ReadExactFile(config.dsiBios7Path, b7i->data(), b7i->size())) {
+            auto* nandFh = melonDS::Platform::OpenFile(
+                config.dsiNandPath,
+                melonDS::Platform::FileMode::ReadWriteExisting
+            );
+            if (nandFh) {
+                melonDS::DSi_NAND::NANDImage nandImg(nandFh, b7i->data() + 0x8308);
+                if (nandImg) {
+                    melonDS::DSiArgs dsiArgs;
+                    applyCommonArgs(dsiArgs, true);
+                    dsiArgs.ARM9iBIOS = std::move(b9i);
+                    dsiArgs.ARM7iBIOS = std::move(b7i);
+                    dsiArgs.NANDImage = std::move(nandImg);
+                    dsiArgs.DSPHLE = true;
+                    nds_ = std::make_unique<melonDS::DSi>(std::move(dsiArgs), this);
+                    launchedDsi = true;
+                    FlipLogger::Log(LogSeverity::Info, "FlipCore", "Initialized full DSi hardware mode");
+                }
+            }
+        }
+        if (!launchedDsi) {
+            FlipLogger::Log(LogSeverity::Warn, "FlipCore",
+                            "DSi BIOS/NAND files incomplete or unreadable; falling back to standard DS mode");
+        }
+    }
+
+    if (!launchedDsi) {
+        melonDS::NDSArgs args;
+        applyCommonArgs(args, false);
+        nds_ = std::make_unique<melonDS::NDS>(std::move(args), this);
+    }
+
     melonDS::RendererSettings rSettings{};
     rSettings.ScaleFactor = 1;
     rSettings.Threaded = config.threaded3D;
@@ -436,88 +374,81 @@ bool FlipCoreEngine::LoadAndStart(const CoreLaunchConfig& config) {
     rSettings.BetterPolygons = false;
     nds_->GetRenderer().SetRenderSettings(rSettings);
 
+    // Optional Slot-2 GBA accessory (DS mode only)
+    if (!launchedDsi && config.slot2Addon > 0) {
+        int addonId = 0;
+        switch (config.slot2Addon) {
+            case 1: addonId = melonDS::GBAAddon_RAMExpansion; break;
+            case 2: addonId = melonDS::GBAAddon_RumblePak; break;
+            case 3: addonId = melonDS::GBAAddon_SolarSensorBoktai1; break;
+            case 4: addonId = melonDS::GBAAddon_MotionPakRetail; break;
+            case 5: addonId = melonDS::GBAAddon_MotionPakHomebrew; break;
+            default: break;
+        }
+        if (addonId != 0) {
+            auto addon = melonDS::GBACart::LoadAddon(addonId, this);
+            if (addon) {
+                nds_->SetGBACart(std::move(addon));
+                FlipLogger::Log(LogSeverity::Info, "FlipCore", "Inserted Slot-2 addon id=%d", addonId);
+            }
+        }
+    }
+
     nds_->SetNDSCart(std::move(cart));
     nds_->Reset();
-    // Pass a clean .nds title to direct boot (build payloads live in game.fnrom files;
-    // homebrew/DLDI boot paths expect an .nds name, retail carts ignore this string).
-    std::string bootName = config.romPath;
-    const auto lastSlash = bootName.find_last_of("/\\");
-    if (lastSlash != std::string::npos) bootName = bootName.substr(lastSlash + 1);
-    if (fromFd || (bootName.size() >= 6 && bootName.compare(bootName.size() - 6, 6, ".fnrom") == 0)) {
-        bootName = "game.nds";
-    }
-    melonDS::Platform::SetFlipMicSource(config.micSource);
-    nds_->AREngine.Cheats = ParseActionReplayCheats(config.cheatText, config.cheatsEnabled);
-    if (!nds_->AREngine.Cheats.empty()) {
-        FlipLogger::Log(LogSeverity::Info, "FlipCore", "Loaded %zu Action Replay cheat(s), enabled=%d",
-                        nds_->AREngine.Cheats.size(), config.cheatsEnabled ? 1 : 0);
-    }
-    nds_->SetupDirectBoot(bootName);
+    ApplyCurrentRtcLocked();
 
-    // If this is a Flip Native build launch, validate the build's AOT hint index and register it
-    // for runtime coverage accounting. No blocks are executed ahead of time (CompileBlock can trace
-    // side effects); Normal runtime JIT compiles blocks on demand and reports how many were hinted.
-    {
-        uint32_t aotCount9 = 0, aotCount7 = 0;
-        std::vector<AotHintEntry> hints;
-        bool loaded = false;
-        if (config.aotFd >= 0) {
-            loaded = LoadAotIndex(config.aotFd, {}, aotCount9, aotCount7, hints);
-            if (!loaded) {
-                FlipLogger::Log(LogSeverity::Warn, "FlipCore", "AOT index descriptor could not be parsed; using runtime JIT only");
-            }
-        } else {
-            const std::string aotPath = AotIndexPathForBuild(config.romPath);
-            if (!aotPath.empty()) {
-                loaded = LoadAotIndex(-1, aotPath, aotCount9, aotCount7, hints);
-            }
-        }
-        if (loaded) {
-            const int registered = RegisterAotHints(*nds_, hints, aotCount9, aotCount7);
-            FlipLogger::Log(LogSeverity::Info, "FlipCore",
-                            "AOT index loaded: source=%s ARM9=%u ARM7=%u, validHints=%d (runtime coverage tracking enabled, execution stays on ARM64 JIT)",
-                            config.aotFd >= 0 ? "Builds-folder-FD" : "build-package-dir",
-                            aotCount9, aotCount7, registered);
-        } else {
-            FlipLogger::Log(LogSeverity::Info, "FlipCore", "No AOT hint index for this launch; runtime JIT only");
-        }
+    bootName_ = config.romPath;
+    const auto lastSlash = bootName_.find_last_of("/\\");
+    if (lastSlash != std::string::npos) bootName_ = bootName_.substr(lastSlash + 1);
+    if (fromFd || bootName_.empty()) bootName_ = "game.nds";
+
+    melonDS::Platform::SetFlipMicSource(config.micSource);
+    melonDS::Platform::SetFlipMicGain(config.micGain);
+    nds_->AREngine.Cheats = ParseActionReplayCheats(config.cheatText, config.cheatsEnabled);
+
+    const bool canBootFirmware = config.useUserBios && config.bootViaFirmware &&
+        nds_->GetFirmware().IsBootable() &&
+        nds_->IsLoadedARM9BIOSKnownNative() &&
+        nds_->IsLoadedARM7BIOSKnownNative();
+    bootedViaFirmware_ = canBootFirmware;
+    if (!canBootFirmware) {
+        nds_->SetupDirectBoot(bootName_);
+    } else {
+        FlipLogger::Log(LogSeverity::Info, "FlipCore", "Booting through native DS Firmware menu");
     }
 
     nds_->Start();
 
     running_.store(true, std::memory_order_release);
-    FlipLogger::Log(LogSeverity::Info, "FlipCore", "DS core booted successfully (DirectBoot + FreeBIOS + ARM64 JIT=%d)",
-                    nds_->IsJITEnabled() ? 1 : 0);
+    FlipLogger::Log(LogSeverity::Info, "FlipCore", "Core started (mode=%s, JIT=%d, firmwareBoot=%d)",
+                    launchedDsi ? "DSi" : "NDS", nds_->IsJITEnabled() ? 1 : 0, bootedViaFirmware_ ? 1 : 0);
     return true;
 }
 
-std::vector<int> FlipCoreEngine::GetAotCoverage() {
+bool FlipCoreEngine::Reset() {
     std::lock_guard<std::mutex> lock(mutex_);
-    int total = 0, hinted = 0, registered = gAotRegisteredHints;
-#ifdef JIT_ENABLED
-    if (nds_) {
-        auto scan = [&](const auto& cache, int cpuNum) {
-            for (const auto& entry : cache) {
-                total++;
-                const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cpuNum)) << 32) | entry.first;
-                if (gAotHintKeys.find(key) != gAotHintKeys.end()) hinted++;
-            }
-        };
-        scan(nds_->JIT.JitBlocks9, 0);
-        scan(nds_->JIT.JitBlocks7, 1);
+    if (!nds_) return false;
+    nds_->Reset();
+    ApplyCurrentRtcLocked();
+    if (!bootedViaFirmware_) {
+        nds_->SetupDirectBoot(bootName_);
     }
-#endif
-    return {hinted, total, registered};
+    nds_->AREngine.Cheats = ParseActionReplayCheats(cheatText_, cheatsEnabled_);
+    nds_->Start();
+    running_.store(true, std::memory_order_release);
+    FlipLogger::Log(LogSeverity::Info, "FlipCore", "Console reset cleanly");
+    return true;
 }
 
 void FlipCoreEngine::Stop() {
     std::lock_guard<std::mutex> lock(mutex_);
     running_.store(false, std::memory_order_release);
+    pendingRumbleMs_.store(0);
     if (nds_) {
-        LogAotCoverageFromJitCache(*nds_);
         nds_->Stop();
         nds_.reset();
-        FlipLogger::Log(LogSeverity::Info, "FlipCore", "DS core stopped cleanly");
+        FlipLogger::Log(LogSeverity::Info, "FlipCore", "Core stopped cleanly");
     }
 }
 
@@ -546,10 +477,10 @@ bool FlipCoreEngine::RunFrame(
         if (nds_->GPU.GetFramebuffers(&topPtr, &botPtr)) {
             constexpr size_t kBytes = 256 * 192 * sizeof(uint32_t);
             if (topPtr && outTop256x192) {
-                memcpy(outTop256x192, topPtr, kBytes);
+                std::memcpy(outTop256x192, topPtr, kBytes);
             }
             if (botPtr && outBottom256x192) {
-                memcpy(outBottom256x192, botPtr, kBytes);
+                std::memcpy(outBottom256x192, botPtr, kBytes);
             }
         }
     }
@@ -568,10 +499,8 @@ void FlipCoreEngine::SetKeyMask(uint32_t mask) {
 void FlipCoreEngine::TouchScreen(int x, int y) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (nds_) {
-        if (x < 0) x = 0;
-        if (x > 255) x = 255;
-        if (y < 0) y = 0;
-        if (y > 191) y = 191;
+        x = std::clamp(x, 0, 255);
+        y = std::clamp(y, 0, 191);
         nds_->TouchScreen(static_cast<melonDS::u16>(x), static_cast<melonDS::u16>(y));
     }
 }
@@ -590,8 +519,28 @@ void FlipCoreEngine::SetMicBlow(bool active) {
     melonDS::Platform::SetFlipMicBlow(active);
 }
 
+void FlipCoreEngine::SetThreaded3D(bool threaded) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!nds_) return;
+    melonDS::RendererSettings rSettings{};
+    rSettings.ScaleFactor = 1;
+    rSettings.Threaded = threaded;
+    rSettings.HiresCoordinates = false;
+    rSettings.BetterPolygons = false;
+    nds_->GetRenderer().SetRenderSettings(rSettings);
+}
+
+void FlipCoreEngine::SetAudioSettings(int interpolation, int bitDepth) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!nds_) return;
+    nds_->SPU.SetInterpolation(MapAudioInterp(interpolation));
+    nds_->SPU.SetDegrade10Bit(MapAudioBitDepth(bitDepth));
+}
+
 void FlipCoreEngine::ApplyCheats(const std::string& cheatText, bool enabled) {
     std::lock_guard<std::mutex> lock(mutex_);
+    cheatText_ = cheatText;
+    cheatsEnabled_ = enabled;
     if (!nds_) return;
     nds_->AREngine.Cheats = ParseActionReplayCheats(cheatText, enabled);
     FlipLogger::Log(LogSeverity::Info, "FlipCore", "Cheats updated: %zu code(s), enabled=%d",
@@ -628,7 +577,25 @@ bool FlipCoreEngine::LoadState(const std::string& statePath) {
     return ok;
 }
 
-void FlipCoreEngine::OnCoreStop(int reason) {
+bool FlipCoreEngine::SaveStateToMemory(std::vector<uint8_t>& outBytes) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!nds_) return false;
+    melonDS::Savestate state;
+    if (!nds_->DoSavestate(&state) || state.Length() == 0) return false;
+    const auto* ptr = static_cast<const uint8_t*>(state.Buffer());
+    outBytes.assign(ptr, ptr + state.Length());
+    return true;
+}
+
+bool FlipCoreEngine::LoadStateFromMemory(const uint8_t* data, size_t size) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!nds_ || !data || size == 0) return false;
+    std::vector<uint8_t> copy(data, data + size);
+    melonDS::Savestate state(copy.data(), static_cast<melonDS::u32>(copy.size()), false);
+    return nds_->DoSavestate(&state);
+}
+
+void FlipCoreEngine::OnCoreStop(int) {
     running_.store(false, std::memory_order_release);
 }
 
@@ -640,10 +607,17 @@ void FlipCoreEngine::OnSaveWrite(const uint8_t* data, uint32_t len, uint32_t, ui
     }
 }
 
-void SetStaticAotEnabled(bool enabled) {
-    staticaot::SetStaticAotEnabled(enabled);
-    FlipLogger::Log(LogSeverity::Info, "StaticAot", "Static AOT core %s",
-                    enabled ? "ENABLED" : "DISABLED");
+void FlipCoreEngine::OnRumbleStart(uint32_t durationMs) {
+    const int ms = static_cast<int>(std::clamp<uint32_t>(durationMs > 0 ? durationMs : 45u, 15u, 400u));
+    pendingRumbleMs_.store(ms, std::memory_order_relaxed);
+}
+
+void FlipCoreEngine::OnRumbleStop() {
+    pendingRumbleMs_.store(0, std::memory_order_relaxed);
+}
+
+int FlipCoreEngine::PollRumbleMs() {
+    return pendingRumbleMs_.exchange(0, std::memory_order_relaxed);
 }
 
 } // namespace flip

@@ -2,13 +2,7 @@ package com.flipnative.app.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -18,86 +12,45 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.VideogameAsset
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -105,13 +58,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.platform.LocalDensity
-import kotlinx.coroutines.launch
-import com.flipnative.app.data.BuildManager
+import androidx.compose.ui.zIndex
 import com.flipnative.app.model.AppSettings
 import com.flipnative.app.model.GameEntry
+import com.flipnative.app.model.GameProfile
+import com.flipnative.app.model.LibrarySortMode
 import com.flipnative.app.ui.components.DsCartridgeCover
 import com.flipnative.app.ui.components.EmptyDsCartridgeGlyph
 import com.flipnative.app.ui.components.FlipKeyboard
@@ -120,19 +71,22 @@ import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.theme.FlipColors
 import com.flipnative.app.ui.theme.LocalFlipReduceMotion
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 enum class LibraryFilter(val label: String) {
     ALL("All"),
-    SUPPORTED("Supported"),
-    BUILT("Built"),
+    FAVORITES("Favorites"),
+    RECENT("Recent"),
+    DS("DS"),
     DSI("DSi")
 }
 
-private fun LibraryFilter.matches(game: GameEntry): Boolean = when (this) {
+private fun LibraryFilter.matches(game: GameEntry, recentCodes: Set<String>): Boolean = when (this) {
     LibraryFilter.ALL -> true
-    LibraryFilter.SUPPORTED -> game.isSupported
-    LibraryFilter.BUILT -> game.isSupported && game.isBuilt
-    LibraryFilter.DSI -> game.isSupported && game.system.contains("DSi", ignoreCase = true)
+    LibraryFilter.FAVORITES -> game.isFavorite
+    LibraryFilter.RECENT -> game.lastPlayedMs > 0L || game.gameCode.uppercase() in recentCodes
+    LibraryFilter.DS -> !game.system.contains("DSi", ignoreCase = true)
+    LibraryFilter.DSI -> game.system.contains("DSi", ignoreCase = true)
 }
 
 @Composable
@@ -140,17 +94,20 @@ fun LibraryScreen(
     games: List<GameEntry>,
     isScanning: Boolean,
     settings: AppSettings,
-    buildManager: BuildManager,
+    artworkRevision: Int,
+    hasCustomProfile: (GameEntry) -> Boolean,
+    hasLatestState: (GameEntry) -> Boolean,
     onPickRomFolder: () -> Unit,
     onRescan: () -> Unit,
-    onBuildChanged: () -> Unit,
-    onPlayGame: (GameEntry) -> Unit,
+    onCycleSort: () -> Unit,
+    onPlayGame: (GameEntry, Boolean) -> Unit,
     onOpenProfile: (GameEntry) -> Unit,
-    onReportError: (String, String) -> Unit,
-    onDeleteSelected: (List<GameEntry>, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
+    onToggleFavorite: (GameEntry) -> Unit,
+    onRefreshArtwork: () -> Unit,
+    onDeleteSelected: (List<GameEntry>, Boolean, Boolean) -> Unit = { _, _, _ -> },
     onDeleteSavesFor: (GameEntry) -> Unit = {},
     onDeleteNdsFor: (GameEntry) -> Unit = {},
-    onUpdateGameProfile: (GameEntry, com.flipnative.app.model.GameProfile) -> Unit = { _, _ -> },
+    onUpdateGameProfile: (GameEntry, GameProfile) -> Unit = { _, _ -> },
     onPopupActiveChanged: (Boolean) -> Unit = {},
     gameStorageInfo: (GameEntry) -> Pair<Long, Int> = { 0L to 0 }
 ) {
@@ -158,30 +115,31 @@ fun LibraryScreen(
     var search by remember { mutableStateOf("") }
     var searchActive by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(LibraryFilter.ALL) }
-    var popupGame by remember { mutableStateOf<GameEntry?>(null) }
-    androidx.compose.runtime.LaunchedEffect(popupGame != null) { onPopupActiveChanged(popupGame != null) }
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        onDispose { onPopupActiveChanged(false) }
+    var popupGameId by remember { mutableStateOf<String?>(null) }
+    var focusedGame by remember { mutableStateOf<GameEntry?>(null) }
+    val popupGame = remember(popupGameId, games) {
+        popupGameId?.let { id -> games.firstOrNull { it.id == id } }
     }
-    var unsupportedGame by remember { mutableStateOf<GameEntry?>(null) }
+
+    LaunchedEffect(popupGame != null) { onPopupActiveChanged(popupGame != null) }
+    DisposableEffect(Unit) { onDispose { onPopupActiveChanged(false) } }
+
     var manageMode by remember { mutableStateOf(false) }
     val selectedIds = remember { mutableStateListOf<String>() }
     var showDeleteDialog by remember { mutableStateOf(false) }
-    var deleteBuilds by remember { mutableStateOf(true) }
     var deleteNds by remember { mutableStateOf(false) }
-    var deleteSaves by remember { mutableStateOf(false) }
+    var deleteSaves by remember { mutableStateOf(true) }
+
     val cardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     var restoreFocusGameId by remember { mutableStateOf<String?>(null) }
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
-    // Keep the focused cartridge fully inside the viewport with a clean bottom margin,
-    // so D-pad navigation never leaves the focused cartridge clipped by the screen edge.
     fun ensureCardFullyVisible(index: Int) {
         scope.launch {
             withFrameNanos { }
-            val margin = with(density) { 40.dp.toPx() }
+            val margin = with(density) { 48.dp.toPx() }
             var info = gridState.layoutInfo
             var item = info.visibleItemsInfo.firstOrNull { it.index == index }
             if (item == null) {
@@ -196,63 +154,63 @@ fun LibraryScreen(
             val bottomOverflow = itemBottom - (info.viewportEndOffset.toFloat() - margin)
             val topOverflow = (info.viewportStartOffset.toFloat() + margin) - itemTop
             if (bottomOverflow > 0f) {
-                gridState.animateScrollBy(bottomOverflow, tween(180))
+                gridState.animateScrollBy(bottomOverflow, tween(170))
             } else if (topOverflow > 0f) {
-                gridState.animateScrollBy(-topOverflow, tween(180))
+                gridState.animateScrollBy(-topOverflow, tween(170))
             }
         }
     }
 
-    // When the game menu closes (Back / controller B), return focus to the exact cover that opened it
-    LaunchedEffect(popupGame, unsupportedGame) {
-        if (popupGame == null && unsupportedGame == null && restoreFocusGameId != null) {
+    LaunchedEffect(popupGame) {
+        if (popupGame == null && restoreFocusGameId != null) {
             val targetId = restoreFocusGameId
-            delay(220)
-            cardFocusRequesters[targetId]?.let { req ->
-                runCatching { req.requestFocus() }
-            }
+            delay(200)
+            cardFocusRequesters[targetId]?.let { req -> runCatching { req.requestFocus() } }
             restoreFocusGameId = null
         }
     }
 
-    // DSi chip only appears when the library actually contains DSi titles
-    val dsiAvailable = remember(games) {
-        games.any { it.isSupported && it.system.contains("DSi", ignoreCase = true) }
+    val recentCodes = remember(settings.recentGames) {
+        settings.recentGames.map { it.trim().uppercase() }.toSet()
     }
-    val visibleFilters = remember(dsiAvailable) {
-        LibraryFilter.entries.filter { it != LibraryFilter.DSI || dsiAvailable }
+    val dsiAvailable = remember(games) {
+        games.any { it.system.contains("DSi", ignoreCase = true) }
+    }
+    val favsAvailable = remember(games) { games.any { it.isFavorite } }
+    val visibleFilters = remember(dsiAvailable, favsAvailable) {
+        LibraryFilter.entries.filter {
+            (it != LibraryFilter.DSI || dsiAvailable) &&
+                (it != LibraryFilter.FAVORITES || favsAvailable || filter == LibraryFilter.FAVORITES)
+        }
     }
     LaunchedEffect(dsiAvailable) {
         if (!dsiAvailable && filter == LibraryFilter.DSI) filter = LibraryFilter.ALL
     }
 
-    // Controller B / system back closes the search keyboard overlay (keeps the typed query)
-    BackHandler(enabled = searchActive) {
-        searchActive = false
-    }
+    BackHandler(enabled = searchActive) { searchActive = false }
 
-    val filtered = remember(games, search, filter) {
-        games.filter { g ->
+    val filtered = remember(games, search, filter, settings.librarySort, recentCodes) {
+        val base = games.filter { g ->
             val matchesQuery = search.isBlank() ||
                 g.cleanTitle.contains(search, ignoreCase = true) ||
                 g.genre.contains(search, ignoreCase = true) ||
                 g.publisher.contains(search, ignoreCase = true) ||
                 g.gameCode.contains(search, ignoreCase = true)
-            filter.matches(g) && matchesQuery
+            filter.matches(g, recentCodes) && matchesQuery
         }
-    }
-
-    // Primary action: auto-direct games launch immediately; the menu only opens for games
-    // without a build/direct preference, or when the user presses Y / long-presses a cover.
-    fun openGame(game: GameEntry) {
-        if (!game.isSupported) {
-            restoreFocusGameId = game.id
-            unsupportedGame = game
-        } else if (game.isBuilt || settings.alwaysDirectLaunch || game.profile.directLaunchFromRom) {
-            onPlayGame(game)
-        } else {
-            restoreFocusGameId = game.id
-            popupGame = game
+        when (settings.librarySort) {
+            LibrarySortMode.TITLE_AZ -> base.sortedBy { it.cleanTitle.lowercase() }
+            LibrarySortMode.RECENT -> base.sortedWith(
+                compareByDescending<GameEntry> { it.lastPlayedMs }
+                    .thenBy { settings.recentGames.indexOfFirst { code -> code.equals(it.gameCode, true) }.let { idx -> if (idx < 0) 999 else idx } }
+                    .thenBy { it.cleanTitle.lowercase() }
+            )
+            LibrarySortMode.MOST_PLAYED -> base.sortedWith(
+                compareByDescending<GameEntry> { it.playTimeSeconds }.thenBy { it.cleanTitle.lowercase() }
+            )
+            LibrarySortMode.SIZE -> base.sortedWith(
+                compareByDescending<GameEntry> { it.sizeBytes }.thenBy { it.cleanTitle.lowercase() }
+            )
         }
     }
 
@@ -262,34 +220,32 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .padding(horizontal = 12.dp)
         ) {
-            // Click / A opens the custom search keyboard overlay (D-pad focus never opens it)
+            // Calm, single-row library toolbar: search + filter cycle + quiet icon actions
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 var searchFocused by remember { mutableStateOf(false) }
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
-                        .flipFocusOutline(focused = searchFocused, cornerRadius = 12.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(c.surface)
+                        .height(42.dp)
+                        .flipFocusOutline(focused = searchFocused, cornerRadius = 14.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(c.surface.copy(alpha = 0.72f))
+                        .border(1.dp, c.border.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
                         .onFocusChanged { searchFocused = it.isFocused }
                         .flipControllerConfirm { searchActive = true }
                         .focusable()
                         .clickable(onClickLabel = "Open search keyboard") { searchActive = true }
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        Icons.Default.Search,
-                        contentDescription = "Search",
-                        tint = c.textMuted,
-                        modifier = Modifier.size(15.dp)
-                    )
+                    Icon(Icons.Default.Search, contentDescription = "Search", tint = c.textMuted, modifier = Modifier.size(16.dp))
                     Text(
                         text = if (search.isBlank()) "Search games" else search,
                         color = if (search.isBlank()) c.textDim else c.text,
@@ -307,134 +263,71 @@ fun LibraryScreen(
                                 .clickable { search = "" },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = "Clear search",
-                                tint = c.textMuted,
-                                modifier = Modifier.size(12.dp)
-                            )
+                            Icon(Icons.Default.Close, contentDescription = "Clear search", tint = c.textMuted, modifier = Modifier.size(12.dp))
                         }
                     }
                 }
-                // Shuffle: launch a random game from the current filtered results
-                var shuffleFocused by remember { mutableStateOf(false) }
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .flipFocusOutline(focused = shuffleFocused, cornerRadius = 12.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(c.surface)
-                        .onFocusChanged { shuffleFocused = it.isFocused }
-                        .flipControllerConfirm { filtered.randomOrNull()?.let { openGame(it) } }
-                        .focusable()
-                        .clickable(onClickLabel = "Play a random game") { filtered.randomOrNull()?.let { openGame(it) } },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Default.Shuffle, contentDescription = "Random game", tint = c.text, modifier = Modifier.size(16.dp))
-                }
-            }
 
-            // Filter row: rescan button on the far left, then filter chips, then result count
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                var refreshFocused by remember { mutableStateOf(false) }
-                Box(
+                var filterFocused by remember { mutableStateOf(false) }
+                Row(
                     modifier = Modifier
-                        .size(31.dp)
-                        .flipFocusOutline(focused = refreshFocused, cornerRadius = 10.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(c.surface)
-                        .onFocusChanged { refreshFocused = it.isFocused }
-                        .flipControllerConfirm { onRescan() }
-                        .focusable()
-                        .clickable(onClickLabel = "Rescan library") { onRescan() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Default.Refresh,
-                        contentDescription = "Rescan library",
-                        tint = if (isScanning) c.textDim else c.text,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                var manageFocused by remember { mutableStateOf(false) }
-                Box(
-                    modifier = Modifier
-                        .size(31.dp)
-                        .flipFocusOutline(focused = manageFocused, cornerRadius = 10.dp, unfocusedColor = if (manageMode) c.primary else c.border)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (manageMode) c.primary else c.surface)
-                        .onFocusChanged { manageFocused = it.isFocused }
+                        .height(42.dp)
+                        .flipFocusOutline(focused = filterFocused, cornerRadius = 14.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(c.surface.copy(alpha = 0.72f))
+                        .border(1.dp, if (filter != LibraryFilter.ALL) c.primary.copy(alpha = 0.55f) else c.border.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                        .onFocusChanged { filterFocused = it.isFocused }
                         .flipControllerConfirm {
-                            manageMode = !manageMode
-                            if (!manageMode) selectedIds.clear()
+                            if (visibleFilters.isNotEmpty()) {
+                                val idx = visibleFilters.indexOf(filter).coerceAtLeast(0)
+                                filter = visibleFilters[(idx + 1) % visibleFilters.size]
+                            }
                         }
                         .focusable()
-                        .clickable(onClickLabel = if (manageMode) "Exit selection" else "Select games to delete") {
-                            manageMode = !manageMode
-                            if (!manageMode) selectedIds.clear()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        if (manageMode) Icons.Default.Check else Icons.Default.Delete,
-                        contentDescription = if (manageMode) "Done selecting" else "Select games to delete",
-                        tint = if (manageMode) c.onPrimary else c.text,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                LazyRow(
-                    modifier = Modifier.weight(1f),
+                        .clickable(onClickLabel = "Change filter") {
+                            if (visibleFilters.isNotEmpty()) {
+                                val idx = visibleFilters.indexOf(filter).coerceAtLeast(0)
+                                filter = visibleFilters[(idx + 1) % visibleFilters.size]
+                            }
+                        }
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(visibleFilters) { f ->
-                        val selected = filter == f
-                        val count = games.count { f.matches(it) }
-                        var focused by remember { mutableStateOf(false) }
-                        Row(
-                            modifier = Modifier
-                                .flipFocusOutline(
-                                    focused = focused,
-                                    cornerRadius = 10.dp,
-                                    unfocusedColor = if (selected) c.primary else c.border
-                                )
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) c.primary else c.surface)
-                                .onFocusChanged { focused = it.isFocused }
-                                .flipControllerConfirm { filter = f }
-                                .focusable()
-                                .clickable { filter = f }
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Text(
-                                text = f.label,
-                                color = if (selected) c.onPrimary else c.textMuted,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = count.toString(),
-                                color = if (selected) c.onPrimary.copy(alpha = 0.62f) else c.textDim,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                    Icon(Icons.Default.FilterList, contentDescription = null, tint = if (filter != LibraryFilter.ALL) c.primary else c.textMuted, modifier = Modifier.size(15.dp))
+                    Text(
+                        text = if (filter == LibraryFilter.ALL) "${filtered.size}" else "${filter.label} ${filtered.size}",
+                        color = c.text,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
                 }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (isScanning) "SCANNING…" else "${filtered.size} TITLES",
-                    color = c.textDim,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                    maxLines = 1
+
+                LibraryGhostButton(
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                    description = "Sort: ${settings.librarySort.label}",
+                    onClick = onCycleSort
+                )
+                LibraryGhostButton(
+                    icon = Icons.Default.Shuffle,
+                    description = "Play a random game",
+                    onClick = { filtered.randomOrNull()?.let { onPlayGame(it, false) } }
+                )
+                LibraryGhostButton(
+                    icon = Icons.Default.Refresh,
+                    description = "Rescan library",
+                    active = isScanning,
+                    onClick = onRescan
+                )
+                LibraryGhostButton(
+                    icon = if (manageMode) Icons.Default.Check else Icons.Default.MoreVert,
+                    description = if (manageMode) "Done selecting" else "Select games",
+                    active = manageMode,
+                    onClick = {
+                        manageMode = !manageMode
+                        if (!manageMode) selectedIds.clear()
+                    }
                 )
             }
 
@@ -451,99 +344,128 @@ fun LibraryScreen(
                 )
 
                 else -> Column(modifier = Modifier.fillMaxSize()) {
-                    // Jump Back In: the two most recently played games are pinned to the start of the
-                    // same cartridge grid — no separate shelf, no extra vertical space, and each game
-                    // appears exactly once in the list.
-                    val recentEntries = if (settings.showRecentShelf && !manageMode && search.isBlank() && filter == LibraryFilter.ALL) {
+                    // Jump Back In: pin top 2 recently played games at the start of the cartridge grid
+                    val recentEntries = if (settings.showRecentShelf && !manageMode && search.isBlank() && filter == LibraryFilter.ALL && settings.librarySort == LibrarySortMode.TITLE_AZ) {
                         settings.recentGames
                             .distinctBy { it.trim().uppercase() }
-                            .mapNotNull { code ->
-                                games.firstOrNull { it.gameCode.equals(code, ignoreCase = true) && it.isSupported }
-                            }
+                            .mapNotNull { code -> games.firstOrNull { it.gameCode.equals(code, ignoreCase = true) } }
                             .distinctBy { it.id }
                             .take(2)
                     } else emptyList()
                     val recentIds = recentEntries.map { it.id }.toSet()
                     val displayedGames = recentEntries + filtered.filterNot { it.id in recentIds }
                     val jumpBackCount = recentEntries.size
+                    val cols = settings.libraryColumns.coerceIn(4, 5)
+
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(5),
+                        columns = GridCells.Fixed(cols),
                         state = gridState,
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 40.dp, bottom = if (manageMode) 150.dp else 110.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = if (manageMode) 132.dp else 30.dp),
                         modifier = Modifier.weight(1f).fillMaxWidth()
                     ) {
-                    itemsIndexed(displayedGames, key = { _, game -> game.id }) { index, game ->
-                        val requester = cardFocusRequesters.getOrPut(game.id) { FocusRequester() }
-                        val isSelected = selectedIds.contains(game.id)
-                        var itemActive by remember(game.id) { mutableStateOf(false) }
-                        Box(modifier = Modifier.zIndex(if (itemActive) 10f else 0f)) {
-                            LibraryCartridge(
-                                game = game,
-                                focusRequester = requester,
-                                selected = manageMode && isSelected,
-                                manageMode = manageMode,
-                                tiltSide = if (index % 2 == 0) -1f else 1f,
-                                onActiveChanged = { itemActive = it },
-                                onFocused = { ensureCardFullyVisible(index) },
-                                onClick = {
-                                    if (manageMode) {
-                                        if (selectedIds.contains(game.id)) selectedIds.remove(game.id) else selectedIds.add(game.id)
-                                    } else {
-                                        openGame(game)
-                                    }
-                                },
-                                onMenu = {
-                                    if (!manageMode) {
-                                        restoreFocusGameId = game.id
-                                        if (game.isSupported) popupGame = game else unsupportedGame = game
-                                    }
-                                }
-                            )
-                            if (!manageMode && index < jumpBackCount) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(top = 3.dp, end = 3.dp)
-                                        .zIndex(2f)
-                                        .size(20.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(c.primary.copy(alpha = 0.95f))
-                                        .border(1.dp, c.onPrimary.copy(alpha = 0.22f), RoundedCornerShape(50)),
-                                    contentAlignment = Alignment.Center
+                        itemsIndexed(displayedGames, key = { _, game -> game.id }) { index, game ->
+                            val requester = cardFocusRequesters.getOrPut(game.id) { FocusRequester() }
+                            val isSelected = selectedIds.contains(game.id)
+                            var itemActive by remember(game.id) { mutableStateOf(false) }
+
+                            Box(modifier = Modifier.zIndex(if (itemActive) 10f else 0f)) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.PlayArrow,
-                                        contentDescription = "Jump back in",
-                                        tint = c.onPrimary,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                }
-                            }
-                            if (manageMode) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(4.dp)
-                                        .size(20.dp)
-                                        .clip(androidx.compose.foundation.shape.CircleShape)
-                                        .background(if (isSelected) c.primary else c.surface)
-                                        .border(1.dp, if (isSelected) c.primary else c.borderStrong, androidx.compose.foundation.shape.CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isSelected) Icon(Icons.Default.Check, contentDescription = null, tint = c.onPrimary, modifier = Modifier.size(12.dp))
+                                    Box {
+                                        LibraryCartridge(
+                                            game = game,
+                                            focusRequester = requester,
+                                            selected = manageMode && isSelected,
+                                            manageMode = manageMode,
+                                            autoScrape = settings.autoScrapeArtwork,
+                                            artworkRevision = artworkRevision,
+                                            tiltSide = if (index % 2 == 0) -1f else 1f,
+                                            onActiveChanged = { itemActive = it },
+                                            onFocused = {
+                                                focusedGame = game
+                                                ensureCardFullyVisible(index)
+                                            },
+                                            onClick = {
+                                                if (manageMode) {
+                                                    if (selectedIds.contains(game.id)) selectedIds.remove(game.id)
+                                                    else selectedIds.add(game.id)
+                                                } else {
+                                                    onPlayGame(game, false)
+                                                }
+                                            },
+                                            onMenu = {
+                                                if (!manageMode) {
+                                                    restoreFocusGameId = game.id
+                                                    popupGameId = game.id
+                                                }
+                                            },
+                                            onToggleFavorite = {
+                                                if (!manageMode) onToggleFavorite(game)
+                                            }
+                                        )
+
+                                        // Favorite star badge (top-start)
+                                        if (!manageMode && game.isFavorite) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopStart)
+                                                    .padding(top = 3.dp, start = 3.dp)
+                                                    .zIndex(2f)
+                                                    .size(20.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xD80A0C12))
+                                                    .border(1.dp, c.primary.copy(alpha = 0.8f), CircleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(Icons.Default.Star, contentDescription = "Favorite", tint = c.primary, modifier = Modifier.size(12.dp))
+                                            }
+                                        }
+
+                                        // Manage selection check
+                                        if (manageMode) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(4.dp)
+                                                    .size(20.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (isSelected) c.primary else c.surface)
+                                                    .border(1.dp, if (isSelected) c.primary else c.borderStrong, CircleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (isSelected) {
+                                                    Icon(Icons.Default.Check, contentDescription = null, tint = c.onPrimary, modifier = Modifier.size(12.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (settings.showCartridgeTitles) {
+                                        Text(
+                                            text = game.cleanTitle,
+                                            color = if (itemActive) c.text else c.textMuted,
+                                            fontSize = 10.sp,
+                                            fontWeight = if (itemActive) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                            lineHeight = 12.5.sp,
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
                     }
                 }
             }
         }
 
-        // Floating custom search keyboard: just the hovering search bar + keyboard.
-        // Results appear in the library grid once the user presses DONE / closes the keyboard.
+        // Floating custom search keyboard overlay
         AnimatedVisibility(
             visible = searchActive,
             enter = fadeIn(tween(170)),
@@ -553,10 +475,7 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color(0xB0000000))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { searchActive = false },
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { searchActive = false },
                 contentAlignment = Alignment.BottomCenter
             ) {
                 AnimatedVisibility(
@@ -564,82 +483,59 @@ fun LibraryScreen(
                     enter = slideInVertically(animationSpec = tween(220)) { it / 3 } + fadeIn(tween(180)),
                     exit = slideOutVertically(animationSpec = tween(150)) { it / 4 } + fadeOut(tween(120))
                 ) {
-                Column(
-                    modifier = Modifier
-                        .padding(horizontal = 8.dp, vertical = 8.dp)
-                        .fillMaxWidth()
-                        .widthIn(max = 560.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    // Hovering search bar above the keyboard
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(c.surface)
-                            .border(1.dp, c.borderStrong, RoundedCornerShape(16.dp))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {}
-                            )
-                            .padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.Search,
-                            contentDescription = null,
-                            tint = c.textMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = search.ifBlank { "Search games, genre, publisher…" },
-                            color = if (search.isBlank()) c.textDim else c.text,
-                            fontSize = 15.sp,
-                            fontWeight = if (search.isBlank()) FontWeight.Normal else FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (search.isNotEmpty()) {
-                            IconButton(
-                                onClick = { search = "" },
-                                modifier = Modifier.size(30.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "Clear search",
-                                    tint = c.textMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // Keyboard panel
                     Column(
                         modifier = Modifier
+                            .padding(horizontal = 8.dp, vertical = 8.dp)
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(c.surface)
-                            .border(1.dp, c.borderStrong, RoundedCornerShape(22.dp))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {}
-                            )
-                            .padding(8.dp)
+                            .widthIn(max = 560.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        FlipKeyboard(
-                            onKey = { search += it },
-                            onBackspace = { search = search.dropLast(1) },
-                            onDone = { searchActive = false },
-                            doneLabel = "SEARCH"
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(c.surface)
+                                .border(1.dp, c.borderStrong, RoundedCornerShape(16.dp))
+                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
+                            Icon(Icons.Default.Search, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = search.ifBlank { "Search games, genre, publisher…" },
+                                color = if (search.isBlank()) c.textDim else c.text,
+                                fontSize = 15.sp,
+                                fontWeight = if (search.isBlank()) FontWeight.Normal else FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (search.isNotEmpty()) {
+                                IconButton(onClick = { search = "" }, modifier = Modifier.size(30.dp)) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear search", tint = c.textMuted, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(c.surface)
+                                .border(1.dp, c.borderStrong, RoundedCornerShape(22.dp))
+                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
+                                .padding(8.dp)
+                        ) {
+                            FlipKeyboard(
+                                onKey = { search += it },
+                                onBackspace = { search = search.dropLast(1) },
+                                onDone = { searchActive = false },
+                                doneLabel = "SEARCH"
+                            )
+                        }
                     }
-                }
                 }
             }
         }
@@ -671,9 +567,8 @@ fun LibraryScreen(
                 }
                 Button(
                     onClick = {
-                        deleteBuilds = selectedIds.any { id -> filtered.firstOrNull { it.id == id }?.isBuilt == true }
                         deleteNds = false
-                        deleteSaves = false
+                        deleteSaves = true
                         showDeleteDialog = true
                     },
                     enabled = selectedIds.isNotEmpty(),
@@ -684,7 +579,6 @@ fun LibraryScreen(
 
         if (showDeleteDialog) {
             val chosen = filtered.filter { selectedIds.contains(it.id) }
-            val hasBuilds = chosen.any { it.isBuilt }
             val hasNds = chosen.any { !it.sourceUri.isNullOrBlank() }
             AlertDialog(
                 onDismissRequest = { showDeleteDialog = false },
@@ -693,38 +587,36 @@ fun LibraryScreen(
                 title = { Text("Delete ${chosen.size} selected game(s)", color = c.text, fontWeight = FontWeight.Black, fontSize = 16.sp) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Choose exactly what to remove. Nothing else is touched.", color = c.textMuted, fontSize = 11.sp)
-                        if (hasBuilds) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = deleteBuilds, onCheckedChange = { deleteBuilds = it })
-                                Text("Native builds for selected games", color = c.text, fontSize = 12.sp)
-                            }
-                        }
-                        if (hasNds) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked = deleteNds, onCheckedChange = { deleteNds = it })
-                                Text("Original .nds files in your ROM folder", color = c.text, fontSize = 12.sp)
-                            }
-                        }
+                        Text("Choose exactly what to remove.", color = c.textMuted, fontSize = 11.5.sp)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = deleteSaves, onCheckedChange = { deleteSaves = it })
                             Text("Battery saves & save states", color = c.text, fontSize = 12.sp)
                         }
-                        if ((!hasBuilds || !deleteBuilds) && (!hasNds || !deleteNds) && !deleteSaves) {
-                            Text("Select at least one option.", color = c.danger, fontSize = 10.5.sp)
+                        if (hasNds) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = deleteNds, onCheckedChange = { deleteNds = it })
+                                Text("Original ROM files in your folder", color = c.text, fontSize = 12.sp)
+                            }
                         }
                     }
                 },
                 confirmButton = {
                     TextButton(
-                        enabled = (hasBuilds && deleteBuilds) || (hasNds && deleteNds) || deleteSaves,
+                        enabled = (hasNds && deleteNds) || deleteSaves,
                         onClick = {
                             showDeleteDialog = false
-                            onDeleteSelected(chosen, deleteBuilds, deleteNds, deleteSaves)
+                            onDeleteSelected(chosen, deleteNds, deleteSaves)
                             manageMode = false
                             selectedIds.clear()
                         }
-                    ) { Text("Delete", color = if ((hasBuilds && deleteBuilds) || (hasNds && deleteNds) || deleteSaves) c.danger else c.danger.copy(alpha = 0.35f), fontWeight = FontWeight.Black, fontSize = 12.sp) }
+                    ) {
+                        Text(
+                            "Delete",
+                            color = if ((hasNds && deleteNds) || deleteSaves) c.danger else c.danger.copy(alpha = 0.35f),
+                            fontWeight = FontWeight.Black,
+                            fontSize = 12.sp
+                        )
+                    }
                 },
                 dismissButton = {
                     TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel", color = c.textMuted) }
@@ -732,7 +624,7 @@ fun LibraryScreen(
             )
         }
 
-        // Centered floating game popup (no scrolling — cartridge hero, metadata, direct play / inline build)
+        // Centered Per-Game Profile Popup (bloom-free interactive 3D cartridge!)
         AnimatedVisibility(
             visible = popupGame != null,
             enter = fadeIn(tween(150)),
@@ -741,88 +633,97 @@ fun LibraryScreen(
             popupGame?.let { game ->
                 FloatingGamePopup(
                     game = game,
-                    alwaysDirectLaunch = settings.alwaysDirectLaunch,
-                    buildManager = buildManager,
-                    onDismiss = { popupGame = null },
+                    hasCustomProfile = hasCustomProfile(game),
+                    hasLatestState = hasLatestState(game),
+                    artworkRevision = artworkRevision,
+                    onDismiss = { popupGameId = null },
                     onPlay = {
                         restoreFocusGameId = null
-                        popupGame = null
-                        onPlayGame(game)
+                        popupGameId = null
+                        onPlayGame(game, false)
+                    },
+                    onContinueLatest = {
+                        restoreFocusGameId = null
+                        popupGameId = null
+                        onPlayGame(game, true)
                     },
                     onOpenProfile = {
                         restoreFocusGameId = null
-                        popupGame = null
+                        popupGameId = null
                         onOpenProfile(game)
                     },
-                    onBuildSuccess = {
-                        onBuildChanged()
-                    },
-                    onBuildError = { err ->
-                        popupGame = null
-                        onReportError("Build Failed", "Could not compile ${game.cleanTitle}: $err")
-                    },
+                    onToggleFavorite = { onToggleFavorite(game) },
                     onUpdateProfile = { updated -> onUpdateGameProfile(game, updated) },
+                    onRefreshArtwork = onRefreshArtwork,
                     onDeleteSaves = { onDeleteSavesFor(game) },
                     onDeleteNds = { onDeleteNdsFor(game) },
                     getStorageInfo = { gameStorageInfo(game) }
                 )
             }
         }
-
-        // Unsupported game explanation dialog
-        unsupportedGame?.let { game ->
-            AlertDialog(
-                onDismissRequest = { unsupportedGame = null },
-                containerColor = c.surface,
-                shape = RoundedCornerShape(20.dp),
-                icon = { Icon(Icons.Default.Lock, contentDescription = null, tint = c.textMuted) },
-                title = {
-                    Text(
-                        game.cleanTitle,
-                        color = c.text,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        textAlign = TextAlign.Center
-                    )
-                },
-                text = {
-                    Text(
-                        "${game.gameCode} is not profiled yet. It will unlock for Direct Play and Native Build once a tuned profile is available.",
-                        color = c.textMuted,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = { unsupportedGame = null }) {
-                        Text("Close", color = c.primary, fontWeight = FontWeight.Bold)
-                    }
-                }
-            )
-        }
     }
+}
+
+@Composable
+private fun LibraryGhostButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    active: Boolean = false,
+    onClick: () -> Unit
+) {
+    val c = FlipColors.current
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .flipFocusOutline(focused = focused, cornerRadius = 12.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (active) c.primary.copy(alpha = 0.16f) else Color.Transparent)
+            .onFocusChanged { focused = it.isFocused }
+            .flipControllerConfirm(onClick = onClick)
+            .focusable()
+            .clickable(onClickLabel = description) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = if (active) c.primary else c.textMuted,
+            modifier = Modifier.size(17.dp)
+        )
+    }
+}
+
+@Composable
+private fun ConsolePromptPill(key: String, label: String) {
+    val c = FlipColors.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(5.dp))
+                .background(c.surfaceElevated)
+                .border(1.dp, c.borderStrong, RoundedCornerShape(5.dp))
+                .padding(horizontal = 5.dp, vertical = 2.dp)
+        ) {
+            Text(key, color = c.text, fontSize = 8.5.sp, fontWeight = FontWeight.Black)
+        }
+        Text(label, color = c.textMuted, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+private fun formatConsoleTime(seconds: Long): String {
+    val mins = seconds / 60
+    val hrs = mins / 60
+    return if (hrs > 0) "${hrs}h ${mins % 60}m played" else "${mins.coerceAtLeast(1)}m played"
 }
 
 @Composable
 private fun LibraryLoadingState() {
     val c = FlipColors.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
-        ) {
-            CircularProgressIndicator(
-                color = c.primary,
-                strokeWidth = 2.dp,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                "LOADING LIBRARY",
-                color = c.textMuted,
-                fontSize = 10.sp,
-                letterSpacing = 1.4.sp,
-                fontWeight = FontWeight.Bold
-            )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            CircularProgressIndicator(color = c.primary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+            Text("SCANNING LIBRARY", color = c.textMuted, fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -834,28 +735,22 @@ private fun LibraryEmptyState(onPickRomFolder: () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             modifier = Modifier
-                .widthIn(max = 340.dp)
+                .widthIn(max = 350.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(c.surface)
                 .border(1.dp, c.border, RoundedCornerShape(20.dp))
-                .padding(horizontal = 20.dp, vertical = 18.dp),
+                .padding(horizontal = 22.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             EmptyDsCartridgeGlyph(width = 64.dp)
+            Text("NO GAMES YET", color = c.text, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp, fontSize = 14.sp)
             Text(
-                "NO GAMES YET",
-                color = c.text,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 1.2.sp,
-                fontSize = 14.sp
-            )
-            Text(
-                "Pick the folder that holds your .nds files and they'll appear here as DS cartridges.",
+                "Pick the folder that holds your .nds, .dsi, or .zip games and every cartridge will appear here ready to play.",
                 color = c.textMuted,
                 fontSize = 11.5.sp,
                 textAlign = TextAlign.Center,
-                lineHeight = 15.sp
+                lineHeight = 16.sp
             )
             Button(
                 onClick = onPickRomFolder,
@@ -869,7 +764,7 @@ private fun LibraryEmptyState(onPickRomFolder: () -> Unit) {
             ) {
                 Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Select Folder", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("Select Games Folder", fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
         }
     }
@@ -886,12 +781,7 @@ private fun LibraryNoMatchesState(onClear: () -> Unit) {
         ) {
             Icon(Icons.Default.Search, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(28.dp))
             Text("No games match", color = c.text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text(
-                "Try a different search or clear the active filter.",
-                color = c.textMuted,
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center
-            )
+            Text("Try a different search or clear the active filter.", color = c.textMuted, fontSize = 12.sp, textAlign = TextAlign.Center)
             var clearFocused by remember { mutableStateOf(false) }
             OutlinedButton(
                 onClick = onClear,
@@ -907,228 +797,6 @@ private fun LibraryNoMatchesState(onClear: () -> Unit) {
     }
 }
 
-private fun mixShelfColors(a: Color, b: Color, t: Float): Color = Color(
-    red = a.red + (b.red - a.red) * t,
-    green = a.green + (b.green - a.green) * t,
-    blue = a.blue + (b.blue - a.blue) * t,
-    alpha = a.alpha + (b.alpha - a.alpha) * t
-)
-
-/**
- * Cinematic "Continue Playing" strip: taller gradient cards with a crisp cartridge cover on a
- * soft accent glow, a clean two-line title, BUILT/ROM status and a tappable CONTINUE pill.
- */
-@Composable
-private fun RecentShelf(entries: List<GameEntry>, onPick: (GameEntry) -> Unit) {
-    val c = FlipColors.current
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(12.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Brush.verticalGradient(listOf(c.primary, c.primary.copy(alpha = 0.35f))))
-            )
-            Spacer(Modifier.width(7.dp))
-            Text(
-                text = "JUMP BACK IN",
-                color = c.text,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 1.2.sp,
-                maxLines = 1
-            )
-            Spacer(Modifier.width(7.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(c.primary.copy(alpha = 0.14f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = "${entries.size} RECENT",
-                    color = c.primary,
-                    fontSize = 7.5.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.6.sp,
-                    maxLines = 1
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = "PICK UP WHERE YOU LEFT OFF",
-                color = c.textDim,
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.8.sp,
-                maxLines = 1
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(entries, key = { it.id }) { game ->
-                RecentShelfCard(game = game, onPick = { onPick(game) })
-            }
-        }
-    }
-}
-
-@Composable
-private fun RecentShelfCard(game: GameEntry, onPick: () -> Unit) {
-    val c = FlipColors.current
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(16.dp)
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.03f else 1f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
-        label = "recentCardScale"
-    )
-    val glowStrength by animateFloatAsState(
-        targetValue = if (focused) 1f else 0.5f,
-        animationSpec = tween(180),
-        label = "recentCardGlow"
-    )
-    val cardTop by animateColorAsState(
-        targetValue = if (focused) mixShelfColors(c.surfaceElevated, c.primary, 0.12f) else c.surfaceElevated,
-        animationSpec = tween(170),
-        label = "recentCardTop"
-    )
-    val cardBottom by animateColorAsState(
-        targetValue = if (focused) mixShelfColors(c.surface, c.primary, 0.2f) else c.surface,
-        animationSpec = tween(170),
-        label = "recentCardBottom"
-    )
-    val edge by animateColorAsState(
-        targetValue = if (focused) c.primary.copy(alpha = 0.72f) else c.borderStrong.copy(alpha = 0.5f),
-        animationSpec = tween(170),
-        label = "recentCardEdge"
-    )
-    Box(
-        modifier = Modifier
-            .width(212.dp)
-            .height(78.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .flipFocusOutline(focused = focused, cornerRadius = 16.dp, unfocusedColor = Color.Transparent)
-            .clip(shape)
-            .background(Brush.verticalGradient(listOf(cardTop, cardBottom)))
-            .border(1.dp, edge, shape)
-            .onFocusChanged { focused = it.isFocused }
-            .flipControllerConfirm { onPick() }
-            .focusable()
-            .clickable(onClickLabel = "Continue ${game.cleanTitle}") { onPick() }
-    ) {
-        // Soft accent wash sweeping in from the cover side.
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            c.primary.copy(alpha = 0.18f * glowStrength),
-                            c.primary.copy(alpha = 0.04f * glowStrength),
-                            Color.Transparent
-                        )
-                    )
-                )
-        )
-        Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(width = 52.dp, height = 62.dp)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                c.primary.copy(alpha = 0.34f * glowStrength),
-                                c.primary.copy(alpha = 0.08f * glowStrength),
-                                Color.Transparent
-                            )
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                DsCartridgeCover(
-                    game = game,
-                    focused = false,
-                    unsupported = false,
-                    modifier = Modifier.width(45.dp)
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Text(
-                    text = game.cleanTitle,
-                    color = c.text,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    lineHeight = 13.5.sp
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .clip(RoundedCornerShape(2.5.dp))
-                            .background(if (game.isBuilt) c.primary else c.textMuted)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = if (game.isBuilt) "BUILT" else "ROM",
-                        color = if (game.isBuilt) c.textMuted else c.textDim,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.6.sp,
-                        maxLines = 1
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(c.primary.copy(alpha = 0.94f))
-                            .padding(start = 6.dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            tint = c.onPrimary,
-                            modifier = Modifier.size(10.dp)
-                        )
-                        Text(
-                            text = "CONTINUE",
-                            color = c.onPrimary,
-                            fontSize = 7.5.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 0.5.sp,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryCartridge(
@@ -1136,11 +804,14 @@ private fun LibraryCartridge(
     focusRequester: FocusRequester? = null,
     selected: Boolean = false,
     manageMode: Boolean = false,
+    autoScrape: Boolean = true,
+    artworkRevision: Int = 0,
     tiltSide: Float = -1f,
     onActiveChanged: (Boolean) -> Unit = {},
     onFocused: () -> Unit = {},
     onClick: () -> Unit,
-    onMenu: () -> Unit
+    onMenu: () -> Unit,
+    onToggleFavorite: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     val reduceMotion = LocalFlipReduceMotion.current
@@ -1148,54 +819,42 @@ private fun LibraryCartridge(
     val hovered by interaction.collectIsHoveredAsState()
     val active = (focused || hovered) && !manageMode && !reduceMotion
     LaunchedEffect(active) { onActiveChanged(active) }
+
     val scale by animateFloatAsState(
-        targetValue = if (active) 1.065f else 1f,
+        targetValue = if (active) 1.04f else 1f,
         animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
         label = "cartridgeFocusScale"
     )
     val lift by animateFloatAsState(
-        targetValue = if (active) -10f else 0f,
+        targetValue = if (active) -6f else 0f,
         animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
         label = "cartridgeLift"
     )
-    val tiltX by animateFloatAsState(
-        targetValue = if (active) 11f else 0f,
-        animationSpec = tween(230),
-        label = "cartridgeTiltX"
-    )
-    val tiltY by animateFloatAsState(
-        targetValue = if (active) 4f * tiltSide else 0f,
-        animationSpec = tween(230),
-        label = "cartridgeTiltY"
-    )
-    val roll by animateFloatAsState(
-        targetValue = if (active) 1.2f * tiltSide else 0f,
-        animationSpec = tween(230),
-        label = "cartridgeRoll"
-    )
-    val shadow by animateFloatAsState(
-        targetValue = if (active) 14f else 4f,
-        animationSpec = tween(190),
-        label = "cartridgeShadow"
-    )
+    val tiltX by animateFloatAsState(if (active) 6f else 0f, tween(220), label = "cartridgeTiltX")
+    val tiltY by animateFloatAsState(if (active) 2.5f * tiltSide else 0f, tween(220), label = "cartridgeTiltY")
+    val roll by animateFloatAsState(if (active) 0.6f * tiltSide else 0f, tween(220), label = "cartridgeRoll")
+    val shadow by animateFloatAsState(if (active) 14f else 4f, tween(180), label = "cartridgeShadow")
     val density = LocalDensity.current.density
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .hoverable(interaction)
-            .semantics(mergeDescendants = true) {
-                contentDescription = game.cleanTitle
-            }
+            .semantics(mergeDescendants = true) { contentDescription = game.cleanTitle }
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown &&
-                    (ev.key == Key.Y || ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_Y)
-                ) {
-                    onMenu()
-                    true
-                } else {
-                    false
-                }
+                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) {
+                    when {
+                        ev.key == Key.Y || ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_Y -> {
+                            onMenu()
+                            true
+                        }
+                        ev.key == Key.X || ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_X -> {
+                            onToggleFavorite()
+                            true
+                        }
+                        else -> false
+                    }
+                } else false
             }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .flipControllerConfirm(onClick = onClick)
@@ -1205,13 +864,10 @@ private fun LibraryCartridge(
             }
             .focusable()
             .combinedClickable(
-                onClickLabel = when {
-                    manageMode -> if (selected) "Deselect ${game.cleanTitle}" else "Select ${game.cleanTitle}"
-                    !game.isSupported -> "View unsupported game"
-                    game.isBuilt || game.profile.directLaunchFromRom -> "Launch ${game.cleanTitle}"
-                    else -> "Open ${game.cleanTitle}"
-                },
-                onLongClickLabel = "Open game menu",
+                onClickLabel = if (manageMode) {
+                    if (selected) "Deselect ${game.cleanTitle}" else "Select ${game.cleanTitle}"
+                } else "Play ${game.cleanTitle}",
+                onLongClickLabel = "Open game profile",
                 onLongClick = if (manageMode) null else onMenu,
                 onClick = onClick
             )
@@ -1219,7 +875,8 @@ private fun LibraryCartridge(
         DsCartridgeCover(
             game = game,
             focused = focused || selected,
-            unsupported = !game.isSupported,
+            autoScrape = autoScrape,
+            artworkRevision = artworkRevision,
             modifier = Modifier
                 .graphicsLayer {
                     translationY = lift * density

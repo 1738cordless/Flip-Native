@@ -9,30 +9,16 @@ object FlipNativeBridge {
 
     external fun nativeStartGame(
         romPath: String,
-        savePath: String,
-        dataDir: String,
-        playerName: String,
-        jitEnabled: Boolean,
-        jitMaxBlockSize: Int,
-        jitBranchOpt: Boolean,
-        jitLiteralOpt: Boolean,
-        jitFastMemory: Boolean,
-        threaded3D: Boolean,
-        audioInterp: Int,
-        useDsiMode: Boolean,
-        cheatsEnabled: Boolean,
-        cheatText: String,
-        micSource: Int
-    ): Boolean
-
-    external fun nativeStartGameFd(
         romFd: Int,
         romSize: Long,
-        aotFd: Int,
-        aotSize: Long,
         savePath: String,
         dataDir: String,
         playerName: String,
+        firmwareLanguage: Int,
+        firmwareColor: Int,
+        birthdayMonth: Int,
+        birthdayDay: Int,
+        firmwareMessage: String,
         jitEnabled: Boolean,
         jitMaxBlockSize: Int,
         jitBranchOpt: Boolean,
@@ -40,22 +26,34 @@ object FlipNativeBridge {
         jitFastMemory: Boolean,
         threaded3D: Boolean,
         audioInterp: Int,
+        audioBitDepth: Int,
         useDsiMode: Boolean,
+        useUserBios: Boolean,
+        bootViaFirmware: Boolean,
+        bios9Path: String,
+        bios7Path: String,
+        firmwarePath: String,
+        dsiBios9Path: String,
+        dsiBios7Path: String,
+        dsiFirmwarePath: String,
+        dsiNandPath: String,
+        slot2Addon: Int,
+        rtcOffsetSeconds: Long,
         cheatsEnabled: Boolean,
         cheatText: String,
-        micSource: Int
+        micSource: Int,
+        micGain: Float
     ): Boolean
 
-    external fun nativeSetStaticAotEnabled(enabled: Boolean)
-    external fun nativeIsStaticAotEnabled(): Boolean
-    external fun nativeGetStaticAotStats(): LongArray?
-    external fun nativeResetStaticAotStats()
+    external fun nativeResetGame(): Boolean
+    external fun nativeStopGame()
 
     external fun nativeSetCheats(cheatText: String, enabled: Boolean)
+    external fun nativeSetThreaded3D(threaded: Boolean)
+    external fun nativeSetAudioSettings(interpolation: Int, bitDepth: Int)
     external fun nativeSetMicSource(mode: Int)
+    external fun nativeSetMicGain(gain: Float)
     external fun nativePushMicPcm(samples: ShortArray, count: Int)
-
-    external fun nativeStopGame()
 
     external fun nativeRunFrameDirect(
         topDirectBuf: ByteBuffer,
@@ -69,23 +67,15 @@ object FlipNativeBridge {
     external fun nativeReleaseScreen()
     external fun nativeSetLidClosed(closed: Boolean)
     external fun nativeSetMicBlow(active: Boolean)
+    external fun nativePollRumbleMs(): Int
 
     external fun nativeSaveState(path: String): Boolean
     external fun nativeLoadState(path: String): Boolean
+    external fun nativeSaveStateMemory(): ByteArray?
+    external fun nativeLoadStateMemory(data: ByteArray): Boolean
     external fun nativeGetLastFrameMs(): Double
-    external fun nativeGetAotCoverage(): IntArray?
 
     external fun nativeExtractIcon(romPath: String): IntArray?
-
-    external fun nativeCompileBuild(
-        romPath: String,
-        buildDir: String,
-        cleanTitle: String,
-        shaderProfile: String,
-        safRomFd: Int,
-        safAotFd: Int,
-        safManifestFd: Int
-    ): String
 
     external fun nativeDumpLogs(): String
     external fun nativeClearLogs()

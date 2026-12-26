@@ -3,17 +3,23 @@ package com.flipnative.app
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
-import android.os.Environment
-import android.provider.MediaStore
 import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.MediaStore
 import android.view.Display
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -23,66 +29,73 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
-import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.border
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.ui.unit.dp
-import com.flipnative.app.ui.components.flipControllerClick
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
 import com.flipnative.app.data.*
 import com.flipnative.app.engine.*
 import com.flipnative.app.model.*
-import com.flipnative.app.ui.components.DsCartridgeCover
 import com.flipnative.app.ui.components.ErrorLogDialog
 import com.flipnative.app.ui.components.ErrorPrompt
+import com.flipnative.app.ui.components.GameLoadingOverlay
 import com.flipnative.app.ui.components.SystemStatusReadout
 import com.flipnative.app.ui.components.UpdateSheet
+import com.flipnative.app.ui.components.flipControllerClick
 import com.flipnative.app.ui.components.flipControllerConfirm
 import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.screens.*
 import com.flipnative.app.ui.theme.*
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -93,15 +106,16 @@ class MainActivity : ComponentActivity() {
     private lateinit var settingsRepo: SettingsRepository
     private lateinit var profileRepo: ProfileRepository
     private lateinit var libraryRepo: LibraryRepository
-    private lateinit var buildManager: BuildManager
 
     private val sessionController = FlipSessionController()
     private val gamepadMapper = GamepadMapper()
+    private val micInputEngine = MicInputEngine()
 
     private var appSettingsState = mutableStateOf(AppSettings())
     private var gamesState = mutableStateOf<List<GameEntry>>(emptyList())
     private var scanningState = mutableStateOf(false)
     private var dualScreenDisplayState = mutableStateOf<Display?>(null)
+    private var artworkRevisionState = mutableIntStateOf(0)
 
     private var activeSectionState = mutableStateOf(TopSection.LIBRARY)
     private var launchingGameState = mutableStateOf<GameEntry?>(null)
@@ -114,41 +128,62 @@ class MainActivity : ComponentActivity() {
     private var promptedUpdateTag: String? = null
     private var errorPromptState = mutableStateOf<ErrorPrompt?>(null)
 
-    private var showBuildLibraryState = mutableStateOf(false)
     private var showUserProfileState = mutableStateOf(false)
-    private var menuPageState = mutableStateOf("HOME")
-    private var capturingGameButtonState = mutableStateOf<DsButton?>(null)
-    private val micInputEngine = MicInputEngine()
-    private var pendingStateExport = false
-    private var pendingStateImport = false
     private var showButtonMappingState = mutableStateOf(false)
     private var mappingActionState = mutableStateOf<HotkeyAction?>(null)
+    private var capturingGlobalButtonState = mutableStateOf<DsButton?>(null)
+    private var capturingGameButtonState = mutableStateOf<DsButton?>(null)
+
+    private var menuPageState = mutableStateOf("HOME")
+    private var screensSwappedState = mutableStateOf(false)
+    private var layoutModeState = mutableStateOf(ScreenLayoutMode.STACKED)
+    private var lidClosedState = mutableStateOf(false)
+    private var quickMenuOpenState = mutableStateOf(false)
+
+    // Right-stick virtual stylus pointer state
+    private var pointerVisibleState = mutableStateOf(false)
+    private var pointerNormXState = mutableFloatStateOf(0.5f)
+    private var pointerNormYState = mutableFloatStateOf(0.5f)
+    private var pointerPressedState = mutableStateOf(false)
+    private var pointerHideJob: Job? = null
+    private var pointerTickJob: Job? = null
+    @Volatile private var rightStickX = 0f
+    @Volatile private var rightStickY = 0f
+
     private var gamepadConnectedState = mutableStateOf(false)
     private var gamepadActiveState = mutableStateOf(false)
-    // Creamy controller UI navigation engine (D-pad keys + analog hat/stick with controlled repeat)
+    private var profilePickerActiveState = mutableStateOf(false)
+    private var popupOpenState = mutableStateOf(false)
+    private var snackbarMessageState = mutableStateOf<String?>(null)
+    private var showExitPromptState = mutableStateOf(false)
+    private var lastBackPressMs = 0L
+
+    private var presentation: DualScreenPresentation? = null
+    private var periodicAutosaveJob: Job? = null
+
+    // Deliberate controller UI navigation engine (D-pad + damped analog stick)
     private val navHandler = Handler(Looper.getMainLooper())
     private var navKeyCode = 0
+    @Volatile private var uiFocusMover: ((Int) -> Boolean)? = null
     private var navKeyHeld = false
     private var navAxisKey = 0
     private val NAV_INITIAL_DELAY_MS = 440L
     private val NAV_REPEAT_MS = 160L
-    private val NAV_STICK_ARM_MS = 340L
-    private val NAV_STICK_REPEAT_MS = 130L
-    private val NAV_STICK_ARM_THRESHOLD = 0.55f
-    private val NAV_STICK_RELEASE_THRESHOLD = 0.42f
-    private val NAV_STICK_ARM_FRAMES = 2
+    private val NAV_STICK_ARM_MS = 260L
+    private val NAV_STICK_REPEAT_MS = 110L
+    private val NAV_STICK_ARM_THRESHOLD = 0.50f
+    private val NAV_STICK_RELEASE_THRESHOLD = 0.34f
+    private val NAV_STICK_ARM_FRAMES = 1
     private var navStickArmFrames = 0
     private var navStickDirection = 0
-    private var lastRawNavAt = 0L
-    private var lastStickMotionAt = 0L
-    private var profilePickerActiveState = mutableStateOf(false)
-    private var popupOpenState = mutableStateOf(false)
+
     private val navRepeatTask = object : Runnable {
         override fun run() {
-            if (navKeyCode == 0 || !isUiNavActive() || (!navKeyHeld && navAxisKey == 0)) { stopNav(); return }
-            // Pulse UP+DOWN with repeatCount 0 so every repeat is one clean discrete step.
-            sendNavKeyEvent(KeyEvent.ACTION_UP, navKeyCode, 0)
-            sendNavKeyEvent(KeyEvent.ACTION_DOWN, navKeyCode, 0)
+            if (navKeyCode == 0 || !isUiNavActive() || navAxisKey == 0) {
+                stopNav()
+                return
+            }
+            moveUiFocus(navKeyCode)
             val interval = when {
                 navAxisKey != 0 -> if (activeGameState.value != null) 190L else NAV_STICK_REPEAT_MS
                 activeGameState.value != null -> 190L
@@ -158,17 +193,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private var screensSwappedState = mutableStateOf(false)
-    private var layoutModeState = mutableStateOf(ScreenLayoutMode.STACKED)
-    private var quickMenuOpenState = mutableStateOf(false)
-    private var snackbarMessageState = mutableStateOf<String?>(null)
-    private var showExitPromptState = mutableStateOf(false)
-    private var lastBackPressMs = 0L
-
-    private var presentation: DualScreenPresentation? = null
-    private val autoBuildJobs = mutableMapOf<String, kotlinx.coroutines.Job>()
-
-    private enum class FolderPickTarget { ROMS, BUILDS, SAVES, UNIFIED, DSI }
+    private enum class FolderPickTarget { ROMS, SAVES, BIOS }
     private var pendingFolderTarget = FolderPickTarget.ROMS
 
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -180,67 +205,64 @@ class MainActivity : ComponentActivity() {
                 )
             }
             val displayName = DocumentFile.fromTreeUri(this, uri)?.name ?: uri.lastPathSegment
-            val cur = appSettingsState.value
-            val updated = when (pendingFolderTarget) {
-                FolderPickTarget.ROMS -> cur.copy(
-                    romFolderUri = uri.toString(),
-                    romFolderDisplayName = displayName
-                )
-                FolderPickTarget.BUILDS -> cur.copy(
-                    buildsFolderUri = uri.toString(),
-                    buildsFolderDisplayName = displayName
-                )
-                FolderPickTarget.SAVES -> cur.copy(
-                    savesFolderUri = uri.toString(),
-                    savesFolderDisplayName = displayName
-                )
-                FolderPickTarget.UNIFIED -> cur.copy(
-                    sameFolderForBuildsAndSaves = true,
-                    buildsFolderUri = uri.toString(),
-                    buildsFolderDisplayName = displayName,
-                    savesFolderUri = uri.toString(),
-                    savesFolderDisplayName = displayName
-                )
-                FolderPickTarget.DSI -> {
-                    var bios9 = cur.dsiBios9Path
-                    var bios7 = cur.dsiBios7Path
-                    var firmware = cur.dsiFirmwarePath
-                    var nand = cur.dsiNandPath
-                    runCatching {
-                        DocumentFile.fromTreeUri(this@MainActivity, uri)?.listFiles()?.forEach { f ->
-                            val n = f.name?.lowercase() ?: return@forEach
-                            if (!f.isFile) return@forEach
-                            when {
-                                n.contains("bios9") -> bios9 = f.uri.toString()
-                                n.contains("bios7") -> bios7 = f.uri.toString()
-                                n.contains("firmware") -> firmware = f.uri.toString()
-                                n.contains("nand") -> nand = f.uri.toString()
-                            }
+            when (pendingFolderTarget) {
+                FolderPickTarget.ROMS -> {
+                    updateSettings(
+                        appSettingsState.value.copy(
+                            romFolderUri = uri.toString(),
+                            romFolderDisplayName = displayName
+                        )
+                    )
+                    rescanLibrary()
+                }
+                FolderPickTarget.SAVES -> {
+                    updateSettings(
+                        appSettingsState.value.copy(
+                            savesFolderUri = uri.toString(),
+                            savesFolderDisplayName = displayName
+                        )
+                    )
+                    snackbarMessageState.value = "External saves folder set: ${displayName ?: "Selected"}"
+                }
+                FolderPickTarget.BIOS -> {
+                    lifecycleScope.launch {
+                        snackbarMessageState.value = "Importing BIOS & firmware files…"
+                        val imported = libraryRepo.importBiosFolder(uri)
+                        val cur = appSettingsState.value
+                        val updated = cur.copy(
+                            biosFolderUri = uri.toString(),
+                            biosFolderDisplayName = displayName,
+                            dsBios9Path = imported.dsBios9 ?: cur.dsBios9Path,
+                            dsBios7Path = imported.dsBios7 ?: cur.dsBios7Path,
+                            dsFirmwarePath = imported.dsFirmware ?: cur.dsFirmwarePath,
+                            dsiBios9Path = imported.dsiBios9 ?: cur.dsiBios9Path,
+                            dsiBios7Path = imported.dsiBios7 ?: cur.dsiBios7Path,
+                            dsiFirmwarePath = imported.dsiFirmware ?: cur.dsiFirmwarePath,
+                            dsiNandPath = imported.dsiNand ?: cur.dsiNandPath
+                        )
+                        updateSettings(updated)
+                        val foundCount = listOfNotNull(
+                            imported.dsBios9, imported.dsBios7, imported.dsFirmware,
+                            imported.dsiBios9, imported.dsiBios7, imported.dsiFirmware, imported.dsiNand
+                        ).size
+                        snackbarMessageState.value = if (foundCount > 0) {
+                            "Imported $foundCount BIOS/firmware file(s) from ${displayName ?: "folder"}"
+                        } else {
+                            "No BIOS/firmware files detected in ${displayName ?: "folder"}"
                         }
                     }
-                    cur.copy(
-                        dsiFolderUri = uri.toString(),
-                        dsiFolderDisplayName = displayName,
-                        dsiBios9Path = bios9,
-                        dsiBios7Path = bios7,
-                        dsiFirmwarePath = firmware,
-                        dsiNandPath = nand
-                    )
                 }
             }
-            appSettingsState.value = updated
-            settingsRepo.save(updated)
             LogManager.i("App", "Selected ${pendingFolderTarget.name} folder: $displayName")
-            if (pendingFolderTarget == FolderPickTarget.ROMS) rescanLibrary()
         }
     }
 
     private val avatarPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             lifecycleScope.launch {
-                val saved = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val saved = withContext(Dispatchers.IO) {
                     runCatching {
-                        val dest = java.io.File(filesDir, BackupManager.AVATAR_FILE)
+                        val dest = File(filesDir, BackupManager.AVATAR_FILE)
                         contentResolver.openInputStream(uri)?.use { input ->
                             dest.outputStream().use { out -> input.copyTo(out) }
                         }
@@ -248,9 +270,7 @@ class MainActivity : ComponentActivity() {
                     }.getOrNull()
                 }
                 if (saved != null) {
-                    val updated = appSettingsState.value.copy(userAvatarPath = saved)
-                    appSettingsState.value = updated
-                    settingsRepo.save(updated)
+                    updateSettings(appSettingsState.value.copy(userAvatarPath = saved))
                     snackbarMessageState.value = "Profile picture updated"
                 }
             }
@@ -260,7 +280,7 @@ class MainActivity : ComponentActivity() {
     private val backupExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) {
             lifecycleScope.launch {
-                val ok = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val ok = withContext(Dispatchers.IO) {
                     runCatching {
                         contentResolver.openOutputStream(uri)?.use { out ->
                             BackupManager.exportUser(this@MainActivity, appSettingsState.value, profileRepo, libraryRepo, out)
@@ -279,7 +299,7 @@ class MainActivity : ComponentActivity() {
     private val backupImportLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             lifecycleScope.launch {
-                val result = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val result = withContext(Dispatchers.IO) {
                     runCatching {
                         contentResolver.openInputStream(uri)?.use { input ->
                             BackupManager.importUser(this@MainActivity, input, profileRepo, libraryRepo)
@@ -288,15 +308,15 @@ class MainActivity : ComponentActivity() {
                 }
                 if (result != null) {
                     val cur = appSettingsState.value
-                    val avatar = java.io.File(filesDir, BackupManager.AVATAR_FILE)
-                    val updated = cur.copy(
-                        playerName = result.playerName ?: cur.playerName,
-                        userAvatarPath = if (result.hasAvatar) avatar.absolutePath else cur.userAvatarPath
+                    val avatar = File(filesDir, BackupManager.AVATAR_FILE)
+                    updateSettings(
+                        cur.copy(
+                            playerName = result.playerName ?: cur.playerName,
+                            userAvatarPath = if (result.hasAvatar) avatar.absolutePath else cur.userAvatarPath
+                        )
                     )
-                    appSettingsState.value = updated
-                    settingsRepo.save(updated)
                     rescanLibrary()
-                    snackbarMessageState.value = "Imported ${result.playerName ?: "user"} • ${result.savesRestored} saves, ${result.statesRestored} states, ${result.profilesRestored} game configs"
+                    snackbarMessageState.value = "Imported ${result.playerName ?: "user"} • ${result.savesRestored} saves, ${result.statesRestored} states, ${result.profilesRestored} configs"
                 } else {
                     snackbarMessageState.value = "Could not import that user backup"
                 }
@@ -308,10 +328,10 @@ class MainActivity : ComponentActivity() {
         val game = activeGameState.value
         if (uri != null && game != null) {
             lifecycleScope.launch {
-                val count = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val count = withContext(Dispatchers.IO) {
                     runCatching {
                         contentResolver.openOutputStream(uri)?.use { out ->
-                            BackupManager.exportGameStates(libraryRepo, game.buildFolderName, out)
+                            BackupManager.exportGameStates(libraryRepo, game.fileKey, out)
                         } ?: 0
                     }.getOrDefault(0)
                 }
@@ -324,10 +344,10 @@ class MainActivity : ComponentActivity() {
         val game = activeGameState.value
         if (uri != null && game != null) {
             lifecycleScope.launch {
-                val count = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val count = withContext(Dispatchers.IO) {
                     runCatching {
                         contentResolver.openInputStream(uri)?.use { input ->
-                            BackupManager.importGameStates(libraryRepo, game.buildFolderName, input)
+                            BackupManager.importGameStates(libraryRepo, game.fileKey, input)
                         } ?: 0
                     }.getOrDefault(0)
                 }
@@ -341,17 +361,24 @@ class MainActivity : ComponentActivity() {
         val game = activeGameState.value
         if (uri != null && game != null) {
             lifecycleScope.launch {
-                val text = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val text = withContext(Dispatchers.IO) {
                     runCatching {
                         contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                     }.getOrNull()
                 }
                 if (!text.isNullOrBlank()) {
-                    val updated = game.profile.copy(cheatText = text, cheatsEnabled = true)
+                    val imported = CheatEntry.importPlainText(text)
+                    val merged = game.profile.parsedCheats() + imported
+                    val compiled = CheatEntry.compileEnabledCodeText(merged)
+                    val updated = game.profile.copy(
+                        cheatsJson = CheatEntry.serializeList(merged),
+                        cheatText = compiled,
+                        cheatsEnabled = true
+                    )
                     profileRepo.saveUserOverride(updated)
                     activeGameState.value = activeGameState.value?.copy(profile = updated)
-                    sessionController.setCheats(text, true)
-                    snackbarMessageState.value = "Imported cheat file for ${game.cleanTitle}"
+                    sessionController.setCheats(compiled, appSettingsState.value.cheatsEnabledGlobally)
+                    snackbarMessageState.value = "Imported ${imported.size} cheat(s) for ${game.cleanTitle}"
                 } else {
                     snackbarMessageState.value = "Could not read cheat file"
                 }
@@ -370,6 +397,22 @@ class MainActivity : ComponentActivity() {
     private fun launchFolderPicker(target: FolderPickTarget) {
         pendingFolderTarget = target
         folderPicker.launch(null)
+    }
+
+    private fun updateSettings(updated: AppSettings) {
+        val prev = appSettingsState.value
+        appSettingsState.value = updated
+        settingsRepo.save(updated)
+        gamepadMapper.setGlobalOverrides(updated.globalButtonOverrides)
+        if (activeGameState.value != null) {
+            sessionController.setRewindEnabled(updated.rewindEnabled)
+            if (prev.autosaveInterval != updated.autosaveInterval) {
+                restartPeriodicAutosave()
+            }
+        }
+        if (prev.scanSubfolders != updated.scanSubfolders) {
+            rescanLibrary()
+        }
     }
 
     private val displayListener = object : DisplayManager.DisplayListener {
@@ -397,10 +440,11 @@ class MainActivity : ComponentActivity() {
         settingsRepo = SettingsRepository(this)
         profileRepo = ProfileRepository(this)
         libraryRepo = LibraryRepository(this, profileRepo)
-        buildManager = BuildManager(this, libraryRepo) { appSettingsState.value }
 
-        appSettingsState.value = settingsRepo.load()
-        LogManager.i("App", "Flip Native v${BuildConfig.VERSION_NAME} initialized")
+        val initial = settingsRepo.load()
+        appSettingsState.value = initial
+        gamepadMapper.setGlobalOverrides(initial.globalButtonOverrides)
+        LogManager.i("App", "Flip Native v${BuildConfig.VERSION_NAME} initialized (pure DS/DSi emulator)")
 
         val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         dm.registerDisplayListener(displayListener, null)
@@ -412,7 +456,6 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             UpdateManager.checkForUpdate().onSuccess { rel ->
                 availableUpdateState.value = rel
-                // Auto-prompt the user once per detected release instead of showing an UPDATE badge
                 if (rel.isNewer && promptedUpdateTag != rel.tagName) {
                     promptedUpdateTag = rel.tagName
                     if (activeGameState.value == null && launchingGameState.value == null) {
@@ -425,11 +468,14 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    mappingActionState.value != null -> mappingActionState.value = null
-                    showBuildLibraryState.value -> showBuildLibraryState.value = false
+                    mappingActionState.value != null || capturingGlobalButtonState.value != null -> {
+                        mappingActionState.value = null
+                        capturingGlobalButtonState.value = null
+                    }
                     showUserProfileState.value -> showUserProfileState.value = false
                     showButtonMappingState.value -> {
                         mappingActionState.value = null
+                        capturingGlobalButtonState.value = null
                         showButtonMappingState.value = false
                     }
                     activeGameState.value != null -> {
@@ -437,6 +483,8 @@ class MainActivity : ComponentActivity() {
                             capturingGameButtonState.value = null
                         } else if (quickMenuOpenState.value && menuPageState.value != "HOME") {
                             menuPageState.value = "HOME"
+                        } else if (!quickMenuOpenState.value && appSettingsState.value.disableBackButton) {
+                            // User chose to disable Back button from opening menu during gameplay
                         } else {
                             val next = !quickMenuOpenState.value
                             quickMenuOpenState.value = next
@@ -469,25 +517,46 @@ class MainActivity : ComponentActivity() {
             val settings by appSettingsState
             FlipNativeTheme(
                 darkTheme = settings.darkTheme,
-                themePreset = com.flipnative.app.ui.theme.ThemePreset.fromId(settings.themePreset),
+                themePreset = ThemePreset.fromId(settings.themePreset),
                 highContrastBorders = settings.highContrastBorders,
                 reduceMotion = settings.reduceMotion,
                 oledBlack = settings.oledBlack
             ) {
                 val c = FlipColors.current
+                val focusManager = LocalFocusManager.current
+                DisposableEffect(focusManager) {
+                    uiFocusMover = { keyCode ->
+                        val dir = when (keyCode) {
+                            KeyEvent.KEYCODE_DPAD_UP -> FocusDirection.Up
+                            KeyEvent.KEYCODE_DPAD_DOWN -> FocusDirection.Down
+                            KeyEvent.KEYCODE_DPAD_LEFT -> FocusDirection.Left
+                            KeyEvent.KEYCODE_DPAD_RIGHT -> FocusDirection.Right
+                            else -> null
+                        }
+                        if (dir == null) false else runCatching { focusManager.moveFocus(dir) }.getOrDefault(false)
+                    }
+                    onDispose { uiFocusMover = null }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onKeyEvent { ev ->
+                            // Bubble-phase D-pad handling: custom controls (on-screen keyboard,
+                            // popup pickers) consume preview events first; everything else moves
+                            // Compose focus directly with one clean step per physical press.
+                            val native = ev.nativeKeyEvent
+                            if (!isUiNavActive() || !isNavDpadKey(native.keyCode)) return@onKeyEvent false
+                            if (native.action == KeyEvent.ACTION_DOWN) {
+                                if (native.repeatCount == 0) {
+                                    if (navAxisKey != 0) stopNav()
+                                    moveUiFocus(native.keyCode)
+                                }
+                                true
+                            } else native.action == KeyEvent.ACTION_UP
+                        }
+                ) {
                 val snackbarHostState = remember { SnackbarHostState() }
                 val pendingMsg by snackbarMessageState
-
-                // Push the experimental static-core preference to the native layer on load and
-                // on every change. FlipNativeBridge's init loads libflipnative before the call;
-                // runCatching keeps older native builds (without the symbol) from crashing.
-                LaunchedEffect(settings.staticCoreExperimental) {
-                    runCatching {
-                        FlipNativeBridge.nativeSetStaticAotEnabled(settings.staticCoreExperimental)
-                    }.onFailure { t ->
-                        LogManager.w("App", "Static core preference not applied: ${t.javaClass.simpleName}: ${t.message}")
-                    }
-                }
 
                 LaunchedEffect(pendingMsg) {
                     if (pendingMsg != null) {
@@ -500,20 +569,18 @@ class MainActivity : ComponentActivity() {
                 val activeGame by activeGameState
                 val profileTarget by profileTargetState
                 val dualDisplay by dualScreenDisplayState
-                val dualActive = dualDisplay != null && settings.dualScreenAutoDetect
+                val dualActive = dualDisplay != null && settings.dualScreenAutoDetect &&
+                    settings.externalDisplayMode != ExternalDisplayMode.OFF
                 val libraryTabFocus = remember { FocusRequester() }
                 val settingsTabFocus = remember { FocusRequester() }
                 val currentSection = activeSectionState.value
 
-                // Whenever the visible tab changes (or we return from a subpage), move focus to the
-                // active tab pill so the swirl outline follows the tab the user switched to.
                 LaunchedEffect(
                     currentSection,
                     settings.setupVersion >= SettingsRepository.CURRENT_SETUP_VERSION,
                     launchingGame?.id,
                     activeGame?.id,
                     profileTarget?.id,
-                    showBuildLibraryState.value,
                     showButtonMappingState.value,
                     showUserProfileState.value
                 ) {
@@ -521,17 +588,13 @@ class MainActivity : ComponentActivity() {
                         launchingGame == null &&
                         activeGame == null &&
                         profileTarget == null &&
-                        !showBuildLibraryState.value &&
                         !showButtonMappingState.value &&
                         !showUserProfileState.value
                     if (showMainTabs) {
                         delay(90)
                         runCatching {
-                            if (currentSection == TopSection.LIBRARY) {
-                                libraryTabFocus.requestFocus()
-                            } else {
-                                settingsTabFocus.requestFocus()
-                            }
+                            if (currentSection == TopSection.LIBRARY) libraryTabFocus.requestFocus()
+                            else settingsTabFocus.requestFocus()
                         }
                     }
                 }
@@ -539,92 +602,173 @@ class MainActivity : ComponentActivity() {
                 if (settings.setupVersion < SettingsRepository.CURRENT_SETUP_VERSION) {
                     SetupScreen(
                         settings = settings,
-                        onUpdateSettings = { updated ->
-                            appSettingsState.value = updated
-                            settingsRepo.save(updated)
-                        },
+                        onUpdateSettings = { updateSettings(it) },
                         onPickRomFolder = { launchFolderPicker(FolderPickTarget.ROMS) },
-                        onPickBuildsFolder = { launchFolderPicker(FolderPickTarget.BUILDS) },
                         onPickSavesFolder = { launchFolderPicker(FolderPickTarget.SAVES) },
-                        onPickUnifiedFolder = { launchFolderPicker(FolderPickTarget.UNIFIED) },
                         onFinishSetup = {
-                            val done = appSettingsState.value.copy(
-                                setupVersion = SettingsRepository.CURRENT_SETUP_VERSION
-                            )
-                            appSettingsState.value = done
-                            settingsRepo.save(done)
+                            updateSettings(appSettingsState.value.copy(setupVersion = SettingsRepository.CURRENT_SETUP_VERSION))
                         }
                     )
                 } else if (launchingGame != null) {
-                    GameLaunchOverlay(game = launchingGame!!, stage = launchingStageState.value)
-                } else if (activeGame != null) {
-                    PlayScreen(
-                        game = activeGame!!,
-                        session = sessionController,
-                        gamepadMapper = gamepadMapper,
-                        gamepadConnected = gamepadConnectedState.value || gamepadActiveState.value,
-                        settings = settings,
-                        onSetStaticCoreExperimental = { enabled ->
-                            val updated = appSettingsState.value.copy(staticCoreExperimental = enabled)
-                            appSettingsState.value = updated
-                            settingsRepo.save(updated)
-                            runCatching {
-                                FlipNativeBridge.nativeSetStaticAotEnabled(enabled)
-                            }.onFailure { t ->
-                                LogManager.w("App", "Static core preference not applied: ${t.javaClass.simpleName}: ${t.message}")
-                            }
-                            LogManager.i("StaticAot", "Static Core (Experimental) set ${if (enabled) "ON" else "OFF"} by user")
-                        },
-                        shaderProfiles = profileRepo.getShaderProfiles(),
-                        resolveShaderSource = { prof -> profileRepo.loadActiveShaderSource(prof) },
+                    val g = launchingGame!!
+                    val shaderName = remember(g.profile.shaderProfile, g.profile.shadersEnabled) {
+                        if (!g.profile.shadersEnabled) "Passthrough"
+                        else profileRepo.getShaderProfiles().firstOrNull { it.id == g.profile.shaderProfile }?.name ?: "Native Sharp"
+                    }
+                    GameLoadingOverlay(
+                        game = g,
+                        stage = launchingStageState.value,
+                        shaderLabel = shaderName,
                         dualScreenActive = dualActive,
-                        screensSwapped = screensSwappedState.value,
-                        layoutMode = layoutModeState.value,
-                        menuOpen = quickMenuOpenState.value,
-                        menuPageId = menuPageState.value,
-                        onMenuPageChange = { menuPageState.value = it },
-                        onSwapScreens = { toggleSwapScreens() },
-                        onSelectLayout = { layoutModeState.value = it },
-                        onUpdateGameProfile = { updatedProf ->
-                            profileRepo.saveUserOverride(updatedProf)
-                            activeGameState.value = activeGameState.value?.copy(profile = updatedProf)
-                            gamepadMapper.setProfileOverrides(updatedProf.buttonOverrides)
-                            sessionController.setCheats(updatedProf.cheatText, updatedProf.cheatsEnabled)
-                            applyMicRuntime(updatedProf.micSource)
-                        },
-                        onShaderUpdated = { glsl -> presentation?.updateShader(glsl) },
-                        onToggleMenu = { quickMenuOpenState.value = it; if (!it) { menuPageState.value = "HOME"; capturingGameButtonState.value = null } },
-                        onSaveState = { slot ->
-                            val game = activeGameState.value ?: activeGame!!
-                            val path = libraryRepo.getStatePathForGame(game, slot)
-                            val ok = FlipNativeBridge.nativeSaveState(path)
-                            if (ok) saveSlotThumbnail(game, slot)
-                            ok
-                        },
-                        onLoadState = { slot ->
-                            FlipNativeBridge.nativeLoadState(libraryRepo.getStatePathForGame(activeGame!!, slot))
-                        },
-                        hasSaveState = { slot -> libraryRepo.hasStateForGame(activeGame!!, slot) },
-                        stateThumbPath = { slot -> libraryRepo.getStateThumbPathForGame(activeGame!!, slot) },
-                        stateSavedAt = { slot -> libraryRepo.stateSavedAt(activeGame!!, slot) },
-                        onScreenshot = { saveScreenshot() },
-                        onExportStates = { stateExportLauncher.launch("${activeGame!!.buildFolderName}-States.zip") },
-                        onImportStates = { stateImportLauncher.launch(arrayOf("application/zip", "*/*")) },
-                        onImportCheatFile = { cheatFilePicker.launch(arrayOf("text/*", "*/*")) },
-                        capturingButton = capturingGameButtonState.value,
-                        onBeginButtonCapture = { btn -> capturingGameButtonState.value = btn },
-                        onCancelButtonCapture = { capturingGameButtonState.value = null },
-                        onShareLogs = { LogManager.shareLogs(this@MainActivity) },
-                        onShareBenchmark = { text -> LogManager.shareText(this@MainActivity, "Flip Native Benchmark", text) },
-                        onExitGame = { stopActiveGame() }
+                        useBlurredBackground = settings.blurredLoadingScreen,
+                        autoScrapeArtwork = settings.autoScrapeArtwork
                     )
+                } else if (activeGame != null) {
+                    val running = activeGame!!
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        PlayScreen(
+                            game = running,
+                            session = sessionController,
+                            gamepadMapper = gamepadMapper,
+                            gamepadConnected = gamepadConnectedState.value || gamepadActiveState.value,
+                            settings = settings,
+                            hasCustomProfile = profileRepo.hasUserOverride(running.gameCode),
+                            shaderProfiles = profileRepo.getShaderProfiles(),
+                            resolveShaderSource = { prof -> profileRepo.loadActiveShaderSource(prof) },
+                            dualScreenActive = dualActive,
+                            screensSwapped = screensSwappedState.value,
+                            layoutMode = layoutModeState.value,
+                            lidClosed = lidClosedState.value,
+                            pointerVisible = pointerVisibleState.value,
+                            pointerNormX = pointerNormXState.floatValue,
+                            pointerNormY = pointerNormYState.floatValue,
+                            pointerPressed = pointerPressedState.value,
+                            menuOpen = quickMenuOpenState.value,
+                            menuPageId = menuPageState.value,
+                            onMenuPageChange = { menuPageState.value = it },
+                            onSwapScreens = { toggleSwapScreens() },
+                            onSelectLayout = { layoutModeState.value = it },
+                            onToggleLid = { closed ->
+                                lidClosedState.value = closed
+                                FlipNativeBridge.nativeSetLidClosed(closed)
+                            },
+                            onUpdateGameProfile = { updatedProf ->
+                                profileRepo.saveUserOverride(updatedProf)
+                                activeGameState.value = activeGameState.value?.copy(profile = updatedProf)
+                                gamepadMapper.setProfileOverrides(updatedProf.buttonOverrides)
+                                sessionController.setCheats(
+                                    updatedProf.activeCheatText(),
+                                    updatedProf.cheatsEnabled && appSettingsState.value.cheatsEnabledGlobally
+                                )
+                                sessionController.setSoundEnabled(updatedProf.soundEnabled)
+                                sessionController.setVolume(updatedProf.volume)
+                                sessionController.setAudioCoreSettings(updatedProf.audioInterpolation, updatedProf.audioBitDepth)
+                                sessionController.setThreaded3D(updatedProf.threaded3D)
+                                sessionController.setFrameskip(updatedProf.frameskipMode, updatedProf.frameskipValue)
+                                sessionController.setFastForwardCap(updatedProf.fastForwardSpeedCap)
+                                applyGameOrientation(updatedProf.screenOrientation)
+                                applyMicRuntime(updatedProf.micSource, updatedProf.micGain)
+                            },
+                            onResetGameProfile = {
+                                profileRepo.resetUserOverride(running.gameCode)
+                                val resetProf = profileRepo.getProfileForGame(
+                                    running.gameCode,
+                                    running.cleanTitle,
+                                    running.system.contains("DSi"),
+                                    appSettingsState.value
+                                )
+                                activeGameState.value = activeGameState.value?.copy(profile = resetProf)
+                                gamepadMapper.setProfileOverrides("")
+                                sessionController.setCheats("", false)
+                                applyGameOrientation(resetProf.screenOrientation)
+                            },
+                            onUpdateGlobalSettings = { updateSettings(it) },
+                            onShaderUpdated = { glsl -> presentation?.updateShader(glsl) },
+                            onFilterUpdated = { filter -> presentation?.updateFilter(filter) },
+                            onToggleMenu = { open ->
+                                quickMenuOpenState.value = open
+                                if (!open) {
+                                    menuPageState.value = "HOME"
+                                    capturingGameButtonState.value = null
+                                }
+                            },
+                            onSaveState = { slot -> saveStateToSlot(activeGameState.value ?: running, slot) },
+                            onLoadState = { slot -> loadStateFromSlot(activeGameState.value ?: running, slot) },
+                            onDeleteState = { slot -> libraryRepo.deleteStateSlot(activeGameState.value ?: running, slot) },
+                            hasSaveState = { slot -> libraryRepo.hasStateForGame(activeGameState.value ?: running, slot) },
+                            stateThumbPath = { slot -> libraryRepo.getStateThumbPathForGame(activeGameState.value ?: running, slot) },
+                            stateSavedAt = { slot -> libraryRepo.stateSavedAt(activeGameState.value ?: running, slot) },
+                            onRewindStep = { sessionController.rewindStep() },
+                            onResetGame = { sessionController.reset() },
+                            onScreenshot = { saveScreenshot() },
+                            onExportStates = { stateExportLauncher.launch("${running.fileKey}-States.zip") },
+                            onImportStates = { stateImportLauncher.launch(arrayOf("application/zip", "*/*")) },
+                            onImportCheatFile = { cheatFilePicker.launch(arrayOf("text/*", "*/*")) },
+                            capturingButton = capturingGameButtonState.value,
+                            onBeginButtonCapture = { btn -> capturingGameButtonState.value = btn },
+                            onCancelButtonCapture = { capturingGameButtonState.value = null },
+                            onPickRomFolder = { launchFolderPicker(FolderPickTarget.ROMS) },
+                            onPickSavesFolder = { launchFolderPicker(FolderPickTarget.SAVES) },
+                            onPickBiosFolder = { launchFolderPicker(FolderPickTarget.BIOS) },
+                            onScrapeAllArtwork = { scrapeAllLibraryArtwork() },
+                            onClearArtworkCache = {
+                                ArtworkManager.clearCache(this@MainActivity)
+                                artworkRevisionState.intValue++
+                                snackbarMessageState.value = "Cleared scraped artwork cache"
+                            },
+                            onOpenButtonMapping = { showButtonMappingState.value = true },
+                            onOpenUserProfile = { showUserProfileState.value = true },
+                            onOpenSetupWizard = {
+                                stopActiveGame()
+                                updateSettings(appSettingsState.value.copy(setupVersion = 0))
+                            },
+                            onCheckForUpdates = { checkForUpdatesManual() },
+                            onShareLogs = { LogManager.shareLogs(this@MainActivity) },
+                            onExitGame = { stopActiveGame() }
+                        )
+
+                        // Full-screen overlays launched from In-Game Global Settings (keeps GL viewport mounted underneath)
+                        if (showButtonMappingState.value) {
+                            ControllerMappingScreen(
+                                settings = settings,
+                                captureAction = mappingActionState.value,
+                                captureGlobalButton = capturingGlobalButtonState.value,
+                                gamepadConnected = gamepadConnectedState.value,
+                                onUpdateSettings = { updateSettings(it) },
+                                onBeginCaptureHotkey = {
+                                    capturingGlobalButtonState.value = null
+                                    mappingActionState.value = it
+                                },
+                                onBeginCaptureGlobalButton = {
+                                    mappingActionState.value = null
+                                    capturingGlobalButtonState.value = it
+                                },
+                                onCancelCapture = {
+                                    mappingActionState.value = null
+                                    capturingGlobalButtonState.value = null
+                                },
+                                onBack = {
+                                    mappingActionState.value = null
+                                    capturingGlobalButtonState.value = null
+                                    showButtonMappingState.value = false
+                                }
+                            )
+                        } else if (showUserProfileState.value) {
+                            UserProfileScreen(
+                                settings = settings,
+                                onUpdateSettings = { updateSettings(it) },
+                                onPickAvatar = { avatarPicker.launch("image/*") },
+                                onExportUser = { backupExportLauncher.launch("FlipNative-UserBackup.zip") },
+                                onImportUser = { backupImportLauncher.launch(arrayOf("application/zip", "*/*")) },
+                                onPickerActiveChanged = { profilePickerActiveState.value = it },
+                                onBack = { showUserProfileState.value = false }
+                            )
+                        }
+                    }
                 } else if (showUserProfileState.value) {
                     UserProfileScreen(
                         settings = settings,
-                        onUpdateSettings = { updated ->
-                            appSettingsState.value = updated
-                            settingsRepo.save(updated)
-                        },
+                        onUpdateSettings = { updateSettings(it) },
                         onPickAvatar = { avatarPicker.launch("image/*") },
                         onExportUser = { backupExportLauncher.launch("FlipNative-UserBackup.zip") },
                         onImportUser = { backupImportLauncher.launch(arrayOf("application/zip", "*/*")) },
@@ -640,37 +784,38 @@ class MainActivity : ComponentActivity() {
                             profileRepo.saveUserOverride(updatedProfile)
                             profileTargetState.value = null
                             rescanLibrary()
-                            snackbarMessageState.value = "Saved config for ${updatedProfile.cleanTitle}"
+                            snackbarMessageState.value = "Saved settings for ${updatedProfile.cleanTitle}"
                         },
                         onReset = {
                             profileRepo.resetUserOverride(profileTarget!!.gameCode)
                             profileTargetState.value = null
                             rescanLibrary()
-                            snackbarMessageState.value = "Reset to default profile"
+                            snackbarMessageState.value = "Reset to global defaults"
                         },
                         onBack = { profileTargetState.value = null }
-                    )
-                } else if (showBuildLibraryState.value) {
-                    BuildLibraryScreen(
-                        games = gamesState.value,
-                        buildManager = buildManager,
-                        onBack = { showBuildLibraryState.value = false },
-                        onBuildChanged = { rescanLibrary() },
-                        onReportError = { title, msg -> errorPromptState.value = ErrorPrompt(title, msg) }
                     )
                 } else if (showButtonMappingState.value) {
                     ControllerMappingScreen(
                         settings = settings,
                         captureAction = mappingActionState.value,
+                        captureGlobalButton = capturingGlobalButtonState.value,
                         gamepadConnected = gamepadConnectedState.value,
-                        onUpdateSettings = { updated ->
-                            appSettingsState.value = updated
-                            settingsRepo.save(updated)
+                        onUpdateSettings = { updateSettings(it) },
+                        onBeginCaptureHotkey = {
+                            capturingGlobalButtonState.value = null
+                            mappingActionState.value = it
                         },
-                        onBeginCapture = { mappingActionState.value = it },
-                        onCancelCapture = { mappingActionState.value = null },
+                        onBeginCaptureGlobalButton = {
+                            mappingActionState.value = null
+                            capturingGlobalButtonState.value = it
+                        },
+                        onCancelCapture = {
+                            mappingActionState.value = null
+                            capturingGlobalButtonState.value = null
+                        },
                         onBack = {
                             mappingActionState.value = null
+                            capturingGlobalButtonState.value = null
                             showButtonMappingState.value = false
                         }
                     )
@@ -679,16 +824,14 @@ class MainActivity : ComponentActivity() {
                     Scaffold(
                         containerColor = c.bg,
                         topBar = {
-                            // Ultra-Compact Sleek Top Bar (Library & Settings on left; Clean Time, Battery %, Refresh on right)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(c.bg)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    .padding(horizontal = 20.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // Left: Compact Library & Settings Nav Pills
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     TopNavPill(
                                         icon = Icons.Default.Apps,
@@ -703,12 +846,9 @@ class MainActivity : ComponentActivity() {
                                         selected = activeSection == TopSection.SETTINGS,
                                         modifier = Modifier.focusRequester(settingsTabFocus)
                                     ) { activeSectionState.value = TopSection.SETTINGS }
-
                                 }
 
-                                // Right: built-in time & battery %, then the profile avatar square on the far right
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    SystemStatusReadout()
                                     val avatarPath = settings.userAvatarPath
                                     val avatarBitmap = remember(avatarPath) {
                                         avatarPath?.let { p -> runCatching { BitmapFactory.decodeFile(p)?.asImageBitmap() }.getOrNull() }
@@ -751,43 +891,39 @@ class MainActivity : ComponentActivity() {
                                         games = gamesState.value,
                                         isScanning = scanningState.value,
                                         settings = settings,
-                                        buildManager = buildManager,
+                                        artworkRevision = artworkRevisionState.intValue,
+                                        hasCustomProfile = { g -> profileRepo.hasUserOverride(g.gameCode) },
+                                        hasLatestState = { g -> libraryRepo.findLatestSavedSlot(g) != null },
                                         onPickRomFolder = { launchFolderPicker(FolderPickTarget.ROMS) },
                                         onRescan = { rescanLibrary() },
-                                        onBuildChanged = { rescanLibrary() },
-                                        onPlayGame = { launchGame(it) },
-                                        onOpenProfile = { profileTargetState.value = it },
-                                        onReportError = { title, msg ->
-                                            errorPromptState.value = ErrorPrompt(title, msg)
+                                        onCycleSort = {
+                                            val all = LibrarySortMode.entries
+                                            val next = all[(all.indexOf(settings.librarySort) + 1) % all.size]
+                                            updateSettings(settings.copy(librarySort = next))
                                         },
-                                        onDeleteSelected = { chosen, delBuilds, delNds, delSaves ->
+                                        onPlayGame = { game, continueLatest -> launchGame(game, continueLatest) },
+                                        onOpenProfile = { profileTargetState.value = it },
+                                        onToggleFavorite = { toggleFavoriteGame(it) },
+                                        onRefreshArtwork = { artworkRevisionState.intValue++ },
+                                        onDeleteSelected = { chosen, delNds, delSaves ->
                                             lifecycleScope.launch {
-                                                val summary = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                                    var builds = 0; var nds = 0; var saves = 0
+                                                val summary = withContext(Dispatchers.IO) {
+                                                    var nds = 0; var saves = 0
                                                     for (g in chosen) {
-                                                        if (delBuilds && g.isBuilt) {
-                                                            val copy = if (g.buildDirPath.isNullOrBlank() && g.buildDirUri.isNullOrBlank()) {
-                                                                val internal = libraryRepo.findExistingBuild(g.gameCode, g.cleanTitle)
-                                                                g.copy(buildDirPath = internal?.absolutePath)
-                                                            } else g
-                                                            if (buildManager.deleteBuild(copy)) builds++
-                                                        }
                                                         if (delNds && !g.sourceUri.isNullOrBlank()) {
                                                             val ok = runCatching {
                                                                 DocumentFile.fromSingleUri(this@MainActivity, Uri.parse(g.sourceUri))?.delete() == true
                                                             }.getOrDefault(false)
                                                             if (ok) nds++
                                                         }
-                                                        if (delSaves) {
-                                                            if (libraryRepo.deleteSavesForGame(g) || libraryRepo.hasStateForGame(g, 1)) saves++
-                                                        }
-                                                        libraryRepo.directCacheDir.listFiles()?.forEach { f ->
+                                                        if (delSaves && libraryRepo.deleteSavesForGame(g)) saves++
+                                                        libraryRepo.romCacheDir.listFiles()?.forEach { f ->
                                                             if (f.name.startsWith(g.gameCode)) f.delete()
                                                         }
                                                     }
-                                                    Triple(builds, nds, saves)
+                                                    nds to saves
                                                 }
-                                                snackbarMessageState.value = "Deleted ${summary.first} build(s), ${summary.second} .nds file(s)"
+                                                snackbarMessageState.value = "Removed ${summary.second} save set(s), ${summary.first} ROM file(s)"
                                                 rescanLibrary()
                                             }
                                         },
@@ -802,14 +938,13 @@ class MainActivity : ComponentActivity() {
                                                 val ok = runCatching {
                                                     DocumentFile.fromSingleUri(this@MainActivity, Uri.parse(uriStr))?.delete() == true
                                                 }.getOrDefault(false)
-                                                libraryRepo.directCacheDir.listFiles()?.forEach { f -> if (f.name.startsWith(g.gameCode)) f.delete() }
-                                                snackbarMessageState.value = if (ok) "Deleted original .nds for ${g.cleanTitle}" else "Could not delete original .nds"
+                                                libraryRepo.romCacheDir.listFiles()?.forEach { f -> if (f.name.startsWith(g.gameCode)) f.delete() }
+                                                snackbarMessageState.value = if (ok) "Deleted ROM for ${g.cleanTitle}" else "Could not delete ROM"
                                                 rescanLibrary()
                                             }
                                         },
                                         onUpdateGameProfile = { g, prof ->
                                             profileRepo.saveUserOverride(prof)
-                                            // Update in place: a full rescan would flash the library grid behind the popup
                                             gamesState.value = gamesState.value.map { item ->
                                                 if (item.id == g.id || item.gameCode.equals(g.gameCode, ignoreCase = true)) item.copy(profile = prof) else item
                                             }
@@ -817,24 +952,25 @@ class MainActivity : ComponentActivity() {
                                         onPopupActiveChanged = { popupOpenState.value = it },
                                         gameStorageInfo = { g -> libraryRepo.saveSizesForGame(g) }
                                     )
+
                                     TopSection.SETTINGS -> SettingsScreen(
                                         settings = settings,
+                                        shaderProfiles = profileRepo.getShaderProfiles(),
                                         dualScreenDetected = dualDisplay != null,
-                                        onUpdateSettings = { updated ->
-                                            appSettingsState.value = updated
-                                            settingsRepo.save(updated)
-                                        },
+                                        onUpdateSettings = { updateSettings(it) },
                                         onPickRomFolder = { launchFolderPicker(FolderPickTarget.ROMS) },
-                                        onPickBuildsFolder = { launchFolderPicker(FolderPickTarget.BUILDS) },
                                         onPickSavesFolder = { launchFolderPicker(FolderPickTarget.SAVES) },
-                                        onPickUnifiedFolder = { launchFolderPicker(FolderPickTarget.UNIFIED) },
-                                        onPickDsiFolder = { launchFolderPicker(FolderPickTarget.DSI) },
-                                        onOpenSetupWizard = {
-                                            val reset = appSettingsState.value.copy(setupVersion = 0)
-                                            appSettingsState.value = reset
-                                            settingsRepo.save(reset)
+                                        onPickBiosFolder = { launchFolderPicker(FolderPickTarget.BIOS) },
+                                        onScrapeAllArtwork = { scrapeAllLibraryArtwork() },
+                                        onClearArtworkCache = {
+                                            ArtworkManager.clearCache(this@MainActivity)
+                                            artworkRevisionState.intValue++
+                                            snackbarMessageState.value = "Cleared scraped artwork cache"
                                         },
-                                        onOpenBuildLibrary = { showBuildLibraryState.value = true },
+                                        onShareLogs = { LogManager.shareLogs(this@MainActivity) },
+                                        onOpenSetupWizard = {
+                                            updateSettings(appSettingsState.value.copy(setupVersion = 0))
+                                        },
                                         onOpenButtonMapping = { showButtonMappingState.value = true },
                                         onOpenUserProfile = { showUserProfileState.value = true },
                                         onCheckForUpdates = { checkForUpdatesManual() }
@@ -843,10 +979,9 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-
                 }
 
-                // Auto-prompting updater (appears whenever a newer release is detected)
+                // Auto-prompting updater
                 if (showUpdaterSheetState.value) {
                     UpdateSheet(
                         initialRelease = availableUpdateState.value,
@@ -854,34 +989,34 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // App-wide themed snackbar (visible on every screen, including sub-screens)
+                // App-wide themed snackbar
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                SnackbarHost(
-                    hostState = snackbarHostState,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 18.dp)
-                ) { data ->
-                    Box(
-                        modifier = Modifier
-                            .padding(bottom = 4.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(c.surfaceElevated)
-                            .border(1.dp, c.borderStrong, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 16.dp, vertical = 11.dp)
-                    ) {
-                        Text(
-                            data.visuals.message,
-                            color = c.text,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.2.sp,
-                            maxLines = 2
-                        )
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 18.dp)
+                    ) { data ->
+                        Box(
+                            modifier = Modifier
+                                .padding(bottom = 4.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(c.surfaceElevated)
+                                .border(1.dp, c.borderStrong, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 16.dp, vertical = 11.dp)
+                        ) {
+                            Text(
+                                data.visuals.message,
+                                color = c.text,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.2.sp,
+                                maxLines = 2
+                            )
+                        }
                     }
                 }
-                }
 
-                // Clean Floating Double-B Exit Toast Pill
+                // Double-B Exit Toast Pill
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                     AnimatedVisibility(
                         visible = showExitPromptState.value,
@@ -906,7 +1041,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Contextual Error / Crash Log Prompt — ONLY appears if something goes wrong!
+                // Contextual Error / Crash Log Dialog
                 errorPromptState.value?.let { err ->
                     ErrorLogDialog(
                         error = err,
@@ -914,7 +1049,48 @@ class MainActivity : ComponentActivity() {
                         onDismiss = { errorPromptState.value = null }
                     )
                 }
+                }
             }
+        }
+    }
+
+    private fun toggleFavoriteGame(game: GameEntry) {
+        val cur = appSettingsState.value
+        val code = game.gameCode.uppercase()
+        val nextFavs = if (cur.favoriteGames.any { it.equals(code, true) }) {
+            cur.favoriteGames.filterNot { it.equals(code, true) }.toSet()
+        } else {
+            cur.favoriteGames + code
+        }
+        updateSettings(cur.copy(favoriteGames = nextFavs))
+        val isNowFav = nextFavs.contains(code)
+        gamesState.value = gamesState.value.map {
+            if (it.gameCode.equals(code, true)) it.copy(isFavorite = isNowFav) else it
+        }
+    }
+
+    private fun scrapeAllLibraryArtwork() {
+        val list = gamesState.value
+        if (list.isEmpty()) {
+            snackbarMessageState.value = "No games in library yet"
+            return
+        }
+        snackbarMessageState.value = "Scraping DS covers for ${list.size} game(s)…"
+        lifecycleScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                list.map { g ->
+                    async {
+                        ArtworkManager.fetchOrLoadBoxArt(
+                            this@MainActivity,
+                            g.gameCode,
+                            allowNetwork = true,
+                            forceRefresh = false
+                        ) != null
+                    }
+                }.awaitAll().count { it }
+            }
+            artworkRevisionState.intValue++
+            snackbarMessageState.value = "Artwork ready for $found / ${list.size} game(s)"
         }
     }
 
@@ -940,206 +1116,215 @@ class MainActivity : ComponentActivity() {
     private fun rescanLibrary() {
         lifecycleScope.launch {
             scanningState.value = true
-            val s = appSettingsState.value
-            val buildsUri = s.buildsFolderUri ?: if (s.sameFolderForBuildsAndSaves) s.savesFolderUri else null
-            gamesState.value = libraryRepo.scanLibrary(s.romFolderUri, buildsUri)
+            gamesState.value = libraryRepo.scanLibrary(appSettingsState.value)
             scanningState.value = false
         }
     }
 
-    private fun launchGame(entry: GameEntry) {
+    private fun launchGame(entry: GameEntry, continueFromLatest: Boolean = false) {
         stopNav()
-        if (!entry.isSupported) return
         lifecycleScope.launch {
-            val freshProfile = profileRepo.getProfileForGame(entry.gameCode, entry.cleanTitle, entry.system.contains("DSi"))
-            var freshEntry = entry.copy(profile = freshProfile)
-
-            // Respect the game's launch preference: Direct ROM skips any native build when the
-            // original .nds is still available; otherwise always boot the compiled build payload.
-            val wantDirect = appSettingsState.value.alwaysDirectLaunch || freshProfile.directLaunchFromRom
-            if (wantDirect && !freshEntry.sourceUri.isNullOrBlank()) {
-                freshEntry = freshEntry.copy(
-                    id = "direct:${freshEntry.gameCode}",
-                    romPath = null,
-                    buildDirPath = null,
-                    buildDirUri = null,
-                    buildPayloadUri = null,
-                    isBuilt = false
-                )
-            } else {
-                val existingBuildDir = if (freshEntry.isBuilt && !freshEntry.buildDirPath.isNullOrBlank()) {
-                    File(freshEntry.buildDirPath!!)
-                } else {
-                    libraryRepo.findExistingBuild(freshEntry.gameCode, freshEntry.cleanTitle)
-                }
-                if (existingBuildDir != null && File(existingBuildDir, "game.fnrom").isFile) {
-                    val bootPath = libraryRepo.ndsBootPathForBuild(existingBuildDir)
-                        ?: File(existingBuildDir, "game.fnrom").absolutePath
-                    freshEntry = freshEntry.copy(
-                        romPath = bootPath,
-                        buildDirPath = existingBuildDir.absolutePath,
-                        buildFolderName = existingBuildDir.name,
-                        isBuilt = true
-                    )
-                }
-            }
-
-            // Remember this game for the Library "Jump Back In" shelf
-            run {
-                val cur = appSettingsState.value
-                val recent = (listOf(freshEntry.gameCode) + cur.recentGames.filterNot { it.equals(freshEntry.gameCode, ignoreCase = true) }).take(8)
-                if (recent != cur.recentGames) {
-                    val updated = cur.copy(recentGames = recent)
-                    appSettingsState.value = updated
-                    settingsRepo.save(updated)
-                }
-            }
-            launchingGameState.value = freshEntry
-            launchingStageState.value = "Applying profile & pre-warming shaders..."
-            profileRepo.loadActiveShaderSource(freshProfile)
-
-            val bootFromBuild = freshEntry.isBuilt && !wantDirect
-            LogManager.i(
-                "Session",
-                "Boot source: " + (if (bootFromBuild) "Flip Native build package (game.fnrom)" else "Direct ROM (.nds)") +
-                    " • ${freshEntry.cleanTitle} • buildFolder=${freshEntry.buildFolderName}" +
-                    " • payload=" + (if (!freshEntry.buildPayloadUri.isNullOrBlank()) "SAF" else freshEntry.romPath ?: "none")
+            val launchStartMs = SystemClock.elapsedRealtime()
+            val settings = appSettingsState.value
+            val freshProfile = profileRepo.getProfileForGame(
+                entry.gameCode,
+                entry.cleanTitle,
+                entry.system.contains("DSi"),
+                settings
             )
+            val freshEntry = entry.copy(profile = freshProfile)
 
-            launchingStageState.value = "Booting ARM64 native core..."
+            // Update Jump Back In recent history
+            val recent = (listOf(freshEntry.gameCode) + settings.recentGames.filterNot { it.equals(freshEntry.gameCode, true) }).take(12)
+            if (recent != settings.recentGames) {
+                updateSettings(settings.copy(recentGames = recent))
+            }
+            libraryRepo.markPlayedNow(freshEntry.gameCode)
+
+            // Immediately show the cinematic blurred loading screen with bottom-right spinning 3D DS cartridge!
+            launchingGameState.value = freshEntry
+            launchingStageState.value = "Preparing cartridge & shaders…"
+
+            withContext(Dispatchers.IO) {
+                profileRepo.loadActiveShaderSource(freshProfile)
+                libraryRepo.pullSaveFromUserFolderIfNewer(freshEntry, settings.savesFolderUri)
+            }
+
             val savePath = libraryRepo.getSavePathForGame(freshEntry)
             var ok = false
-            val safPayloadUri = freshEntry.buildPayloadUri
-            if (!safPayloadUri.isNullOrBlank()) {
-                // Native build lives in the user's chosen Builds folder: open game.fnrom there
-                // and stream it straight to the core (no app-storage copy is created).
-                var pfd: ParcelFileDescriptor? = null
-                var aotPfd: ParcelFileDescriptor? = null
-                var aotFd = -1
-                var aotSize = 0L
-                try {
-                    pfd = contentResolver.openFileDescriptor(Uri.parse(safPayloadUri), "r")
-                    if (pfd == null) {
-                        launchingGameState.value = null
-                        errorPromptState.value = ErrorPrompt(
-                            "Launch Failed",
-                            "Could not open ${freshEntry.cleanTitle} in your Builds folder. Check folder access in Settings."
-                        )
-                        return@launch
-                    }
-                    // Sibling aot_index.bin from the same Builds folder (optional — never fail launch if missing).
-                    try {
-                        val buildDirUriStr = freshEntry.buildDirUri
-                        if (buildDirUriStr.isNullOrBlank()) {
-                            LogManager.i("Session", "AOT index for ${freshEntry.cleanTitle}: missing (no build folder uri)")
-                        } else {
-                            val buildDirDoc = DocumentFile.fromTreeUri(this@MainActivity, Uri.parse(buildDirUriStr))
-                            val aotDoc = buildDirDoc?.findFile("aot_index.bin")
-                            if (aotDoc == null || !aotDoc.isFile) {
-                                LogManager.i("Session", "AOT index for ${freshEntry.cleanTitle}: missing (no aot_index.bin in build folder)")
-                            } else {
-                                val opened = contentResolver.openFileDescriptor(aotDoc.uri, "r")
-                                if (opened == null) {
-                                    LogManager.i("Session", "AOT index for ${freshEntry.cleanTitle}: missing (could not open aot_index.bin)")
-                                } else {
-                                    val stat = runCatching { opened.statSize }.getOrDefault(0L)
-                                    aotPfd = opened
-                                    aotFd = opened.fd
-                                    aotSize = if (stat > 0L) stat else 0L
-                                    LogManager.i("Session", "AOT index for ${freshEntry.cleanTitle}: opened (fd=$aotFd, size=$aotSize)")
-                                }
-                            }
-                        }
-                    } catch (t: Throwable) {
-                        aotFd = -1
-                        aotSize = 0L
-                        LogManager.i("Session", "AOT index for ${freshEntry.cleanTitle}: missing (${t.javaClass.simpleName}: ${t.message})")
-                    }
-                    val size = pfd.statSize.takeIf { it > 0L } ?: freshEntry.sizeBytes
-                    launchingStageState.value = "Booting build from ${freshEntry.buildFolderName}/..."
-                    ok = sessionController.start(
-                        entry = freshEntry,
-                        romPath = null,
-                        romFd = pfd.fd,
-                        romSize = size,
-                        aotFd = aotFd,
-                        aotSize = aotSize,
-                        savePath = savePath,
-                        dataDir = filesDir.absolutePath,
-                        playerName = appSettingsState.value.playerName
-                    )
-                } catch (t: Throwable) {
-                    LogManager.e("App", "Failed launching SAF build for ${freshEntry.cleanTitle}", t)
-                } finally {
-                    runCatching { aotPfd?.close() }
-                    runCatching { pfd?.close() }
-                }
-            } else {
-                val romPath = libraryRepo.ensureDirectPlayPath(freshEntry)
-                if (romPath == null) {
+
+            if (freshEntry.isZipArchive) {
+                launchingStageState.value = "Extracting zipped cartridge…"
+                val extractedPath = libraryRepo.extractZipRomToCache(freshEntry)
+                if (extractedPath == null) {
                     launchingGameState.value = null
                     errorPromptState.value = ErrorPrompt(
                         "Launch Failed",
-                        "Could not read ${freshEntry.cleanTitle}. Share logs if this persists."
+                        "Could not extract Nintendo DS ROM from ${freshEntry.cleanTitle}."
                     )
                     return@launch
                 }
-                ok = sessionController.start(
-                    entry = freshEntry,
-                    romPath = romPath,
-                    savePath = savePath,
-                    dataDir = filesDir.absolutePath,
-                    playerName = appSettingsState.value.playerName
-                )
+                launchingStageState.value = "Booting Nintendo DS core…"
+                ok = withContext(Dispatchers.IO) {
+                    sessionController.start(
+                        entry = freshEntry,
+                        settings = settings,
+                        romPath = extractedPath,
+                        savePath = savePath,
+                        dataDir = filesDir.absolutePath
+                    )
+                }
+            } else if (!freshEntry.sourceUri.isNullOrBlank()) {
+                launchingStageState.value = "Booting Nintendo DS core…"
+                ok = withContext(Dispatchers.IO) {
+                    var pfd: ParcelFileDescriptor? = null
+                    try {
+                        pfd = contentResolver.openFileDescriptor(Uri.parse(freshEntry.sourceUri), "r")
+                        if (pfd == null) {
+                            false
+                        } else {
+                            val size = pfd.statSize.takeIf { it > 0L } ?: freshEntry.sizeBytes
+                            sessionController.start(
+                                entry = freshEntry,
+                                settings = settings,
+                                romPath = null,
+                                romFd = pfd.fd,
+                                romSize = size,
+                                savePath = savePath,
+                                dataDir = filesDir.absolutePath
+                            )
+                        }
+                    } catch (t: Throwable) {
+                        LogManager.e("Session", "Failed opening SAF ROM for ${freshEntry.cleanTitle}", t)
+                        false
+                    } finally {
+                        runCatching { pfd?.close() }
+                    }
+                }
+            } else if (!freshEntry.romPath.isNullOrBlank()) {
+                launchingStageState.value = "Booting Nintendo DS core…"
+                ok = withContext(Dispatchers.IO) {
+                    sessionController.start(
+                        entry = freshEntry,
+                        settings = settings,
+                        romPath = freshEntry.romPath,
+                        savePath = savePath,
+                        dataDir = filesDir.absolutePath
+                    )
+                }
             }
+
             if (!ok) {
                 launchingGameState.value = null
                 errorPromptState.value = ErrorPrompt(
                     "Game Failed to Boot",
-                    "${freshEntry.cleanTitle} failed to start on the native core. You can share the diagnostic logs to help fix it."
+                    "${freshEntry.cleanTitle} failed to start. Check that the ROM file is valid or share diagnostic logs."
                 )
                 return@launch
             }
-            LogManager.i("Session", "Boot confirmed: " + (if (bootFromBuild) "native build package" else "direct ROM") + " for ${freshEntry.cleanTitle}")
-            gamepadMapper.setProfileOverrides(freshEntry.profile.buttonOverrides)
-            sessionController.setCheats(freshEntry.profile.cheatText, freshEntry.profile.cheatsEnabled)
-            applyMicRuntime(freshEntry.profile.micSource)
-            delay(160)
+
+            launchingStageState.value = "Syncing audio, controls & display…"
+            gamepadMapper.setGlobalOverrides(settings.globalButtonOverrides)
+            gamepadMapper.setProfileOverrides(freshProfile.buttonOverrides)
+            applyMicRuntime(freshProfile.micSource, freshProfile.micGain)
+            wireRumbleFeedback()
+
+            // Optional Continue / Auto-load latest save state
+            if (continueFromLatest || settings.autoloadLastState) {
+                val latestSlot = libraryRepo.findLatestSavedSlot(freshEntry)
+                if (latestSlot != null) {
+                    launchingStageState.value = "Restoring latest save state…"
+                    delay(120)
+                    loadStateFromSlot(freshEntry, latestSlot)
+                }
+            }
+
+            // Smooth cinematic loading showcase: let the blurred artwork + spinning 3D cartridge shine
+            // while waiting for the first real DS video frame (minimum ~1050ms, capped at ~2200ms).
+            val minShowcaseMs = if (settings.reduceMotion) 350L else 1050L
+            while (true) {
+                val elapsed = SystemClock.elapsedRealtime() - launchStartMs
+                if (elapsed >= minShowcaseMs && (sessionController.hasReceivedVideoFrame() || elapsed >= 2200L)) {
+                    break
+                }
+                delay(40)
+            }
+
             gamepadActiveState.value = false
             refreshGamepadState()
             screensSwappedState.value = freshProfile.screensSwapped
             layoutModeState.value = freshProfile.defaultLayout
+            lidClosedState.value = false
             quickMenuOpenState.value = false
             menuPageState.value = "HOME"
             capturingGameButtonState.value = null
+            applyGameOrientation(freshProfile.screenOrientation)
             launchingGameState.value = null
             activeGameState.value = freshEntry
             attachSecondaryPresentation(freshEntry)
+            restartPeriodicAutosave()
+        }
+    }
 
-            // Direct Play still builds a native package automatically (into the user's chosen
-            // Builds folder when one is selected) so later launches boot from the compiled build.
-            if (freshEntry.isSupported && !freshEntry.isBuilt && !wantDirect) {
-                val key = freshEntry.id
-                if (autoBuildJobs[key]?.isActive != true) {
-                    autoBuildJobs[key] = lifecycleScope.launch {
-                        delay(900)
-                        val outcome = buildManager.compileNativeBuild(
-                            entry = freshEntry,
-                            removeOriginalAfterBuild = false
-                        ) { }
-                        if (outcome.success) {
-                            LogManager.i("App", "Auto native build complete for ${freshEntry.cleanTitle} -> ${outcome.buildDirPath}")
-                            rescanLibrary()
-                        } else {
-                            LogManager.w("App", "Auto native build failed for ${freshEntry.cleanTitle}: ${outcome.error}")
-                        }
+    private fun wireRumbleFeedback() {
+        sessionController.setRumbleListener { durationMs ->
+            val s = appSettingsState.value
+            val p = activeGameState.value?.profile
+            if (s.rumbleDevice == RumbleDeviceMode.OFF || p?.vibrationEnabled == false) return@setRumbleListener
+            triggerDeviceVibration(durationMs.coerceIn(18, 220).toLong())
+        }
+    }
+
+    private fun triggerDeviceVibration(durationMs: Long) {
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                vm?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            } ?: return
+            if (!vibrator.hasVibrator()) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(durationMs)
+            }
+        }
+    }
+
+    private fun restartPeriodicAutosave() {
+        periodicAutosaveJob?.cancel()
+        val periodMs = appSettingsState.value.autosaveInterval.periodMs
+        if (periodMs <= 0L) return
+        periodicAutosaveJob = lifecycleScope.launch {
+            while (activeGameState.value != null) {
+                delay(periodMs)
+                val g = activeGameState.value ?: break
+                if (sessionController.isRunning() && !sessionController.isPaused()) {
+                    withContext(Dispatchers.IO) {
+                        saveStateToSlot(g, LibraryRepository.SLOT_AUTOSAVE)
+                        libraryRepo.syncSaveToUserFolder(g, appSettingsState.value.savesFolderUri)
                     }
                 }
             }
         }
     }
 
-    private fun applyMicRuntime(source: String) {
+    private fun applyGameOrientation(mode: ScreenOrientationMode) {
+        requestedOrientation = when (mode) {
+            ScreenOrientationMode.AUTO -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            ScreenOrientationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            ScreenOrientationMode.LANDSCAPE_FLIPPED -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+            ScreenOrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            ScreenOrientationMode.PORTRAIT_FLIPPED -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+        }
+    }
+
+    private fun applyMicRuntime(source: String, gain: Float) {
+        FlipNativeBridge.nativeSetMicSource(when (source) { "off" -> 0; "device" -> 2; else -> 1 })
+        FlipNativeBridge.nativeSetMicGain(gain)
         if (source == "device") {
             val granted = androidx.core.content.ContextCompat.checkSelfPermission(
                 this, android.Manifest.permission.RECORD_AUDIO
@@ -1150,11 +1335,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun saveStateToSlot(game: GameEntry, slot: Int): Boolean {
+        val path = libraryRepo.getStatePathForGame(game, slot)
+        val ok = FlipNativeBridge.nativeSaveState(path)
+        if (ok) saveSlotThumbnail(game, slot)
+        return ok
+    }
+
+    private fun loadStateFromSlot(game: GameEntry, slot: Int): Boolean {
+        val path = libraryRepo.getStatePathForGame(game, slot)
+        return FlipNativeBridge.nativeLoadState(path)
+    }
+
     private fun saveSlotThumbnail(game: GameEntry, slot: Int) {
         runCatching {
             val bmp = sessionController.captureSaveThumbnailBitmap() ?: return
             val path = libraryRepo.getStateThumbPathForGame(game, slot)
-            java.io.File(path).outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 90, out) }
+            File(path).outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 90, out) }
         }
     }
 
@@ -1166,7 +1363,7 @@ class MainActivity : ComponentActivity() {
         }
         val fileName = "FlipNative_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".png"
         runCatching {
-            if (android.os.Build.VERSION.SDK_INT >= 29) {
+            if (Build.VERSION.SDK_INT >= 29) {
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
@@ -1177,8 +1374,8 @@ class MainActivity : ComponentActivity() {
                 contentResolver.openOutputStream(uri)?.use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
                 snackbarMessageState.value = "Screenshot saved to Pictures/Flip Native"
             } else {
-                val dir = java.io.File(getExternalFilesDir(Environment.DIRECTORY_PICTURES), "Flip Native").apply { mkdirs() }
-                java.io.File(dir, fileName).outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
+                val dir = File(getExternalFilesDir(Environment.DIRECTORY_PICTURES), "Flip Native").apply { mkdirs() }
+                File(dir, fileName).outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
                 snackbarMessageState.value = "Screenshot saved to ${dir.absolutePath}"
             }
             return true
@@ -1191,20 +1388,37 @@ class MainActivity : ComponentActivity() {
 
     private fun stopActiveGame() {
         stopNav()
+        periodicAutosaveJob?.cancel()
+        periodicAutosaveJob = null
+        pointerTickJob?.cancel()
+        pointerTickJob = null
+        pointerHideJob?.cancel()
+        pointerHideJob = null
+        pointerVisibleState.value = false
+        pointerPressedState.value = false
+
         val current = activeGameState.value
-        if (current != null && current.profile.autoSaveOnExit && sessionController.isRunning()) {
-            runCatching {
-                val slot = 8
-                val path = libraryRepo.getStatePathForGame(current, slot)
-                if (FlipNativeBridge.nativeSaveState(path)) saveSlotThumbnail(current, slot)
+        val elapsedSec = sessionController.sessionElapsedSeconds()
+        if (current != null && sessionController.isRunning()) {
+            if (current.profile.autoSaveOnExit && appSettingsState.value.autosaveInterval != AutosaveInterval.OFF) {
+                runCatching { saveStateToSlot(current, LibraryRepository.SLOT_AUTOSAVE) }
+            }
+            if (elapsedSec > 0L) {
+                libraryRepo.recordSessionPlayTime(current.gameCode, elapsedSec)
             }
         }
+        sessionController.setRumbleListener(null)
         micInputEngine.stop()
         detachSecondaryPresentation()
         gamepadMapper.clearAll()
         sessionController.stop()
+        if (current != null) {
+            libraryRepo.syncSaveToUserFolder(current, appSettingsState.value.savesFolderUri)
+        }
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         activeGameState.value = null
         quickMenuOpenState.value = false
+        lidClosedState.value = false
         menuPageState.value = "HOME"
         capturingGameButtonState.value = null
         gamepadActiveState.value = false
@@ -1221,6 +1435,7 @@ class MainActivity : ComponentActivity() {
         val all = ScreenLayoutMode.entries
         val nextIdx = (all.indexOf(layoutModeState.value) + 1) % all.size
         layoutModeState.value = all[nextIdx]
+        snackbarMessageState.value = "Layout: ${layoutModeState.value.shortLabel}"
     }
 
     private fun refreshSecondaryDisplay() {
@@ -1232,9 +1447,18 @@ class MainActivity : ComponentActivity() {
     private fun attachSecondaryPresentation(entry: GameEntry) {
         detachSecondaryPresentation()
         val display = dualScreenDisplayState.value ?: return
-        if (!appSettingsState.value.dualScreenAutoDetect) return
+        val s = appSettingsState.value
+        if (!s.dualScreenAutoDetect || s.externalDisplayMode == ExternalDisplayMode.OFF) return
         val shader = profileRepo.loadActiveShaderSource(entry.profile)
-        presentation = DualScreenPresentation(this, display, sessionController, shader).apply {
+        presentation = DualScreenPresentation(
+            outerContext = this,
+            display = display,
+            session = sessionController,
+            shaderSource = shader,
+            mode = s.externalDisplayMode,
+            integerScale = s.externalIntegerScale,
+            textureFilter = entry.profile.textureFilter
+        ).apply {
             setSwapped(entry.profile.screensSwapped)
             show()
         }
@@ -1245,8 +1469,41 @@ class MainActivity : ComponentActivity() {
         presentation = null
     }
 
+    private fun startPointerLoopIfNeeded() {
+        if (pointerTickJob?.isActive == true) return
+        pointerTickJob = lifecycleScope.launch {
+            while (activeGameState.value != null && !quickMenuOpenState.value) {
+                val rx = rightStickX
+                val ry = rightStickY
+                val dz = appSettingsState.value.analogDeadzone.coerceIn(0.12f, 0.45f)
+                if (kotlin.math.abs(rx) > dz || kotlin.math.abs(ry) > dz) {
+                    val nx = (pointerNormXState.floatValue + rx * 0.028f).coerceIn(0f, 1f)
+                    val ny = (pointerNormYState.floatValue + ry * 0.028f).coerceIn(0f, 1f)
+                    pointerNormXState.floatValue = nx
+                    pointerNormYState.floatValue = ny
+                    pointerVisibleState.value = true
+                    if (pointerPressedState.value) {
+                        FlipNativeBridge.nativeTouchScreen((nx * 255f).toInt(), (ny * 191f).toInt())
+                    }
+                    schedulePointerHide()
+                }
+                delay(16)
+            }
+        }
+    }
+
+    private fun schedulePointerHide() {
+        pointerHideJob?.cancel()
+        pointerHideJob = lifecycleScope.launch {
+            delay(3500)
+            if (!pointerPressedState.value) {
+                pointerVisibleState.value = false
+            }
+        }
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // Button-mapping capture: consume the next controller key press and bind it
+        // 1. Hotkey capture
         val captureAction = mappingActionState.value
         if (captureAction != null) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -1262,33 +1519,49 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     updated = updated.withHotkey(captureAction, event.keyCode)
-                    appSettingsState.value = updated
-                    settingsRepo.save(updated)
+                    updateSettings(updated)
                     mappingActionState.value = null
                 }
             }
             return true
         }
 
-        // UI navigation: one deliberate synthetic step per D-pad press (and one per arming
-        // threshold on the analog stick), then a slow controlled repeat only while held.
-        // All raw D-pad key events are consumed here so OS auto-repeat or stick-to-D-pad
-        // translation can never machine-gun the focus across 3-4 tiles at once.
-        if (isUiNavActive() && isNavDpadKey(event.keyCode)) {
-            // Physical D-pad is delivered natively to Compose so the focused item receives
-            // a genuine device key event (focus outline + click behavior stay standard).
-            // Hardware/OS auto-repeat (repeatCount > 0) is swallowed so one press = one step;
-            // the analog stick's controlled pulses remain synthetic and bypass this branch.
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) return true
-            return super.dispatchKeyEvent(event)
+        // 2. Global DS button capture (Settings → Button & Hotkey Mapping → Nintendo DS Buttons tab)
+        val captureGlobal = capturingGlobalButtonState.value
+        if (captureGlobal != null) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                    capturingGlobalButtonState.value = null
+                } else {
+                    val cur = appSettingsState.value
+                    val updatedJson = GamepadMapper.withOverride(cur.globalButtonOverrides, captureGlobal, event.keyCode)
+                    updateSettings(cur.copy(globalButtonOverrides = updatedJson))
+                    capturingGlobalButtonState.value = null
+                    snackbarMessageState.value = "DS ${captureGlobal.label} mapped to ${keyCodeDisplayName(event.keyCode)}"
+                }
+            }
+            return true
         }
 
-        // Per-game button mapping capture intercepts the next key press
+        // 3. UI D-pad fallback: let Compose/keyboard preview handlers process the event
+        // first; if nothing consumed it, move focus directly via the Compose FocusManager.
+        if (isUiNavActive() && isNavDpadKey(event.keyCode)) {
+            val consumed = super.dispatchKeyEvent(event)
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (event.repeatCount == 0 && !consumed) {
+                    if (navAxisKey != 0) stopNav()
+                    moveUiFocus(event.keyCode)
+                    return true
+                }
+                return consumed || event.repeatCount > 0
+            }
+            return consumed || event.action == KeyEvent.ACTION_UP
+        }
+
+        // 4. Per-game DS button capture (In-Game Menu → Controls)
         val captureBtn = capturingGameButtonState.value
         if (captureBtn != null && activeGameState.value != null) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
-                event.keyCode != KeyEvent.KEYCODE_BACK
-            ) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.keyCode != KeyEvent.KEYCODE_BACK) {
                 val game = activeGameState.value ?: return true
                 val updatedJson = GamepadMapper.withOverride(game.profile.buttonOverrides, captureBtn, event.keyCode)
                 val updatedProfile = game.profile.copy(buttonOverrides = updatedJson)
@@ -1296,12 +1569,12 @@ class MainActivity : ComponentActivity() {
                 activeGameState.value = game.copy(profile = updatedProfile)
                 gamepadMapper.setProfileOverrides(updatedJson)
                 capturingGameButtonState.value = null
-                snackbarMessageState.value = "${captureBtn.label} mapped to ${KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")}"
+                snackbarMessageState.value = "DS ${captureBtn.label} mapped to ${keyCodeDisplayName(event.keyCode)}"
             }
             return true
         }
 
-        // In-game gamepad + Back hotkey handling
+        // 5. In-game gamepad & hotkeys
         if (activeGameState.value != null) {
             val sourceMask = event.device?.sources ?: 0
             if ((sourceMask and InputDevice.SOURCE_GAMEPAD) != 0 ||
@@ -1310,13 +1583,15 @@ class MainActivity : ComponentActivity() {
                 gamepadActiveState.value = true
             }
             if (quickMenuOpenState.value) {
-                // Menu open: Back / controller B closes the menu and resumes the game.
-                // Everything else falls through to Compose so the focused menu item handles D-pad/A.
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
                     (event.keyCode == KeyEvent.KEYCODE_BUTTON_B || event.keyCode == KeyEvent.KEYCODE_BACK)
                 ) {
                     stopNav()
-                    if (menuPageState.value != "HOME") {
+                    if (showButtonMappingState.value || showUserProfileState.value ||
+                        menuPageState.value == "GLOBAL_SETTINGS" || menuPageState.value == "GAME_SETTINGS"
+                    ) {
+                        onBackPressedDispatcher.onBackPressed()
+                    } else if (menuPageState.value != "HOME") {
                         menuPageState.value = "HOME"
                     } else {
                         quickMenuOpenState.value = false
@@ -1326,15 +1601,39 @@ class MainActivity : ComponentActivity() {
                     return true
                 }
             } else {
-                if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
-                    sessionController.setFastForward(false)
-                    menuPageState.value = "HOME"
-                    quickMenuOpenState.value = true
-                    sessionController.setPaused(true)
+                // Virtual stylus tap via R3 when pointer is visible
+                if (appSettingsState.value.rightStickMode == RightStickMode.TOUCH_POINTER &&
+                    pointerVisibleState.value &&
+                    event.keyCode == KeyEvent.KEYCODE_BUTTON_THUMBR &&
+                    event.repeatCount == 0
+                ) {
+                    val down = event.action == KeyEvent.ACTION_DOWN
+                    pointerPressedState.value = down
+                    if (down) {
+                        FlipNativeBridge.nativeTouchScreen(
+                            (pointerNormXState.floatValue * 255f).toInt(),
+                            (pointerNormYState.floatValue * 191f).toInt()
+                        )
+                    } else {
+                        FlipNativeBridge.nativeReleaseScreen()
+                        schedulePointerHide()
+                    }
                     return true
                 }
+
+                if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
+                    if (!appSettingsState.value.disableBackButton) {
+                        sessionController.setFastForward(false)
+                        menuPageState.value = "HOME"
+                        quickMenuOpenState.value = true
+                        sessionController.setPaused(true)
+                    }
+                    return true
+                }
+
                 if (event.repeatCount == 0) {
                     val isDown = event.action == KeyEvent.ACTION_DOWN
+                    val running = activeGameState.value
                     val handled = gamepadMapper.handleKeyEvent(
                         keyCode = event.keyCode,
                         isDown = isDown,
@@ -1354,10 +1653,34 @@ class MainActivity : ComponentActivity() {
                                 quickMenuOpenState.value = true
                                 sessionController.setPaused(true)
                             }
+                            HotkeyAction.QUICK_SAVE -> if (pressed && running != null) {
+                                val ok = saveStateToSlot(running, LibraryRepository.SLOT_QUICKSAVE)
+                                snackbarMessageState.value = if (ok) "Quick Saved" else "Quick Save failed"
+                            }
+                            HotkeyAction.QUICK_LOAD -> if (pressed && running != null) {
+                                val ok = loadStateFromSlot(running, LibraryRepository.SLOT_QUICKSAVE)
+                                snackbarMessageState.value = if (ok) "Quick Loaded" else "No Quick Save found"
+                            }
+                            HotkeyAction.REWIND -> if (pressed) {
+                                val ok = sessionController.rewindStep()
+                                if (!ok) snackbarMessageState.value = "No rewind buffer available yet"
+                            }
+                            HotkeyAction.CLOSE_LID -> if (pressed) {
+                                val next = !lidClosedState.value
+                                lidClosedState.value = next
+                                FlipNativeBridge.nativeSetLidClosed(next)
+                            }
+                            HotkeyAction.SCREENSHOT -> if (pressed) saveScreenshot()
+                            HotkeyAction.TOGGLE_TOUCH -> if (pressed && running != null) {
+                                val next = !running.profile.showTouchControls
+                                val updatedProf = running.profile.copy(showTouchControls = next)
+                                profileRepo.saveUserOverride(updatedProf)
+                                activeGameState.value = running.copy(profile = updatedProf)
+                            }
                         }
                     }
                     if (handled) {
-                        if (isDown && (activeGameState.value?.profile?.vibrationEnabled ?: true)) {
+                        if (isDown && (activeGameState.value?.profile?.vibrationEnabled ?: true) && appSettingsState.value.vibrationEnabled) {
                             runCatching {
                                 window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                             }
@@ -1367,9 +1690,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         } else if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            // Full Controller Navigation in UI: L1/R1 switch Library <-> Settings (main tabs only), B goes Back
-            val onMainTabs = !showBuildLibraryState.value &&
-                !showButtonMappingState.value &&
+            val onMainTabs = !showButtonMappingState.value &&
                 profileTargetState.value == null &&
                 launchingGameState.value == null &&
                 !popupOpenState.value &&
@@ -1417,6 +1738,7 @@ class MainActivity : ComponentActivity() {
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
         val fromGamepad = (ev.source and (InputDevice.SOURCE_JOYSTICK or InputDevice.SOURCE_GAMEPAD)) != 0
         if (!fromGamepad) return super.dispatchGenericMotionEvent(ev)
+
         val hatX = ev.getAxisValue(MotionEvent.AXIS_HAT_X)
         val hatY = ev.getAxisValue(MotionEvent.AXIS_HAT_Y)
         val stickX = ev.getAxisValue(MotionEvent.AXIS_X)
@@ -1424,28 +1746,39 @@ class MainActivity : ComponentActivity() {
         val x = if (kotlin.math.abs(hatX) > 0.2f) hatX else stickX
         val y = if (kotlin.math.abs(hatY) > 0.2f) hatY else stickY
 
-        // Gameplay: translate D-pad/stick into hardware keypad input
+        val rzX = ev.getAxisValue(MotionEvent.AXIS_Z)
+        val rzY = ev.getAxisValue(MotionEvent.AXIS_RZ)
+        val lTrig = maxOf(ev.getAxisValue(MotionEvent.AXIS_LTRIGGER), ev.getAxisValue(MotionEvent.AXIS_BRAKE))
+        val rTrig = maxOf(ev.getAxisValue(MotionEvent.AXIS_RTRIGGER), ev.getAxisValue(MotionEvent.AXIS_GAS))
+
         if (activeGameState.value != null && !quickMenuOpenState.value) {
-            gamepadMapper.setGamepadAxisDpad(x, y)
+            val s = appSettingsState.value
+            val dz = s.analogDeadzone
+            when (s.rightStickMode) {
+                RightStickMode.DPAD_MIRROR -> {
+                    val useX = if (kotlin.math.abs(x) > dz) x else rzX
+                    val useY = if (kotlin.math.abs(y) > dz) y else rzY
+                    gamepadMapper.setGamepadAxisDpad(useX, useY, dz)
+                }
+                RightStickMode.TOUCH_POINTER -> {
+                    gamepadMapper.setGamepadAxisDpad(x, y, dz)
+                    rightStickX = rzX
+                    rightStickY = rzY
+                    if (kotlin.math.abs(rzX) > dz || kotlin.math.abs(rzY) > dz) {
+                        startPointerLoopIfNeeded()
+                    }
+                }
+                RightStickMode.OFF -> {
+                    gamepadMapper.setGamepadAxisDpad(x, y, dz)
+                }
+            }
+            gamepadMapper.setAnalogTriggers(lTrig, rTrig, s.analogTriggersAsLR)
             return true
         }
 
-        // UI / in-game quick menu: left stick / hat uses a deliberate, damped navigation
-        // engine with a high arming threshold, neutral-release hysteresis and slow repeat
-        // so a deflected stick never skips or machine-guns through the focus grid.
         if (isUiNavActive()) {
-            val mag = kotlin.math.hypot(x.toDouble(), y.toDouble()).toFloat()
-            // Only stamp the stick-suppression window when the stick is genuinely engaged;
-            // resting drift must never block physical D-pad presses.
-            if (mag >= NAV_STICK_ARM_THRESHOLD || navStickDirection != 0) {
-                lastStickMotionAt = android.os.SystemClock.uptimeMillis()
-            }
             val handled = handleUiStick(x, y)
-            // Consume joystick motion completely while UI navigation is active so Android/
-            // Compose can never translate the same stick deflection into extra D-pad steps.
-            val fromJoystick = (ev.source and InputDevice.SOURCE_JOYSTICK) != 0 ||
-                (ev.source and InputDevice.SOURCE_GAMEPAD) != 0
-            if (handled || fromJoystick) return true
+            if (handled || fromGamepad) return true
         }
         return super.dispatchGenericMotionEvent(ev)
     }
@@ -1458,53 +1791,38 @@ class MainActivity : ComponentActivity() {
 
     private fun isUiNavActive(): Boolean {
         if (mappingActionState.value != null) return false
+        if (capturingGlobalButtonState.value != null) return false
         if (capturingGameButtonState.value != null) return false
-        return if (activeGameState.value != null) {
-            quickMenuOpenState.value
-        } else {
-            launchingGameState.value == null
-        }
+        return if (activeGameState.value != null) quickMenuOpenState.value else launchingGameState.value == null
     }
 
     private fun stickKeyFor(x: Float, y: Float): Int {
         val absX = kotlin.math.abs(x)
         val absY = kotlin.math.abs(y)
-        if (absX >= absY) {
-            return if (x > 0f) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
+        return if (absX >= absY) {
+            if (x > 0f) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
+        } else {
+            if (y > 0f) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP
         }
-        return if (y > 0f) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP
     }
 
-    /**
-     * Deliberate stick navigation:
-     *  - direction must be pushed past 0.66 for 2 consecutive frames before the first step
-     *  - once moving, the direction stays locked until the stick returns near center (<0.28)
-     *  - no diagonal axis flicker, no repeated first-steps, and slow repeat pacing
-     */
     private fun handleUiStick(x: Float, y: Float): Boolean {
         val mag = kotlin.math.hypot(x.toDouble(), y.toDouble()).toFloat()
-        // A physical D-pad press in progress owns navigation; ignore stick noise until it is released.
         if (navKeyHeld && navStickDirection == 0) return true
         if (navStickDirection == 0) {
             if (mag < NAV_STICK_ARM_THRESHOLD) {
                 navStickArmFrames = 0
                 return true
             }
-            // Require NAV_STICK_ARM_FRAMES consecutive deflected frames (count includes this one).
             navStickArmFrames++
             if (navStickArmFrames < NAV_STICK_ARM_FRAMES) return true
-            if (navKeyCode != 0) {
-                // A key from another source is still held; wait for a neutral stick.
-                return true
-            }
+            if (navKeyCode != 0) return true
             val key = stickKeyFor(x, y)
             navStickDirection = key
             navAxisKey = key
             beginNav(key)
             return true
         }
-        // Direction is locked until the stick comes back near centre. Holding produces the
-        // slow repeat from navRepeatTask; releasing immediately sends the matching key-up.
         if (mag < NAV_STICK_RELEASE_THRESHOLD) {
             val prev = navStickDirection
             navStickDirection = 0
@@ -1518,58 +1836,36 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
+    private fun moveUiFocus(keyCode: Int): Boolean {
+        val mover = uiFocusMover ?: return false
+        return runCatching { mover(keyCode) }.getOrDefault(false)
+    }
+
     private fun sendNavKeyEvent(action: Int, keyCode: Int, repeatCount: Int) {
-        val now = android.os.SystemClock.uptimeMillis()
+        val now = SystemClock.uptimeMillis()
         super.dispatchKeyEvent(KeyEvent(now, now, action, keyCode, repeatCount))
     }
 
     private fun beginNav(keyCode: Int) {
-        val previous = navKeyCode
         navHandler.removeCallbacks(navRepeatTask)
-        if (previous != 0 && previous != keyCode) {
-            sendNavKeyEvent(KeyEvent.ACTION_UP, previous, 0)
-        }
         navKeyCode = keyCode
-        sendNavKeyEvent(KeyEvent.ACTION_DOWN, keyCode, 0)
+        moveUiFocus(keyCode)
         val initialDelay = if (navAxisKey != 0) NAV_STICK_ARM_MS else NAV_INITIAL_DELAY_MS
         navHandler.postDelayed(navRepeatTask, initialDelay)
     }
 
-    private fun onNavKeyDown(keyCode: Int) {
-        if (navKeyHeld && navKeyCode == keyCode) return
-        if (!navKeyHeld && navKeyCode == keyCode) {
-            // Axis is already driving this direction; just latch the key without a duplicate step
-            navKeyHeld = true
-            return
-        }
-        navKeyHeld = true
-        beginNav(keyCode)
-    }
-
-    private fun onNavKeyUp(keyCode: Int) {
-        if (keyCode != navKeyCode && navAxisKey != keyCode) return
-        navKeyHeld = false
-        if (navAxisKey == 0) stopNav()
-    }
-
     private fun stopNav() {
         navHandler.removeCallbacks(navRepeatTask)
-        val previous = navKeyCode
         navKeyCode = 0
         navKeyHeld = false
         navAxisKey = 0
         navStickDirection = 0
         navStickArmFrames = 0
-        if (previous != 0) sendNavKeyEvent(KeyEvent.ACTION_UP, previous, 0)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
-            enableImmersiveFullscreen()
-        } else {
-            stopNav()
-        }
+        if (hasFocus) enableImmersiveFullscreen() else stopNav()
     }
 
     private fun enableImmersiveFullscreen() {
@@ -1582,6 +1878,13 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         stopNav()
         micInputEngine.stop()
+        val running = activeGameState.value
+        if (running != null && sessionController.isRunning()) {
+            if (appSettingsState.value.autosaveInterval != AutosaveInterval.OFF && running.profile.autoSaveOnExit) {
+                runCatching { saveStateToSlot(running, LibraryRepository.SLOT_AUTOSAVE) }
+            }
+            libraryRepo.syncSaveToUserFolder(running, appSettingsState.value.savesFolderUri)
+        }
         super.onPause()
     }
 
@@ -1609,7 +1912,11 @@ private fun TopNavPill(
     val pressed by interaction.collectIsPressedAsState()
     val bg by animateColorAsState(if (selected) c.primary else c.surface, tween(190), label = "navPillBg")
     val fg by animateColorAsState(if (selected) c.onPrimary else c.textMuted, tween(190), label = "navPillFg")
-    val pressScale by animateFloatAsState(if (pressed) 0.96f else 1f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium), label = "navPillScale")
+    val pressScale by animateFloatAsState(
+        if (pressed) 0.96f else 1f,
+        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        label = "navPillScale"
+    )
     Row(
         modifier = modifier
             .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
@@ -1629,40 +1936,12 @@ private fun TopNavPill(
     }
 }
 
-@Composable
-private fun GameLaunchOverlay(game: GameEntry, stage: String) {
-    val c = FlipColors.current
-    Box(
-        modifier = Modifier.fillMaxSize().background(c.bg),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.padding(32.dp)
-        ) {
-            DsCartridgeCover(
-                game = game,
-                modifier = Modifier.width(104.dp)
-            )
-            Text(game.cleanTitle, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            Text("${game.publisher} • ${game.genre} • ${game.releaseYear}", color = c.textMuted, fontSize = 11.sp)
-            LinearProgressIndicator(
-                color = c.primary,
-                trackColor = c.surfaceVariant,
-                modifier = Modifier.width(160.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
-            )
-            Text(stage, color = c.textDim, fontSize = 11.sp)
-        }
-    }
-}
-
 private fun hasGamepadDevice(inputManager: InputManager): Boolean {
     return inputManager.inputDeviceIds.any { id ->
         val device = inputManager.getInputDevice(id) ?: return@any false
         !device.isVirtual && (
             (device.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
                 (device.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-        )
+            )
     }
 }
