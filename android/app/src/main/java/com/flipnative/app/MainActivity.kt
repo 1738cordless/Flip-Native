@@ -1428,14 +1428,40 @@ class MainActivity : ComponentActivity() {
     private fun toggleSwapScreens() {
         val next = !screensSwappedState.value
         screensSwappedState.value = next
-        presentation?.setSwapped(next)
+        runCatching { presentation?.setSwapped(next) }
     }
 
     private fun cycleLayout() {
         val all = ScreenLayoutMode.entries
-        val nextIdx = (all.indexOf(layoutModeState.value) + 1) % all.size
-        layoutModeState.value = all[nextIdx]
-        snackbarMessageState.value = "Layout: ${layoutModeState.value.shortLabel}"
+        if (all.isEmpty()) return
+        val current = layoutModeState.value
+        val idx = all.indexOf(current).let { if (it < 0) all.lastIndex else it }
+        val next = all[(idx + 1) % all.size]
+        if (next == current) return
+        layoutModeState.value = next
+        snackbarMessageState.value = "Layout: ${next.shortLabel}"
+        syncLayoutToActiveProfile { it.copy(defaultLayout = next) }
+    }
+
+    /** Layout-changing hotkeys are only honoured during uninterrupted gameplay. */
+    private fun isLayoutHotkeyAllowed(): Boolean {
+        if (activeGameState.value == null) return false
+        if (launchingGameState.value != null) return false
+        if (quickMenuOpenState.value) return false
+        if (mappingActionState.value != null) return false
+        if (capturingGlobalButtonState.value != null) return false
+        if (capturingGameButtonState.value != null) return false
+        if (showButtonMappingState.value || showUserProfileState.value) return false
+        return true
+    }
+
+    /** Keeps the active game's profile in step with in-game layout/swap hotkey changes. */
+    private fun syncLayoutToActiveProfile(update: (GameProfile) -> GameProfile) {
+        val game = activeGameState.value ?: return
+        val updatedProfile = update(game.profile)
+        if (updatedProfile == game.profile) return
+        runCatching { profileRepo.saveUserOverride(updatedProfile) }
+        activeGameState.value = game.copy(profile = updatedProfile)
     }
 
     private fun refreshSecondaryDisplay() {
@@ -1640,8 +1666,11 @@ class MainActivity : ComponentActivity() {
                         settings = appSettingsState.value
                     ) { action, pressed ->
                         when (action) {
-                            HotkeyAction.SWAP_SCREENS -> if (pressed) toggleSwapScreens()
-                            HotkeyAction.CYCLE_LAYOUT -> if (pressed) cycleLayout()
+                            HotkeyAction.SWAP_SCREENS -> if (pressed && isLayoutHotkeyAllowed()) {
+                                toggleSwapScreens()
+                                syncLayoutToActiveProfile { it.copy(screensSwapped = screensSwappedState.value) }
+                            }
+                            HotkeyAction.CYCLE_LAYOUT -> if (pressed && isLayoutHotkeyAllowed()) cycleLayout()
                             HotkeyAction.FAST_FORWARD -> when (appSettingsState.value.fastForwardMode) {
                                 FastForwardMode.HOLD -> sessionController.setFastForward(pressed)
                                 FastForwardMode.TOGGLE -> if (pressed) sessionController.toggleFastForward()

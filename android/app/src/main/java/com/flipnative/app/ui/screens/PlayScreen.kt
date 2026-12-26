@@ -2,6 +2,7 @@ package com.flipnative.app.ui.screens
 
 import android.graphics.BitmapFactory
 import android.view.MotionEvent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -21,6 +22,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -52,6 +54,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -273,10 +276,25 @@ fun PlayScreen(
     }
     val showInlineGameSettings = page == PlayMenuPage.GAME_SETTINGS
     val showInlineGlobalSettings = page == PlayMenuPage.GLOBAL_SETTINGS
+    val inlineEditorOpen = showInlineGameSettings || showInlineGlobalSettings
+    val bodyScroll = rememberScrollState()
+    // Never attached to any node: handed to outgoing AnimatedContent pages so the real
+    // first-focus requester can only ever resolve to the page that is currently on screen.
+    val detachedFocus = remember { FocusRequester() }
+
+    // Deterministic focus landing: every page change (and each menu open) resets the body
+    // scroll to the top and retries until the page's first focusable control actually holds
+    // focus, so D-pad / A never start on a stale or removed node.
     LaunchedEffect(menuOpen, page) {
-        if (menuOpen && !showInlineGameSettings && !showInlineGlobalSettings) {
-            delay(200)
-            runCatching { menuFirstFocus.requestFocus() }
+        if (!menuOpen) return@LaunchedEffect
+        runCatching { bodyScroll.scrollTo(0) }
+        if (inlineEditorOpen) return@LaunchedEffect
+        var landed = false
+        var attempt = 0
+        while (!landed && attempt < 10) {
+            delay(if (attempt == 0) 140L else 60L)
+            landed = runCatching { menuFirstFocus.requestFocus() }.isSuccess
+            attempt++
         }
     }
     LaunchedEffect(toastNote) {
@@ -298,6 +316,16 @@ fun PlayScreen(
         session.setPaused(true)
         onMenuPageChange(PlayMenuPage.HOME.name)
         onToggleMenu(true)
+    }
+
+    // System back / gesture back while the popup is open: cancel capture, step back to HOME,
+    // then resume. Mirrors the gamepad B handling so back can never leave the menu stuck.
+    BackHandler(enabled = menuOpen) {
+        when {
+            capturingButton != null -> onCancelButtonCapture()
+            page != PlayMenuPage.HOME -> onMenuPageChange(PlayMenuPage.HOME.name)
+            else -> resumeGame()
+        }
     }
 
     fun executeSave(slot: Int) {
@@ -346,7 +374,9 @@ fun PlayScreen(
             factory = { ctx ->
                 GlTextureHost(ctx, renderer).apply {
                     setOnTouchListener { _, event ->
-                        if (menuOpen) return@setOnTouchListener false
+                        // Swallow every touch while the popup is open so the emulated touch
+                        // screen never receives accidental input underneath the menu.
+                        if (menuOpen) return@setOnTouchListener true
                         when (event.actionMasked) {
                             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                                 val pt = renderer.mapTouchToDs(event.x, event.y)
@@ -490,9 +520,11 @@ fun PlayScreen(
             }
         }
 
-        // 7. SeedlessDS-Inspired Full-Screen In-Game Popup Menu (Elevated Flip Native Edition)
+        // 7. Console-Style Full-Screen In-Game Popup Menu (boxed & rounded cards)
+        val menuOpenNow by rememberUpdatedState(menuOpen)
+        val resumeAction by rememberUpdatedState { resumeGame() }
         AnimatedVisibility(
-            visible = menuOpen && !showInlineGameSettings && !showInlineGlobalSettings,
+            visible = menuOpen && !inlineEditorOpen,
             enter = fadeIn(tween(160)),
             exit = fadeOut(tween(120))
         ) {
@@ -500,10 +532,10 @@ fun PlayScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(if (c.isDark) Color(0xDE06070B) else Color(0xD80A0C12))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { resumeGame() },
+                    // Raw pointer input (not clickable) so the dim scrim is never a D-pad focus target.
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { if (menuOpenNow) resumeAction() })
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 AnimatedVisibility(
@@ -520,18 +552,17 @@ fun PlayScreen(
                             .fillMaxWidth()
                             .widthIn(max = if (isLandscape) 780.dp else 540.dp)
                             .fillMaxHeight(if (compactHeight) 0.96f else 0.90f)
-                            .clip(RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(26.dp))
                             .background(c.surface)
-                            .border(1.dp, c.borderStrong.copy(alpha = 0.8f), RoundedCornerShape(24.dp))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {}
-                            )
-                            .padding(if (compactHeight) 12.dp else 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(if (compactHeight) 8.dp else 11.dp)
+                            .border(1.dp, c.borderStrong.copy(alpha = 0.85f), RoundedCornerShape(26.dp))
+                            // Consume taps on the panel itself without making it focusable, so
+                            // taps inside never fall through to the scrim and D-pad focus can
+                            // never stall on the panel container.
+                            .pointerInput(Unit) { detectTapGestures(onTap = {}) }
+                            .padding(if (compactHeight) 10.dp else 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (compactHeight) 8.dp else 10.dp)
                     ) {
-                        // Top Header
+                        // Top Header Card
                         InGameMenuHeader(
                             game = game,
                             page = page,
@@ -545,15 +576,15 @@ fun PlayScreen(
                             onResume = { resumeGame() }
                         )
 
-                        // Toast notification bar inside menu
+                        // Toast notification card inside menu
                         AnimatedVisibility(visible = toastNote != null, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(14.dp))
                                     .background(c.primary.copy(alpha = 0.14f))
-                                    .border(1.dp, c.primary.copy(alpha = 0.48f), RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 11.dp, vertical = 7.dp),
+                                    .border(1.dp, c.primary.copy(alpha = 0.48f), RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
@@ -567,7 +598,7 @@ fun PlayScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
-                                .verticalScroll(rememberScrollState()),
+                                .verticalScroll(bodyScroll),
                             verticalArrangement = Arrangement.spacedBy(if (compactHeight) 8.dp else 10.dp)
                         ) {
                             AnimatedContent(
@@ -578,6 +609,9 @@ fun PlayScreen(
                                 },
                                 label = "inGameMenuPage"
                             ) { activePage ->
+                                // Only the on-screen page owns the real first-focus requester;
+                                // the outgoing page during a transition gets an inert one.
+                                val focusHere = if (activePage == page) menuFirstFocus else detachedFocus
                                 when (activePage) {
                                     PlayMenuPage.HOME -> InGameHomeGrid(
                                         profile = currentProfile,
@@ -592,8 +626,15 @@ fun PlayScreen(
                                         hasQuickSave = slotSaved[LibraryRepository.SLOT_QUICKSAVE] == true,
                                         isLandscape = isLandscape,
                                         compact = compactHeight,
-                                        firstFocus = menuFirstFocus,
+                                        firstFocus = focusHere,
                                         onResume = { resumeGame() },
+                                        onSelectLayout = { mode ->
+                                            if (layoutMode != mode) onSelectLayout(mode)
+                                            if (currentProfile.defaultLayout != mode) {
+                                                mutateProfile { copy(defaultLayout = mode) }
+                                            }
+                                            toastNote = "Layout: ${mode.shortLabel}"
+                                        },
                                         onQuickSave = { requestSave(LibraryRepository.SLOT_QUICKSAVE) },
                                         onQuickLoad = { requestLoad(LibraryRepository.SLOT_QUICKSAVE) },
                                         onRewind = {
@@ -646,7 +687,7 @@ fun PlayScreen(
                                         slotTimes = slotTimes,
                                         selectedSlot = selectedSlot,
                                         autoSaveOnExit = currentProfile.autoSaveOnExit,
-                                        firstFocus = menuFirstFocus,
+                                        firstFocus = focusHere,
                                         onChangeIntent = { saveIntent = it },
                                         onSelectSlot = { selectedSlot = it },
                                         onSaveSlot = { requestSave(it) },
@@ -667,10 +708,12 @@ fun PlayScreen(
                                         screensSwapped = screensSwapped,
                                         dualScreenActive = dualScreenActive,
                                         externalMode = settings.externalDisplayMode,
-                                        firstFocus = menuFirstFocus,
+                                        firstFocus = focusHere,
                                         onSelectLayout = { mode ->
-                                            onSelectLayout(mode)
-                                            mutateProfile { copy(defaultLayout = mode) }
+                                            if (layoutMode != mode) onSelectLayout(mode)
+                                            if (currentProfile.defaultLayout != mode) {
+                                                mutateProfile { copy(defaultLayout = mode) }
+                                            }
                                         },
                                         onSwapScreens = {
                                             onSwapScreens()
@@ -682,7 +725,7 @@ fun PlayScreen(
                                     PlayMenuPage.VIDEO -> InGameVideoPage(
                                         profile = currentProfile,
                                         shaderProfiles = shaderProfiles,
-                                        firstFocus = menuFirstFocus,
+                                        firstFocus = focusHere,
                                         onMutate = { transform ->
                                             val updated = currentProfile.transform()
                                             currentProfile = updated
@@ -701,7 +744,7 @@ fun PlayScreen(
                                     PlayMenuPage.CHEATS -> InGameCheatsPage(
                                         profile = currentProfile,
                                         cheatsEnabledGlobally = settings.cheatsEnabledGlobally,
-                                        firstFocus = menuFirstFocus,
+                                        firstFocus = focusHere,
                                         onUpdateCheats = { enabled, list ->
                                             val json = CheatEntry.serializeList(list)
                                             val compiled = CheatEntry.compileEnabledCodeText(list)
@@ -719,7 +762,7 @@ fun PlayScreen(
 
                                     PlayMenuPage.AUDIO -> InGameAudioPage(
                                         profile = currentProfile,
-                                        firstFocus = menuFirstFocus,
+                                        firstFocus = focusHere,
                                         onMutate = { transform ->
                                             val updated = currentProfile.transform()
                                             currentProfile = updated
@@ -743,7 +786,7 @@ fun PlayScreen(
                                         settings = settings,
                                         gamepadConnected = gamepadConnected,
                                         capturingButton = capturingButton,
-                                        firstFocus = menuFirstFocus,
+                                        firstFocus = focusHere,
                                         onMutate = { mutateProfile(it) },
                                         onUpdateGlobalSettings = onUpdateGlobalSettings,
                                         onBeginButtonCapture = onBeginButtonCapture,
@@ -755,10 +798,14 @@ fun PlayScreen(
                             }
                         }
 
-                        // SeedlessDS-inspired Gamepad Hints Footer + Share Logs action
-                        HorizontalDivider(color = c.border.copy(alpha = 0.7f))
+                        // Boxed Gamepad Hints Footer + Share Logs action
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(c.surfaceElevated)
+                                .border(1.dp, c.border, RoundedCornerShape(16.dp))
+                                .padding(horizontal = 10.dp, vertical = if (compactHeight) 5.dp else 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -774,10 +821,10 @@ fun PlayScreen(
                             var logFocused by remember { mutableStateOf(false) }
                             Row(
                                 modifier = Modifier
-                                    .flipFocusOutline(focused = logFocused, cornerRadius = 8.dp, unfocusedColor = Color.Transparent)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(c.surfaceElevated)
-                                    .border(1.dp, c.border, RoundedCornerShape(8.dp))
+                                    .flipFocusOutline(focused = logFocused, cornerRadius = 10.dp, unfocusedColor = Color.Transparent)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(c.surface)
+                                    .border(1.dp, c.border, RoundedCornerShape(10.dp))
                                     .onFocusChanged { logFocused = it.isFocused }
                                     .flipControllerClick(onClickLabel = "Share logs") { onShareLogs() }
                                     .padding(horizontal = 9.dp, vertical = 5.dp),
@@ -940,7 +987,12 @@ private fun InGameMenuHeader(
 ) {
     val c = FlipColors.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(c.surfaceElevated)
+            .border(1.dp, c.border, RoundedCornerShape(18.dp))
+            .padding(horizontal = if (compact) 9.dp else 12.dp, vertical = if (compact) 6.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -948,7 +1000,7 @@ private fun InGameMenuHeader(
             MenuIconButton(
                 icon = Icons.AutoMirrored.Filled.ArrowBack,
                 label = "Back to menu",
-                size = if (compact) 36 else 40,
+                size = if (compact) 34 else 38,
                 onClick = onBack
             )
             Column(modifier = Modifier.weight(1f)) {
@@ -958,10 +1010,10 @@ private fun InGameMenuHeader(
         } else {
             Box(
                 modifier = Modifier
-                    .size(if (compact) 40.dp else 48.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(c.surfaceElevated)
-                    .border(1.dp, c.borderStrong, RoundedCornerShape(13.dp)),
+                    .size(if (compact) 38.dp else 44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.borderStrong, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (game.icon != null) {
@@ -994,24 +1046,24 @@ private fun InGameMenuHeader(
             }
         }
 
-        // Live FPS capsule
+        // Live FPS boxed readout
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(99.dp))
-                .background(c.surfaceElevated)
-                .border(1.dp, c.border, RoundedCornerShape(99.dp))
-                .padding(horizontal = 9.dp, vertical = 5.dp),
+                .clip(RoundedCornerShape(10.dp))
+                .background(c.surface)
+                .border(1.dp, c.border, RoundedCornerShape(10.dp))
+                .padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(c.primary))
+            Box(Modifier.size(6.dp).clip(RoundedCornerShape(2.dp)).background(c.primary))
             Text("%.0f FPS".format(telemetry.fps), color = c.text, fontSize = 10.sp, fontWeight = FontWeight.Black)
         }
 
         MenuIconButton(
             icon = Icons.Default.Close,
             label = "Resume game",
-            size = if (compact) 36 else 40,
+            size = if (compact) 34 else 38,
             onClick = onResume
         )
     }
@@ -1043,6 +1095,7 @@ private fun InGameHomeGrid(
     compact: Boolean,
     firstFocus: FocusRequester,
     onResume: () -> Unit,
+    onSelectLayout: (ScreenLayoutMode) -> Unit,
     onQuickSave: () -> Unit,
     onQuickLoad: () -> Unit,
     onRewind: () -> Unit,
@@ -1116,6 +1169,52 @@ private fun InGameHomeGrid(
                 highlighted = true,
                 onClick = onScreenshot
             )
+        }
+
+        // Boxed SCREEN LAYOUT preset strip: all 7 presets as equal rounded cards with
+        // miniature TOP / TOUCH previews. A press selects the layout instantly.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(c.surfaceElevated.copy(alpha = 0.55f))
+                .border(1.dp, c.border, RoundedCornerShape(18.dp))
+                .padding(if (compact) 8.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "SCREEN LAYOUT",
+                    color = c.textDim,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp
+                )
+                ScreenRoleLegend(swapped = screensSwapped, dense = true)
+            }
+            val perRow = if (isLandscape) 7 else 4
+            ScreenLayoutMode.entries.chunked(perRow).forEach { rowModes ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp)
+                ) {
+                    rowModes.forEach { mode ->
+                        LayoutPresetCard(
+                            mode = mode,
+                            selected = layoutMode == mode,
+                            swapped = screensSwapped,
+                            dense = true,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onSelectLayout(mode) }
+                        )
+                    }
+                    repeat(perRow - rowModes.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
         }
 
         // Responsive 3-column (landscape) / 2-column (portrait) SeedlessDS-inspired Tile Grid
@@ -1285,15 +1384,15 @@ private fun InGameGridTile(
 
     Row(
         modifier = modifier
-            .heightIn(min = if (compact) 52.dp else 62.dp)
-            .flipFocusOutline(focused = focused, cornerRadius = 14.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(14.dp))
+            .heightIn(min = if (compact) 54.dp else 64.dp)
+            .flipFocusOutline(focused = focused, cornerRadius = 16.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(16.dp))
             .background(bg)
-            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
             .onFocusChanged { focused = it.isFocused }
             .bringFocusedIntoView(focused)
             .flipControllerClick(onClickLabel = spec.title) { spec.onClick() }
-            .padding(horizontal = 10.dp, vertical = if (compact) 7.dp else 9.dp),
+            .padding(horizontal = 11.dp, vertical = if (compact) 8.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
@@ -1543,10 +1642,10 @@ private fun InGameLayoutPage(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(c.primary.copy(alpha = 0.12f))
-                    .border(1.dp, c.primary.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                    .padding(11.dp),
+                    .border(1.dp, c.primary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
@@ -1559,12 +1658,61 @@ private fun InGameLayoutPage(
         }
 
         val layouts = ScreenLayoutMode.entries
+
+        // Current layout summary card: name, panel order and TOP / TOUCH legend (with the
+        // TOUCH ON TOP badge whenever the screens are swapped).
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(c.primary.copy(alpha = 0.10f))
+                .border(1.dp, c.primary.copy(alpha = 0.42f), RoundedCornerShape(18.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "CURRENT LAYOUT",
+                    color = c.primary,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp
+                )
+                ScreenRoleLegend(swapped = screensSwapped)
+            }
+            Text(
+                layoutMode.label,
+                color = c.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Black,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                layoutSummaryText(layoutMode, screensSwapped),
+                color = c.textMuted,
+                fontSize = 10.5.sp
+            )
+        }
+
+        MenuSectionTitle("CHOOSE A LAYOUT  •  ${layouts.size} PRESETS")
+
+        // 2-column rounded preview cards with miniature screen maps and explicit TOP / TOUCH labels.
         layouts.chunked(2).forEachIndexed { rIdx, pair ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 pair.forEachIndexed { cIdx, mode ->
-                    MenuSegmentPill(
-                        label = mode.label,
+                    LayoutPresetCard(
+                        mode = mode,
                         selected = layoutMode == mode,
+                        swapped = screensSwapped,
+                        dense = false,
                         focusRequester = if (rIdx == 0 && cIdx == 0) firstFocus else null,
                         modifier = Modifier.weight(1f)
                     ) { onSelectLayout(mode) }
@@ -2150,12 +2298,12 @@ private fun PrimaryStripAction(
     }
     Row(
         modifier = modifier
-            .height(if (compact) 38.dp else 44.dp)
+            .height(if (compact) 40.dp else 46.dp)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .flipFocusOutline(focused = focused && enabled, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(12.dp))
+            .flipFocusOutline(focused = focused && enabled, cornerRadius = 16.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(16.dp))
             .background(bg)
-            .border(1.dp, if (primary) c.primary else if (focused) c.primary else c.border, RoundedCornerShape(12.dp))
+            .border(1.dp, if (primary) c.primary else if (focused) c.primary else c.border, RoundedCornerShape(16.dp))
             .onFocusChanged { focused = it.isFocused }
             .flipControllerClick(enabled = enabled, onClickLabel = label) { onClick() }
             .padding(horizontal = 10.dp),
@@ -2181,10 +2329,10 @@ private fun MenuIconButton(
     Box(
         modifier = Modifier
             .size(size.dp)
-            .flipFocusOutline(focused = focused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (highlighted && !focused) c.surfaceElevated else if (focused) c.primary.copy(alpha = 0.18f) else c.surfaceElevated)
-            .border(1.dp, if (focused) c.primary else c.border, RoundedCornerShape(12.dp))
+            .flipFocusOutline(focused = focused, cornerRadius = 14.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (highlighted && !focused) c.surface else if (focused) c.primary.copy(alpha = 0.18f) else c.surface)
+            .border(1.dp, if (focused) c.primary else c.border, RoundedCornerShape(14.dp))
             .onFocusChanged { focused = it.isFocused }
             .flipControllerClick(onClickLabel = label) { onClick() },
         contentAlignment = Alignment.Center
@@ -2206,11 +2354,11 @@ private fun MenuSolidAction(
     var focused by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
-            .height(40.dp)
-            .flipFocusOutline(focused = focused && enabled, cornerRadius = 11.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(11.dp))
+            .height(42.dp)
+            .flipFocusOutline(focused = focused && enabled, cornerRadius = 14.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(14.dp))
             .background(if (!enabled) c.surfaceElevated.copy(alpha = 0.45f) else if (primary) c.primary else c.surfaceElevated)
-            .border(1.dp, if (primary && enabled) c.primary else if (focused) c.primary else c.border, RoundedCornerShape(11.dp))
+            .border(1.dp, if (primary && enabled) c.primary else if (focused) c.primary else c.border, RoundedCornerShape(14.dp))
             .onFocusChanged { focused = it.isFocused }
             .bringFocusedIntoView(focused)
             .flipControllerClick(enabled = enabled, onClickLabel = label) { onClick() }
@@ -2248,16 +2396,16 @@ private fun MenuSegmentPill(
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier = modifier
-            .heightIn(min = 36.dp)
+            .heightIn(min = 38.dp)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .flipFocusOutline(focused = focused, cornerRadius = 10.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(10.dp))
+            .flipFocusOutline(focused = focused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(12.dp))
             .background(if (selected) c.primary else c.surfaceElevated)
-            .border(1.dp, if (selected || focused) c.primary else c.border, RoundedCornerShape(10.dp))
+            .border(1.dp, if (selected || focused) c.primary else c.border, RoundedCornerShape(12.dp))
             .onFocusChanged { focused = it.isFocused }
             .bringFocusedIntoView(focused)
             .flipControllerClick(onClickLabel = label) { onClick() }
-            .padding(horizontal = 9.dp, vertical = 7.dp),
+            .padding(horizontal = 9.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -2285,14 +2433,14 @@ private fun MenuToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .flipFocusOutline(focused = focused, cornerRadius = 12.dp, unfocusedColor = Color.Transparent)
-            .clip(RoundedCornerShape(12.dp))
+            .flipFocusOutline(focused = focused, cornerRadius = 18.dp, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(18.dp))
             .background(c.surfaceElevated)
-            .border(1.dp, if (focused) c.primary else c.border, RoundedCornerShape(12.dp))
+            .border(1.dp, if (focused) c.primary else c.border, RoundedCornerShape(18.dp))
             .onFocusChanged { focused = it.isFocused }
             .bringFocusedIntoView(focused)
             .flipControllerClick(onClickLabel = title) { onCheckedChange(!checked) }
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -2302,17 +2450,17 @@ private fun MenuToggleRow(
         }
         Box(
             modifier = Modifier
-                .width(42.dp)
-                .height(23.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .width(44.dp)
+                .height(24.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .background(if (checked) c.primary else c.surfaceVariant)
-                .padding(2.dp),
+                .padding(3.dp),
             contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
         ) {
             Box(
                 modifier = Modifier
-                    .size(19.dp)
-                    .clip(CircleShape)
+                    .size(18.dp)
+                    .clip(RoundedCornerShape(6.dp))
                     .background(if (checked) c.onPrimary else c.textMuted)
             )
         }
@@ -2332,11 +2480,11 @@ private fun MenuSliderRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(c.surfaceElevated)
-            .border(1.dp, c.border, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+            .border(1.dp, c.border, RoundedCornerShape(18.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = c.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -2396,4 +2544,302 @@ private fun Modifier.bringFocusedIntoView(focused: Boolean): Modifier {
         }
     }
     return this.bringIntoViewRequester(requester)
+}
+
+// ---------------------------------------------------------------------------
+// Screen-layout preview system: miniature boxed screen maps that always spell out
+// which panel is the DS TOP screen and which is the TOUCH screen.
+// ---------------------------------------------------------------------------
+
+private enum class PreviewRole(val label: String) { TOP("TOP"), TOUCH("TOUCH") }
+
+private data class PreviewPanel(
+    val role: PreviewRole,
+    val x: Float,
+    val y: Float,
+    val w: Float,
+    val h: Float
+)
+
+/** Panel geometry mirrors DsScreenRenderer: the primary panel is the TOP screen unless swapped. */
+private fun layoutPreviewPanels(mode: ScreenLayoutMode, swapped: Boolean): List<PreviewPanel> {
+    val primary = if (swapped) PreviewRole.TOUCH else PreviewRole.TOP
+    val secondary = if (swapped) PreviewRole.TOP else PreviewRole.TOUCH
+    return when (mode) {
+        ScreenLayoutMode.STACKED -> listOf(
+            PreviewPanel(primary, 0.33f, 0.05f, 0.34f, 0.42f),
+            PreviewPanel(secondary, 0.33f, 0.53f, 0.34f, 0.42f)
+        )
+        ScreenLayoutMode.SIDE_BY_SIDE -> listOf(
+            PreviewPanel(primary, 0.05f, 0.24f, 0.42f, 0.52f),
+            PreviewPanel(secondary, 0.53f, 0.24f, 0.42f, 0.52f)
+        )
+        ScreenLayoutMode.HYBRID_TOP -> listOf(
+            PreviewPanel(primary, 0.05f, 0.15f, 0.56f, 0.70f),
+            PreviewPanel(secondary, 0.66f, 0.31f, 0.30f, 0.37f)
+        )
+        ScreenLayoutMode.HYBRID_BOTTOM -> listOf(
+            PreviewPanel(primary, 0.04f, 0.31f, 0.30f, 0.37f),
+            PreviewPanel(secondary, 0.39f, 0.15f, 0.56f, 0.70f)
+        )
+        ScreenLayoutMode.SINGLE_TOP, ScreenLayoutMode.SINGLE_BOTTOM -> listOf(
+            PreviewPanel(
+                if (mode == ScreenLayoutMode.SINGLE_TOP) primary else secondary,
+                0.21f, 0.14f, 0.58f, 0.72f
+            )
+        )
+        ScreenLayoutMode.BOOK_VERTICAL -> listOf(
+            PreviewPanel(primary, 0.17f, 0.18f, 0.28f, 0.64f),
+            PreviewPanel(secondary, 0.55f, 0.18f, 0.28f, 0.64f)
+        )
+    }
+}
+
+private fun layoutSummaryText(mode: ScreenLayoutMode, swapped: Boolean): String = when (mode) {
+    ScreenLayoutMode.STACKED -> if (swapped) "TOUCH on top, TOP below" else "TOP on top, TOUCH below"
+    ScreenLayoutMode.SIDE_BY_SIDE -> if (swapped) "TOUCH left, TOP right" else "TOP left, TOUCH right"
+    ScreenLayoutMode.HYBRID_TOP -> if (swapped) "Large TOUCH, small TOP" else "Large TOP, small TOUCH"
+    ScreenLayoutMode.HYBRID_BOTTOM -> if (swapped) "Large TOP, small TOUCH" else "Large TOUCH, small TOP"
+    ScreenLayoutMode.SINGLE_TOP -> if (swapped) "TOUCH screen only" else "TOP screen only"
+    ScreenLayoutMode.SINGLE_BOTTOM -> if (swapped) "TOP screen only" else "TOUCH screen only"
+    ScreenLayoutMode.BOOK_VERTICAL -> if (swapped) "Rotated book, TOUCH left" else "Rotated book, TOP left"
+}
+
+/**
+ * Miniature screen map. TOP panels are solid accent boxes, TOUCH panels are outlined boxes,
+ * and every panel carries an explicit TOP / TOUCH label — so the screen identity is obvious
+ * in every preset, in both normal and swapped states, and in single-screen modes.
+ */
+@Composable
+private fun ScreenMapDiagram(
+    mode: ScreenLayoutMode,
+    swapped: Boolean,
+    dense: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val c = FlipColors.current
+    val panels = remember(mode, swapped) { layoutPreviewPanels(mode, swapped) }
+    BoxWithConstraints(modifier = modifier) {
+        val boxW = maxWidth
+        val boxH = maxHeight
+        panels.forEach { panel ->
+            val isTop = panel.role == PreviewRole.TOP
+            val shape = RoundedCornerShape(if (dense) 4.dp else 7.dp)
+            Box(
+                modifier = Modifier
+                    .offset(x = boxW * panel.x, y = boxH * panel.y)
+                    .size(width = boxW * panel.w, height = boxH * panel.h)
+                    .clip(shape)
+                    .background(if (isTop) c.primary else c.surface)
+                    .border(if (dense) 1.dp else 1.5.dp, if (isTop) c.primary else c.borderStrong, shape),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (dense) 0.dp else 2.dp)
+                ) {
+                    if (!dense) {
+                        Icon(
+                            imageVector = if (isTop) Icons.Default.Tv else Icons.Default.TouchApp,
+                            contentDescription = null,
+                            tint = if (isTop) c.onPrimary else c.text,
+                            modifier = Modifier.size(9.dp)
+                        )
+                    }
+                    Text(
+                        text = panel.role.label,
+                        color = if (isTop) c.onPrimary else c.text,
+                        fontSize = if (dense) 6.sp else 8.5.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = if (dense) 0.sp else 0.3.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Legend: solid swatch = TOP screen, outlined swatch = TOUCH screen, plus a TOUCH ON TOP badge. */
+@Composable
+private fun ScreenRoleLegend(
+    swapped: Boolean,
+    dense: Boolean = false
+) {
+    val c = FlipColors.current
+    val labelSize = if (dense) 7.5.sp else 9.sp
+    val swatch = if (dense) 8.dp else 10.dp
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (dense) 6.dp else 9.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Box(Modifier.size(swatch).clip(RoundedCornerShape(2.5.dp)).background(c.primary))
+            Text("TOP", color = c.textMuted, fontSize = labelSize, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Box(
+                Modifier
+                    .size(swatch)
+                    .clip(RoundedCornerShape(2.5.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.borderStrong, RoundedCornerShape(2.5.dp))
+            )
+            Text("TOUCH", color = c.textMuted, fontSize = labelSize, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+        }
+        if (swapped) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(c.primary.copy(alpha = 0.16f))
+                    .border(1.dp, c.primary.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    "TOUCH ON TOP",
+                    color = c.primary,
+                    fontSize = if (dense) 7.sp else 8.5.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.4.sp,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Boxed layout preset card. Dense variant is the compact HOME strip tile (diagram + short
+ * label); the regular variant is the 2-column LAYOUT page card (diagram + title + panel-order
+ * summary + ACTIVE badge). Selection is pure state: pressing A / clicking saves defaultLayout.
+ */
+@Composable
+private fun LayoutPresetCard(
+    mode: ScreenLayoutMode,
+    selected: Boolean,
+    swapped: Boolean,
+    dense: Boolean,
+    focusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val c = FlipColors.current
+    var focused by remember { mutableStateOf(false) }
+    val shortScreen = LocalConfiguration.current.screenHeightDp < 460
+    val diagramAspect = when {
+        dense -> 1.62f
+        shortScreen -> 2.25f
+        else -> 1.85f
+    }
+    val radius = if (dense) 16.dp else 18.dp
+    val innerShape = RoundedCornerShape(if (dense) 9.dp else 12.dp)
+    val bg by animateColorAsState(
+        targetValue = when {
+            focused -> c.primary.copy(alpha = 0.20f)
+            selected -> c.primary.copy(alpha = 0.14f)
+            else -> c.surfaceElevated
+        },
+        animationSpec = tween(120),
+        label = "layoutCardBg"
+    )
+    val borderColor = when {
+        focused -> c.primary
+        selected -> c.primary.copy(alpha = 0.85f)
+        else -> c.border
+    }
+    Column(
+        modifier = modifier
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .flipFocusOutline(focused = focused, cornerRadius = radius, unfocusedColor = Color.Transparent)
+            .clip(RoundedCornerShape(radius))
+            .background(bg)
+            .border(if (selected || focused) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(radius))
+            .onFocusChanged { focused = it.isFocused }
+            .bringFocusedIntoView(focused)
+            .flipControllerClick(onClickLabel = mode.label) { onClick() }
+            .padding(if (dense) 6.dp else 9.dp),
+        verticalArrangement = Arrangement.spacedBy(if (dense) 4.dp else 6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(diagramAspect)
+                .clip(innerShape)
+                .background(c.bg)
+                .border(1.dp, if (selected) c.primary.copy(alpha = 0.35f) else c.border, innerShape)
+                .padding(if (dense) 3.dp else 5.dp)
+        ) {
+            ScreenMapDiagram(
+                mode = mode,
+                swapped = swapped,
+                dense = dense,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(if (dense) 1.dp else 2.dp)
+                        .size(if (dense) 13.dp else 16.dp)
+                        .clip(CircleShape)
+                        .background(c.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = "Selected",
+                        tint = c.onPrimary,
+                        modifier = Modifier.size(if (dense) 9.dp else 11.dp)
+                    )
+                }
+            }
+        }
+        if (dense) {
+            Text(
+                text = mode.shortLabel,
+                color = if (selected) c.primary else c.text,
+                fontSize = 9.sp,
+                fontWeight = if (selected) FontWeight.Black else FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = mode.label,
+                    color = if (selected) c.primary else c.text,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(c.primary.copy(alpha = 0.20f))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    ) {
+                        Text("ACTIVE", color = c.primary, fontSize = 7.5.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+                    }
+                }
+            }
+            Text(
+                text = layoutSummaryText(mode, swapped),
+                color = if (selected) c.text else c.textMuted,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }

@@ -36,6 +36,7 @@ enum class HotkeyAction {
 class GamepadMapper {
     private var touchPressedBits = 0
     private var gamepadPressedBits = 0
+    private var analogPressedBits = 0
     private var globalOverrides: Map<Int, DsButton> = emptyMap()
     private var profileOverrides: Map<Int, DsButton> = emptyMap()
 
@@ -123,10 +124,17 @@ class GamepadMapper {
     }
 
     fun setAnalogTriggers(lTrigger: Float, rTrigger: Float, enabled: Boolean) {
-        if (!enabled) return
-        setGamepadBit(DsButton.L, lTrigger > 0.45f)
-        setGamepadBit(DsButton.R, rTrigger > 0.45f)
-        pushMask()
+        // Analog trigger state lives in its own bit layer so it can never clobber
+        // digital L/R presses, and disabling the option releases any held L/R bits.
+        var bits = 0
+        if (enabled) {
+            if (lTrigger > 0.45f) bits = bits or (1 shl DsButton.L.bit)
+            if (rTrigger > 0.45f) bits = bits or (1 shl DsButton.R.bit)
+        }
+        if (bits != analogPressedBits) {
+            analogPressedBits = bits
+            pushMask()
+        }
     }
 
     fun handleKeyEvent(
@@ -135,20 +143,29 @@ class GamepadMapper {
         settings: AppSettings,
         onHotkey: (HotkeyAction, Boolean) -> Unit
     ): Boolean {
-        if (keyCode != KeyEvent.KEYCODE_UNKNOWN) {
-            when (keyCode) {
-                settings.hotkeySwapScreens -> { onHotkey(HotkeyAction.SWAP_SCREENS, isDown); return true }
-                settings.hotkeyCycleLayout -> { onHotkey(HotkeyAction.CYCLE_LAYOUT, isDown); return true }
-                settings.hotkeyFastForward -> { onHotkey(HotkeyAction.FAST_FORWARD, isDown); return true }
-                settings.hotkeyQuickMenu -> { onHotkey(HotkeyAction.QUICK_MENU, isDown); return true }
-                settings.hotkeyMicBlow -> { onHotkey(HotkeyAction.MIC_BLOW, isDown); return true }
-                settings.hotkeyQuickSave -> { onHotkey(HotkeyAction.QUICK_SAVE, isDown); return true }
-                settings.hotkeyQuickLoad -> { onHotkey(HotkeyAction.QUICK_LOAD, isDown); return true }
-                settings.hotkeyRewind -> { onHotkey(HotkeyAction.REWIND, isDown); return true }
-                settings.hotkeyCloseLid -> { onHotkey(HotkeyAction.CLOSE_LID, isDown); return true }
-                settings.hotkeyScreenshot -> { onHotkey(HotkeyAction.SCREENSHOT, isDown); return true }
-                settings.hotkeyToggleTouch -> { onHotkey(HotkeyAction.TOGGLE_TOUCH, isDown); return true }
-            }
+        // KEYCODE_UNKNOWN (0) is the "unbound" sentinel: it must never match a hotkey
+        // or a DS button mapping.
+        if (keyCode == KeyEvent.KEYCODE_UNKNOWN || keyCode < 0) return false
+
+        // Hotkeys: only bound actions participate. Unbound (KEYCODE_UNKNOWN) entries
+        // can never equal a real key code, so R2/L2 fall through untouched.
+        val hotkey = when {
+            keyCode == settings.hotkeySwapScreens -> HotkeyAction.SWAP_SCREENS
+            keyCode == settings.hotkeyCycleLayout -> HotkeyAction.CYCLE_LAYOUT
+            keyCode == settings.hotkeyFastForward -> HotkeyAction.FAST_FORWARD
+            keyCode == settings.hotkeyQuickMenu -> HotkeyAction.QUICK_MENU
+            keyCode == settings.hotkeyMicBlow -> HotkeyAction.MIC_BLOW
+            keyCode == settings.hotkeyQuickSave -> HotkeyAction.QUICK_SAVE
+            keyCode == settings.hotkeyQuickLoad -> HotkeyAction.QUICK_LOAD
+            keyCode == settings.hotkeyRewind -> HotkeyAction.REWIND
+            keyCode == settings.hotkeyCloseLid -> HotkeyAction.CLOSE_LID
+            keyCode == settings.hotkeyScreenshot -> HotkeyAction.SCREENSHOT
+            keyCode == settings.hotkeyToggleTouch -> HotkeyAction.TOGGLE_TOUCH
+            else -> null
+        }
+        if (hotkey != null) {
+            onHotkey(hotkey, isDown)
+            return true
         }
 
         // Per-game override -> Global override -> Standard handheld layout
@@ -187,6 +204,7 @@ class GamepadMapper {
     fun clearAll() {
         touchPressedBits = 0
         gamepadPressedBits = 0
+        analogPressedBits = 0
         pushMask()
     }
 
@@ -199,7 +217,7 @@ class GamepadMapper {
     }
 
     private fun pushMask() {
-        val combinedPressed = touchPressedBits or gamepadPressedBits
+        val combinedPressed = touchPressedBits or gamepadPressedBits or analogPressedBits
         val activeLowMask = (0xFFF xor (combinedPressed and 0xFFF))
         FlipNativeBridge.nativeSetKeyMask(activeLowMask)
     }

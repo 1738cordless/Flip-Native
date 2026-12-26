@@ -7,10 +7,42 @@ import com.flipnative.app.model.*
 class SettingsRepository(context: Context) {
     companion object {
         const val CURRENT_SETUP_VERSION = 3
+
+        /** Old (pre-v2) defaults that mapped layout hotkeys onto the analog triggers. */
+        private const val LEGACY_HOTKEY_SWAP_SCREENS = KeyEvent.KEYCODE_BUTTON_R2
+        private const val LEGACY_HOTKEY_CYCLE_LAYOUT = KeyEvent.KEYCODE_BUTTON_L2
+        private const val KEY_HOTKEY_DEFAULTS_MIGRATED = "hotkey_layout_defaults_migrated_v2"
     }
     private val prefs = context.getSharedPreferences("flip_native_settings", Context.MODE_PRIVATE)
 
-    fun load(): AppSettings = AppSettings(
+    /**
+     * One-time migration: saved bindings that still equal the old R2/L2 defaults are
+     * reset to UNKNOWN so the triggers stop flipping layouts during gameplay.
+     * Bindings the user customised to anything else are left untouched.
+     */
+    private fun migrateHotkeyLayoutDefaultsIfNeeded() {
+        if (prefs.getBoolean(KEY_HOTKEY_DEFAULTS_MIGRATED, false)) return
+        val editor = prefs.edit()
+        if (prefs.contains("hk_swap_screens") &&
+            prefs.getInt("hk_swap_screens", KeyEvent.KEYCODE_UNKNOWN) == LEGACY_HOTKEY_SWAP_SCREENS
+        ) {
+            editor.putInt("hk_swap_screens", KeyEvent.KEYCODE_UNKNOWN)
+        }
+        if (prefs.contains("hk_cycle_layout") &&
+            prefs.getInt("hk_cycle_layout", KeyEvent.KEYCODE_UNKNOWN) == LEGACY_HOTKEY_CYCLE_LAYOUT
+        ) {
+            editor.putInt("hk_cycle_layout", KeyEvent.KEYCODE_UNKNOWN)
+        }
+        editor.putBoolean(KEY_HOTKEY_DEFAULTS_MIGRATED, true)
+        editor.apply()
+    }
+
+    fun load(): AppSettings {
+        migrateHotkeyLayoutDefaultsIfNeeded()
+        return loadInternal()
+    }
+
+    private fun loadInternal(): AppSettings = AppSettings(
         setupVersion = prefs.getInt("setup_version", 0),
         darkTheme = prefs.getBoolean("dark_theme", true),
         themePreset = prefs.getString("theme_preset", "monochrome") ?: "monochrome",
@@ -64,8 +96,8 @@ class SettingsRepository(context: Context) {
         rumbleDevice = RumbleDeviceMode.fromId(prefs.getInt("rumble_device", RumbleDeviceMode.DEVICE.id)),
         disableBackButton = prefs.getBoolean("disable_back_button", false),
         globalButtonOverrides = prefs.getString("global_button_overrides", "") ?: "",
-        hotkeySwapScreens = prefs.getInt("hk_swap_screens", KeyEvent.KEYCODE_BUTTON_R2),
-        hotkeyCycleLayout = prefs.getInt("hk_cycle_layout", KeyEvent.KEYCODE_BUTTON_L2),
+        hotkeySwapScreens = prefs.getInt("hk_swap_screens", KeyEvent.KEYCODE_UNKNOWN),
+        hotkeyCycleLayout = prefs.getInt("hk_cycle_layout", KeyEvent.KEYCODE_UNKNOWN),
         hotkeyFastForward = prefs.getInt("hk_fast_forward", KeyEvent.KEYCODE_BUTTON_THUMBR),
         hotkeyQuickMenu = prefs.getInt("hk_quick_menu", KeyEvent.KEYCODE_BUTTON_MODE),
         hotkeyMicBlow = prefs.getInt("hk_mic_blow", KeyEvent.KEYCODE_BUTTON_THUMBL),

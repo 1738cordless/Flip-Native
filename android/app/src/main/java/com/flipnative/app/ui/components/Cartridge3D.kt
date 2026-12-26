@@ -63,6 +63,12 @@ private const val TAG = "Cartridge3D"
  * Features true alpha-transparent EGL rendering with 3×3 SSAA resolve, 3-point studio PBR lighting +
  * clearcoat + metallic reflections, DSi obsidian-black vs DS charcoal plastic differentiation,
  * zero artificial background bloom, and optional 360° interactive touch-drag inspection.
+ *
+ * Bloom/halo note: the fragment shader is deliberately exposure-tamed (ACES gain 1.18, roughness-aware
+ * environment Fresnel, softer rim/softbox energy) so highlights no longer clip to pure white along the
+ * spinning silhouette. Loading screens should also render OPAQUE (`transparent = false`,
+ * `backgroundColor` == screen background) so the 3D layer is never alpha-composited: that fully
+ * removes any edge halo/bloom around the cartridge while it spins.
  */
 @Composable
 fun Cartridge3D(
@@ -285,7 +291,12 @@ private class CartridgeRenderHost(
             if (display == null || display == EGL14.EGL_NO_DISPLAY) return
             val ver = IntArray(2)
             if (!EGL14.eglInitialize(display, ver, 0, ver, 1)) return
-            val config = chooseConfig(display, 8, 24)
+            // Opaque renderers ask for an alpha-less config so the swap-chain buffer itself has no
+            // alpha channel for the compositor to blend (belt-and-braces against edge halos); the
+            // transparent renderer still wants 8-bit alpha for the SSAA coverage resolve.
+            val preferredAlpha = if (transparent) 8 else 0
+            val config = chooseConfig(display, preferredAlpha, 24)
+                ?: chooseConfig(display, 8, 24)
                 ?: chooseConfig(display, 8, 16)
                 ?: chooseConfig(display, 0, 16)
                 ?: return
@@ -529,6 +540,14 @@ private class CartridgeGlRenderer(private val context: Context) {
             return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
         }
 
+        // Roughness-aware Fresnel for environment reflections. Without the roughness cap, grazing
+        // angles pushed F to 1.0 and the sky reflection blew out to pure white along the silhouette,
+        // which is what read as a glow/bloom halo around the cartridge while it spun.
+        vec3 F_SchlickRough(float cosTheta, vec3 F0, float r) {
+            vec3 fMax = max(vec3(1.0 - r), F0);
+            return F0 + (fMax - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+        }
+
         vec3 evalLight(vec3 L, vec3 radiance, vec3 N, vec3 V, vec3 albedo, float metallic, float rough, float clearcoat, float ccRough) {
             float NoL = max(dot(N, L), 0.0);
             if (NoL <= 0.0001) return vec3(0.0);
@@ -558,12 +577,12 @@ private class CartridgeGlRenderer(private val context: Context) {
         // Smooth synthetic studio softbox environment reflection (brings metallic gold pins & glossy vinyl to life!)
         vec3 studioEnv(vec3 R, float rough) {
             float up = R.y * 0.5 + 0.5;
-            vec3 sky = mix(vec3(0.14, 0.15, 0.18), vec3(0.62, 0.65, 0.72), smoothstep(0.0, 1.0, up));
+            vec3 sky = mix(vec3(0.11, 0.12, 0.145), vec3(0.46, 0.49, 0.55), smoothstep(0.0, 1.0, up));
             // Overhead softbox reflection strip
             float box1 = smoothstep(0.55 - rough * 0.4, 0.92, dot(R, normalize(vec3(0.35, 0.72, 0.58))));
             float box2 = smoothstep(0.65 - rough * 0.4, 0.95, dot(R, normalize(vec3(-0.62, 0.35, 0.65))));
-            return sky + vec3(1.0, 0.98, 0.94) * box1 * (1.0 - rough * 0.55) * 1.15
-                       + vec3(0.84, 0.90, 1.0) * box2 * (1.0 - rough * 0.55) * 0.55;
+            return sky + vec3(1.0, 0.98, 0.94) * box1 * (1.0 - rough * 0.55) * 0.80
+                       + vec3(0.84, 0.90, 1.0) * box2 * (1.0 - rough * 0.55) * 0.42;
         }
 
         void main() {
@@ -644,22 +663,27 @@ private class CartridgeGlRenderer(private val context: Context) {
             vec3 L3 = normalize(vec3(0.08, 0.90, -0.45));
 
             vec3 Lo = vec3(0.0);
-            Lo += evalLight(L1, vec3(2.55, 2.50, 2.42), N, V, linAlbedo, metallic, rough, clearcoat, ccRough);
-            Lo += evalLight(L2, vec3(1.05, 1.12, 1.24), N, V, linAlbedo, metallic, rough, clearcoat, ccRough);
-            Lo += evalLight(L3, vec3(0.90, 0.93, 1.00), N, V, linAlbedo, metallic, rough, clearcoat, ccRough);
+            Lo += evalLight(L1, vec3(2.20, 2.16, 2.10), N, V, linAlbedo, metallic, rough, clearcoat, ccRough);
+            Lo += evalLight(L2, vec3(0.95, 1.00, 1.10), N, V, linAlbedo, metallic, rough, clearcoat, ccRough);
+            // Cool back/kicker rim: kept for silhouette definition, energy modestly reduced so the
+            // spinning edge no longer burns to white.
+            Lo += evalLight(L3, vec3(0.58, 0.60, 0.66), N, V, linAlbedo, metallic, rough, clearcoat, ccRough);
 
             // Soft studio hemisphere ambient + reflection (crucial for metallic gold pins & satin bezel!)
             vec3 R = reflect(-V, N);
             vec3 F0 = mix(vec3(0.04), linAlbedo, metallic);
-            vec3 Fenv = F_Schlick(NoV, F0);
-            vec3 envSpec = studioEnv(R, rough) * Fenv * (1.0 - rough * 0.48);
-            vec3 envDiff = (vec3(1.0) - Fenv) * (1.0 - metallic) * linAlbedo * mix(vec3(0.32), vec3(0.46), N.y * 0.5 + 0.5);
-            vec3 ccEnv = studioEnv(R, ccRough) * (0.04 + 0.96 * pow(1.0 - NoV, 5.0)) * clearcoat * 0.35;
+            vec3 Fenv = F_SchlickRough(NoV, F0, rough);
+            vec3 envSpec = studioEnv(R, rough) * Fenv * (1.0 - rough * 0.48) * 0.88;
+            vec3 envDiff = (vec3(1.0) - Fenv) * (1.0 - metallic) * linAlbedo * mix(vec3(0.30), vec3(0.42), N.y * 0.5 + 0.5);
+            vec3 Fcc = F_SchlickRough(NoV, vec3(0.04), ccRough);
+            vec3 ccEnv = studioEnv(R, ccRough) * Fcc * clearcoat * 0.26;
 
             vec3 color = (Lo + (envDiff + envSpec + ccEnv)) * ao;
 
-            // Gentle ACES-inspired filmic curve + sRGB gamma encode (preserves vibrant game art!)
-            color = color / (color + vec3(0.42)) * 1.38;
+            // Gentle ACES-inspired filmic curve + sRGB gamma encode (preserves vibrant game art!).
+            // Gain 1.18 (was 1.38): clearcoat header, gold pins and rim highlights stay bright and
+            // satin but no longer clip to pure white, which was the bloom-like halo when spinning.
+            color = color / (color + vec3(0.42)) * 1.18;
             color = pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2));
 
             fragColor = vec4(color, 1.0);

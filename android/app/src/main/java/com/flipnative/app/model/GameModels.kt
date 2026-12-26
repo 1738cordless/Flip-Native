@@ -449,8 +449,10 @@ data class AppSettings(
     val rumbleDevice: RumbleDeviceMode = RumbleDeviceMode.DEVICE,
     val disableBackButton: Boolean = false,
     val globalButtonOverrides: String = "",
-    val hotkeySwapScreens: Int = KeyEvent.KEYCODE_BUTTON_R2,
-    val hotkeyCycleLayout: Int = KeyEvent.KEYCODE_BUTTON_L2,
+    // Layout-changing hotkeys are unbound by default so R2/L2 cannot flip layouts
+    // accidentally during gameplay; layouts are chosen from the in-game menu instead.
+    val hotkeySwapScreens: Int = KeyEvent.KEYCODE_UNKNOWN,
+    val hotkeyCycleLayout: Int = KeyEvent.KEYCODE_UNKNOWN,
     val hotkeyFastForward: Int = KeyEvent.KEYCODE_BUTTON_THUMBR,
     val hotkeyQuickMenu: Int = KeyEvent.KEYCODE_BUTTON_MODE,
     val hotkeyMicBlow: Int = KeyEvent.KEYCODE_BUTTON_THUMBL,
