@@ -7,10 +7,13 @@ import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.SurfaceTexture
+import android.graphics.Typeface
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
@@ -972,6 +975,50 @@ private class CartridgeGlRenderer(private val context: Context) {
     }
 }
 
+/** Sticker texture geometry — matches the 1024×900 recessed sticker quad of Prim 4. */
+private const val STICKER_WIDTH = 1024
+private const val STICKER_HEIGHT = 900
+
+/**
+ * Top of the printed white footer inside the sticker texture. 11.5% matches the proportion of the
+ * serial strip on the retail scans bundled in `assets/carts`, and leaves a ~1024×796 art window
+ * (same aspect as the box cover artwork once its spine & rating band are cropped away).
+ */
+private const val STICKER_FOOTER_TOP = 0.885f
+
+/**
+ * GameTDB DS covers are flat scans of the whole box sleeve:
+ *  - a white "NINTENDO DS" spine band down the left edge (~14% of the width), and
+ *  - a bottom band (~24% of the height) carrying the box's own ESRB badge, rating notices,
+ *    publisher / Nintendo logos and serial code.
+ * Both bands are cropped off before the artwork is fitted into the cartridge label.
+ */
+private const val SLEEVE_SPINE_FRACTION = 0.142f
+private const val SLEEVE_FOOTER_CUT = 0.76f
+
+private val STICKER_ESRB_DRAWABLE = mapOf(
+    "E" to R.drawable.esrb_e,
+    "E10" to R.drawable.esrb_e10,
+    "T" to R.drawable.esrb_t,
+    "M" to R.drawable.esrb_m
+)
+
+/** ESRB rating by 4-character ROM code (same table as the 2D cartridge cover in DsCartridge.kt). */
+private val STICKER_RATING_BY_CODE = mapOf(
+    "A2DE" to "E", "A6FE" to "E10", "A8TE" to "E", "AB3E" to "E",
+    "ADAE" to "E", "ADME" to "E", "AFFE" to "E10", "AMCE" to "E",
+    "AMHE" to "T", "AMQE" to "E", "ANUE" to "E", "AOSE" to "E10",
+    "APAE" to "E", "APDE" to "E", "APHE" to "E", "APTE" to "E",
+    "ARGE" to "E", "ARME" to "E", "AWLE" to "T", "AWRE" to "E",
+    "B3RE" to "E", "B6ZE" to "E", "BMUE" to "E10", "BSKE" to "M",
+    "BWBE" to "E10", "C2SE" to "E", "CLJE" to "E", "COLE" to "E",
+    "CPUE" to "E", "IPGE" to "E", "IPKE" to "E", "IRAO" to "E",
+    "IRDO" to "E", "IREO" to "E", "TATE" to "E10", "V2GE" to "E",
+    "VPYT" to "E", "YAYE" to "E", "YF4E" to "E10", "YFTE" to "E",
+    "YFYE" to "E", "YM7E" to "T", "YNGE" to "T", "YP2E" to "E",
+    "YQUE" to "E10", "YW2E" to "E10"
+)
+
 /**
  * Builds the crisp 1024×900 recessed sticker texture for Prim 4 (`substituir foto`),
  * which sits physically behind the sculpted 3D bezel and below the clearcoat "NINTENDO DS™" banner!
@@ -979,12 +1026,15 @@ private class CartridgeGlRenderer(private val context: Context) {
  * Priority:
  *  1. Bundled retail DS cart scan (`assets/carts/<CODE>.webp`) cropped cleanly to the label art window
  *     (preserving game logo, ESRB badge, red Nintendo logo, Official Seal & NTR/TWL serial code!)
- *  2. Scraped high-res GameTDB box art + authentic white official Nintendo footer strip
- *  3. Sleek generated DS sticker featuring the game's 32×32 ROM banner icon, title & official footer
+ *  2. Scraped high-res GameTDB box art, stripped of the box sleeve's spine and its own
+ *     rating/seal/footer band, top-anchored so the title logo & key art survive, seated under soft
+ *     edge scrims, above a freshly printed authentic white Nintendo DS footer strip
+ *  3. Sleek generated DS sticker featuring the game's 32×32 ROM banner icon, title typography and the
+ *     same official footer
  */
 private fun buildStickerTexture(context: Context, spec: CoverSpec): Bitmap {
-    val w = 1024
-    val h = 900
+    val w = STICKER_WIDTH
+    val h = STICKER_HEIGHT
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(out)
     canvas.drawColor(AndroidColor.rgb(248, 249, 250))
@@ -1003,77 +1053,429 @@ private fun buildStickerTexture(context: Context, spec: CoverSpec): Bitmap {
         return out
     }
 
-    val footerTop = h * 0.805f
+    val footerTop = h * STICKER_FOOTER_TOP
     val scrapedBox = ArtworkManager.loadCachedBoxArt(context, spec.code)
-    if (scrapedBox != null && !scrapedBox.isRecycled) {
-        val dstAspect = w.toFloat() / footerTop
-        val srcAspect = scrapedBox.width.toFloat() / scrapedBox.height.coerceAtLeast(1).toFloat()
-        val srcRect = if (srcAspect > dstAspect) {
-            val cropW = (scrapedBox.height * dstAspect).toInt().coerceAtMost(scrapedBox.width)
-            val sx = (scrapedBox.width - cropW) / 2
-            Rect(sx, 0, sx + cropW, scrapedBox.height)
-        } else {
-            val cropH = (scrapedBox.width / dstAspect).toInt().coerceAtMost(scrapedBox.height)
-            val sy = (scrapedBox.height - cropH) / 3
-            Rect(0, sy.coerceAtLeast(0), scrapedBox.width, (sy + cropH).coerceAtMost(scrapedBox.height))
-        }
-        canvas.drawBitmap(scrapedBox, srcRect, RectF(0f, 0f, w.toFloat(), footerTop), filterPaint)
+    if (scrapedBox != null && !scrapedBox.isRecycled && scrapedBox.width > 0 && scrapedBox.height > 0) {
+        // scrapedBox is owned by ArtworkManager's bitmap cache — read it, never recycle it.
+        drawScrapedBoxArt(canvas, scrapedBox, w, footerTop, filterPaint)
     } else {
-        val accent = ArtworkManager.extractAccentColor(spec.icon)
-        val topGrad = AndroidColor.rgb(
-            (AndroidColor.red(accent) * 0.48f).toInt().coerceIn(22, 118),
-            (AndroidColor.green(accent) * 0.48f).toInt().coerceIn(24, 122),
-            (AndroidColor.blue(accent) * 0.48f).toInt().coerceIn(30, 136)
-        )
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, 0f, w.toFloat(), footerTop, topGrad, AndroidColor.rgb(14, 16, 22), Shader.TileMode.CLAMP)
-        }
-        canvas.drawRect(0f, 0f, w.toFloat(), footerTop, bgPaint)
+        drawGeneratedSticker(canvas, spec, w, footerTop)
+    }
+    drawArtBlendScrims(canvas, w, footerTop)
+    drawOfficialFooter(context, canvas, w, h, footerTop, spec, filterPaint)
+    return out
+}
 
-        spec.icon?.let { ico ->
-            val icoSize = 260f
-            val cx = w * 0.5f
-            val cy = footerTop * 0.42f
-            val icoPaint = Paint().apply { isFilterBitmap = false }
-            canvas.drawBitmap(
-                ico,
-                Rect(0, 0, ico.width, ico.height),
-                RectF(cx - icoSize * 0.5f, cy - icoSize * 0.5f, cx + icoSize * 0.5f, cy + icoSize * 0.5f),
-                icoPaint
+/**
+ * Fits scraped GameTDB box art into the sticker art window above the white footer.
+ *
+ * The sleeve's white spine and the bottom band carrying the box's own ESRB badge / notices /
+ * publisher & Nintendo logos / serial are removed first. The remaining artwork is fitted with a
+ * top-anchored, aspect-preserving crop: when the cover is taller than the window the top is kept
+ * so the title logo and key art survive and the leftover bottom sliver stays hidden, and when it
+ * is wider the sides are trimmed evenly.
+ */
+private fun drawScrapedBoxArt(canvas: Canvas, box: Bitmap, w: Int, artBottom: Float, paint: Paint) {
+    val bw = box.width
+    val bh = box.height
+    val srcLeft = detectSleeveSpineWidth(box)
+    val srcRight = bw
+    val srcBottom = (bh * SLEEVE_FOOTER_CUT).toInt().coerceIn(1, bh)
+    val srcW = (srcRight - srcLeft).coerceAtLeast(1)
+    val dstW = w.toFloat()
+    val dstH = artBottom.coerceAtLeast(1f)
+    val dstAspect = dstW / dstH
+    val srcAspect = srcW.toFloat() / srcBottom.toFloat()
+    val srcRect = if (srcAspect > dstAspect) {
+        // Wider than the label window: trim the sides evenly and keep the full cropped height.
+        val cropW = (srcBottom * dstAspect).toInt().coerceIn(1, srcW)
+        val x = srcLeft + (srcW - cropW) / 2
+        Rect(x, 0, x + cropW, srcBottom)
+    } else {
+        // Taller than the label window: top-anchored crop (title logo & key art are at the top).
+        val cropH = (srcW / dstAspect).toInt().coerceIn(1, srcBottom)
+        Rect(srcLeft, 0, srcRight, cropH)
+    }
+    canvas.drawBitmap(box, srcRect, RectF(0f, 0f, dstW, dstH), paint)
+}
+
+/**
+ * GameTDB ships DS covers as flat scans of the whole box sleeve, with a white "NINTENDO DS" spine
+ * band down the left edge (~14% of the width). Returns the x offset where the front-cover art
+ * starts, or 0 when the bitmap doesn't look like a retail sleeve (e.g. a user-supplied cover).
+ */
+private fun detectSleeveSpineWidth(box: Bitmap): Int {
+    val bw = box.width
+    val bh = box.height
+    if (bw < 96 || bh < 96) return 0
+    val aspect = bw.toFloat() / bh.toFloat()
+    if (aspect < 1.05f || aspect > 1.22f) return 0
+    val y0 = (bh * 0.12f).toInt()
+    val y1 = (bh * 0.88f).toInt().coerceAtMost(bh - 1)
+    if (y1 <= y0) return 0
+    val stepY = ((y1 - y0) / 16).coerceAtLeast(1)
+    val leftEnd = (bw * 0.07f).toInt().coerceAtLeast(1)
+    val artStart = (bw * 0.16f).toInt()
+    val artEnd = (bw * 0.30f).toInt().coerceAtLeast(artStart + 1).coerceAtMost(bw)
+    val stepL = (leftEnd / 6).coerceAtLeast(1)
+    val stepA = ((artEnd - artStart) / 6).coerceAtLeast(1)
+    var leftBright = 0
+    var leftTotal = 0
+    var artBright = 0
+    var artTotal = 0
+    var y = y0
+    while (y < y1) {
+        var x = 0
+        while (x < leftEnd) {
+            if (luminanceOf(box, x, y) >= 200f) leftBright++
+            leftTotal++
+            x += stepL
+        }
+        x = artStart
+        while (x < artEnd) {
+            if (luminanceOf(box, x, y) >= 200f) artBright++
+            artTotal++
+            x += stepA
+        }
+        y += stepY
+    }
+    if (leftTotal == 0 || artTotal == 0) return 0
+    val leftFrac = leftBright.toFloat() / leftTotal.toFloat()
+    val artFrac = artBright.toFloat() / artTotal.toFloat()
+    // A sleeve spine is almost solid white and clearly brighter than the artwork beside it.
+    if (leftFrac < 0.72f || leftFrac - artFrac < 0.35f) return 0
+    return (bw * SLEEVE_SPINE_FRACTION).toInt().coerceIn(0, bw / 3)
+}
+
+private fun luminanceOf(bitmap: Bitmap, x: Int, y: Int): Float {
+    val px = runCatching { bitmap.getPixel(x, y) }.getOrDefault(0)
+    return AndroidColor.red(px) * 0.299f + AndroidColor.green(px) * 0.587f + AndroidColor.blue(px) * 0.114f
+}
+
+/** Subtle top / bottom gradient scrims that seat the artwork inside the cartridge's bezel pocket. */
+private fun drawArtBlendScrims(canvas: Canvas, w: Int, artBottom: Float) {
+    val wf = w.toFloat()
+    val hf = artBottom.coerceAtLeast(1f)
+    val clear = AndroidColor.argb(0, 0, 0, 0)
+
+    val topH = hf * 0.16f
+    val topScrim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(
+            0f, 0f, 0f, topH,
+            intArrayOf(AndroidColor.argb(0x58, 0, 0, 0), AndroidColor.argb(0x22, 0, 0, 0), clear),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+    canvas.drawRect(0f, 0f, wf, topH, topScrim)
+
+    val bottomH = hf * 0.24f
+    val bottomScrim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(
+            0f, hf - bottomH, 0f, hf,
+            intArrayOf(clear, AndroidColor.argb(0x33, 0, 0, 0), AndroidColor.argb(0x8C, 0, 0, 0)),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+    canvas.drawRect(0f, hf - bottomH, wf, hf, bottomScrim)
+}
+
+/**
+ * Generates a premium-looking DS label when neither a bundled scan nor scraped box art exists:
+ * an accent-tinted gradient with radial glow and laminate sheen, the game's 32×32 ROM banner
+ * icon on a frosted plate, wrapped title typography and an accent rule — finished by the same
+ * official footer, so the cartridge reads as intentional rather than blank.
+ */
+private fun drawGeneratedSticker(canvas: Canvas, spec: CoverSpec, w: Int, artBottom: Float) {
+    val wf = w.toFloat()
+    val hf = artBottom.coerceAtLeast(1f)
+    val accent = ArtworkManager.extractAccentColor(spec.icon)
+    val aR = AndroidColor.red(accent)
+    val aG = AndroidColor.green(accent)
+    val aB = AndroidColor.blue(accent)
+
+    val topColor = AndroidColor.rgb(
+        (aR * 0.55f).toInt().coerceIn(20, 132),
+        (aG * 0.55f).toInt().coerceIn(22, 136),
+        (aB * 0.55f).toInt().coerceIn(28, 150)
+    )
+    canvas.drawRect(
+        0f, 0f, wf, hf,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, 0f, hf,
+                topColor, AndroidColor.rgb(11, 13, 19), Shader.TileMode.CLAMP
             )
         }
+    )
 
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = AndroidColor.WHITE
-            textSize = 54f
-            isFakeBoldText = true
-            textAlign = Paint.Align.CENTER
+    // Soft accent glow behind the icon plate
+    canvas.drawRect(
+        0f, 0f, wf, hf,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                wf * 0.5f, hf * 0.36f, hf * 0.78f,
+                intArrayOf(
+                    AndroidColor.argb(118, aR, aG, aB),
+                    AndroidColor.argb(44, aR, aG, aB),
+                    AndroidColor.argb(0, aR, aG, aB)
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
         }
-        canvas.drawText(spec.title.take(22), w * 0.5f, footerTop - 80f, titlePaint)
+    )
+
+    // Diagonal laminate sheen
+    canvas.drawPath(
+        Path().apply {
+            moveTo(wf * 0.52f, 0f)
+            lineTo(wf * 0.80f, 0f)
+            lineTo(wf * 0.40f, hf)
+            lineTo(wf * 0.12f, hf)
+            close()
+        },
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.argb(14, 255, 255, 255) }
+    )
+    canvas.drawPath(
+        Path().apply {
+            moveTo(wf * 0.86f, 0f)
+            lineTo(wf * 0.92f, 0f)
+            lineTo(wf * 0.52f, hf)
+            lineTo(wf * 0.46f, hf)
+            close()
+        },
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.argb(9, 255, 255, 255) }
+    )
+
+    // Frosted icon plate with a soft drop shadow
+    val plateSize = hf * 0.395f
+    val plateRx = plateSize * 0.17f
+    val icx = wf * 0.5f
+    val icy = hf * 0.35f
+    val plate = RectF(icx - plateSize / 2f, icy - plateSize / 2f, icx + plateSize / 2f, icy + plateSize / 2f)
+    canvas.drawRoundRect(plate, plateRx, plateRx, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.argb(118, 0, 0, 0)
+        setShadowLayer(plateSize * 0.07f, 0f, plateSize * 0.045f, AndroidColor.argb(150, 0, 0, 0))
+    })
+    canvas.drawRoundRect(plate, plateRx, plateRx, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.argb(28, 255, 255, 255)
+    })
+    canvas.drawRoundRect(plate, plateRx, plateRx, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = plateSize * 0.013f
+        color = AndroidColor.argb(96, 255, 255, 255)
+    })
+
+    // 32×32 ROM banner icon, crisp nearest-neighbour scaling, clipped to the plate radius
+    val iconSize = plateSize * 0.80f
+    val iconRect = RectF(icx - iconSize / 2f, icy - iconSize / 2f, icx + iconSize / 2f, icy + iconSize / 2f)
+    val iconClip = Path().apply {
+        addRoundRect(iconRect, iconSize * 0.13f, iconSize * 0.13f, Path.Direction.CW)
+    }
+    val ico = spec.icon
+    if (ico != null && !ico.isRecycled && ico.width > 0 && ico.height > 0) {
+        val save = canvas.save()
+        canvas.clipPath(iconClip)
+        val iconPaint = Paint().apply {
+            isAntiAlias = false
+            isFilterBitmap = false
+            isDither = false
+        }
+        canvas.drawBitmap(ico, Rect(0, 0, ico.width, ico.height), iconRect, iconPaint)
+        canvas.restoreToCount(save)
+    } else {
+        // No banner icon: an accent "DS" monogram plate keeps the label intentional
+        val save = canvas.save()
+        canvas.clipPath(iconClip)
+        canvas.drawRect(iconRect, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                iconRect.left, iconRect.top, iconRect.right, iconRect.bottom,
+                accent, AndroidColor.rgb(15, 17, 24), Shader.TileMode.CLAMP
+            )
+        })
+        val mono = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AndroidColor.argb(235, 255, 255, 255)
+            textAlign = Paint.Align.CENTER
+            textSize = iconSize * 0.46f
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            isFakeBoldText = true
+        }
+        val fm = mono.fontMetrics
+        canvas.drawText("DS", icx, icy - (fm.ascent + fm.descent) / 2f, mono)
+        canvas.restoreToCount(save)
     }
 
-    // Authentic white Nintendo DS footer strip
-    val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(250, 251, 252) }
-    canvas.drawRect(0f, footerTop, w.toFloat(), h.toFloat(), footerPaint)
+    // Title lock-up, word-wrapped and auto-shrunk to fit the label width
+    val title = spec.title.trim().ifEmpty { "Nintendo DS" }
+    val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.WHITE
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        isFakeBoldText = true
+        setShadowLayer(hf * 0.014f, 0f, hf * 0.006f, AndroidColor.argb(175, 0, 0, 0))
+    }
+    val (lines, textSize) = wrapTitleLines(
+        title = title,
+        paint = titlePaint,
+        maxWidth = wf * 0.82f,
+        maxLines = 2,
+        startSize = hf * 0.086f,
+        minSize = hf * 0.050f
+    )
+    val lineHeight = textSize * 1.12f
+    val blockH = lineHeight * lines.size
+    val areaTop = hf * 0.635f
+    val areaBottom = hf * 0.905f
+    val firstBaseline = areaTop + ((areaBottom - areaTop) - blockH) / 2f - titlePaint.fontMetrics.ascent
+    for (index in lines.indices) {
+        canvas.drawText(lines[index], wf * 0.5f, firstBaseline + index * lineHeight, titlePaint)
+    }
 
-    runCatching {
-        BitmapFactory.decodeResource(context.resources, R.drawable.nintendo_logo)?.let { logo ->
-            val lh = (h - footerTop) * 0.32f
-            val lw = lh * (logo.width.toFloat() / logo.height.coerceAtLeast(1).toFloat())
-            val cx = w * 0.34f
-            val cy = footerTop + (h - footerTop) * 0.42f
-            canvas.drawBitmap(logo, null, RectF(cx - lw / 2f, cy - lh / 2f, cx + lw / 2f, cy + lh / 2f), filterPaint)
-            logo.recycle()
+    // Accent rule under the title
+    val pillW = hf * 0.165f
+    val pillH = hf * 0.010f
+    val pillTop = hf - hf * 0.062f
+    val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.rgb(
+            (aR * 0.55f + 255f * 0.45f).toInt().coerceIn(0, 255),
+            (aG * 0.55f + 255f * 0.45f).toInt().coerceIn(0, 255),
+            (aB * 0.55f + 255f * 0.45f).toInt().coerceIn(0, 255)
+        )
+        alpha = 225
+    }
+    canvas.drawRoundRect(
+        RectF(wf * 0.5f - pillW / 2f, pillTop, wf * 0.5f + pillW / 2f, pillTop + pillH),
+        pillH / 2f, pillH / 2f, pillPaint
+    )
+}
+
+/**
+ * Word-wraps [title] into at most [maxLines] lines and shrinks the type from [startSize] down to
+ * [minSize] until every line fits [maxWidth]; the last line is ellipsized if it still overflows.
+ */
+private fun wrapTitleLines(
+    title: String,
+    paint: Paint,
+    maxWidth: Float,
+    maxLines: Int,
+    startSize: Float,
+    minSize: Float
+): Pair<List<String>, Float> {
+    val words = title.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (words.isEmpty()) return Pair(listOf("Nintendo DS"), startSize)
+    var size = startSize
+    while (true) {
+        paint.textSize = size
+        val lines = ArrayList<String>(maxLines)
+        var current = ""
+        for (word in words) {
+            val candidate = if (current.isEmpty()) word else "$current $word"
+            if (current.isNotEmpty() && lines.size < maxLines - 1 && paint.measureText(candidate) > maxWidth) {
+                lines.add(current)
+                current = word
+            } else {
+                current = candidate
+            }
         }
+        if (current.isNotEmpty()) lines.add(current)
+        val overflow = lines.size > maxLines || lines.any { paint.measureText(it) > maxWidth }
+        if (!overflow) return Pair(lines, size)
+        if (size <= minSize) {
+            val trimmed = lines.take(maxLines).mapIndexed { index, line ->
+                if (index == maxLines - 1) ellipsizeToWidth(line, paint, maxWidth) else line
+            }
+            return Pair(trimmed, size)
+        }
+        size = (size * 0.92f).coerceAtLeast(minSize)
+    }
+}
+
+private fun ellipsizeToWidth(text: String, paint: Paint, maxWidth: Float): String {
+    if (paint.measureText(text) <= maxWidth) return text
+    var end = text.length
+    while (end > 1 && paint.measureText(text.substring(0, end) + "…") > maxWidth) end--
+    return text.substring(0, end).trimEnd() + "…"
+}
+
+/**
+ * Prints the official white Nintendo DS footer strip that sits under every sticker:
+ * the ESRB badge (when the 4-character ROM code is in the rating table), the red Nintendo logo,
+ * the Official Nintendo Seal and the NTR/TWL-<CODE>-USA serial code.
+ */
+private fun drawOfficialFooter(
+    context: Context,
+    canvas: Canvas,
+    w: Int,
+    h: Int,
+    footerTop: Float,
+    spec: CoverSpec,
+    filterPaint: Paint
+) {
+    val wf = w.toFloat()
+    val hf = h.toFloat()
+    val footerH = (hf - footerTop).coerceAtLeast(1f)
+    val margin = wf * 0.047f
+    val rightEdge = wf - margin
+
+    // Paper-white strip with a whisper of shading and a printed hairline edge under the artwork
+    canvas.drawRect(0f, footerTop, wf, hf, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(
+            0f, footerTop, 0f, hf,
+            AndroidColor.rgb(253, 254, 254), AndroidColor.rgb(241, 243, 246),
+            Shader.TileMode.CLAMP
+        )
+    })
+    canvas.drawRect(0f, footerTop, wf, footerTop + (footerH * 0.02f).coerceAtLeast(1.5f), Paint().apply {
+        color = AndroidColor.argb(30, 0, 0, 0)
+    })
+
+    val code = spec.code.trim().uppercase().filter { it.isLetterOrDigit() }.take(4)
+    val rating = STICKER_RATING_BY_CODE[code]
+    val esrbRes = rating?.let { STICKER_ESRB_DRAWABLE[it] }
+    if (esrbRes != null) {
+        decodeResourceSafely(context, esrbRes)?.let { badge ->
+            val badgeH = footerH * 0.76f
+            val badgeW = badgeH * (badge.width.toFloat() / badge.height.coerceAtLeast(1).toFloat())
+            val top = footerTop + (footerH - badgeH) / 2f
+            canvas.drawBitmap(badge, null, RectF(margin, top, margin + badgeW, top + badgeH), filterPaint)
+            badge.recycle()
+        }
+    }
+
+    decodeResourceSafely(context, R.drawable.nintendo_logo)?.let { logo ->
+        val logoH = footerH * 0.36f
+        val logoW = logoH * (logo.width.toFloat() / logo.height.coerceAtLeast(1).toFloat())
+        val cx = wf * 0.5f
+        val cy = footerTop + footerH * 0.48f
+        canvas.drawBitmap(logo, null, RectF(cx - logoW / 2f, cy - logoH / 2f, cx + logoW / 2f, cy + logoH / 2f), filterPaint)
+        logo.recycle()
+    }
+
+    decodeResourceSafely(context, R.drawable.nintendo_seal)?.let { seal ->
+        val sealH = footerH * 0.56f
+        val sealW = sealH * (seal.width.toFloat() / seal.height.coerceAtLeast(1).toFloat())
+        val top = footerTop + footerH * 0.055f
+        canvas.drawBitmap(seal, null, RectF(rightEdge - sealW, top, rightEdge, top + sealH), filterPaint)
+        seal.recycle()
     }
 
     val prefix = if (spec.system.contains("DSi", ignoreCase = true)) "TWL" else "NTR"
+    val serial = "$prefix-${code.ifEmpty { "XXXX" }}-USA"
     val codePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AndroidColor.rgb(34, 36, 42)
-        textSize = 36f
+        color = AndroidColor.rgb(38, 38, 42)
+        textSize = footerH * 0.235f
         isFakeBoldText = true
         textAlign = Paint.Align.RIGHT
     }
-    canvas.drawText("$prefix-${spec.code.uppercase()}-USA", w - 58f, h - 42f, codePaint)
-    return out
+    val maxSerialW = wf * 0.34f
+    val serialW = codePaint.measureText(serial)
+    if (serialW > maxSerialW && serialW > 0f) {
+        codePaint.textSize = codePaint.textSize * (maxSerialW / serialW)
+    }
+    canvas.drawText(serial, rightEdge, footerTop + footerH * 0.90f, codePaint)
 }
+
+private fun decodeResourceSafely(context: Context, resId: Int): Bitmap? =
+    runCatching { BitmapFactory.decodeResource(context.resources, resId) }.getOrNull()

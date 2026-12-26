@@ -28,7 +28,12 @@ import java.util.concurrent.ConcurrentHashMap
 object ArtworkManager {
     private val downloadSemaphore = Semaphore(4)
     private val failedCodes = ConcurrentHashMap.newKeySet<String>()
-    private val coverMemCache = object : LruCache<String, Bitmap>(28) {}
+
+    // All cover bitmaps held here are cache-owned: LruCache eviction only drops the reference and
+    // never recycles, so bitmaps handed to callers stay valid for as long as a composition draws them.
+    private val coverMemCache = object : LruCache<String, Bitmap>(40) {
+        override fun sizeOf(key: String, value: Bitmap): Int = 1
+    }
     private val bgMemCache = object : LruCache<String, Bitmap>(10) {}
     private val blurredBgMemCache = object : LruCache<String, Bitmap>(8) {}
 
@@ -55,11 +60,37 @@ object ArtworkManager {
         return listOf(primary, "US", "EN", "JA").distinct()
     }
 
-    /** Fast synchronous disk/memory lookup for a scraped or user-provided cover bitmap. */
+    /**
+     * Fast memory-only cover lookup for scraped or user-provided artwork: never touches disk or
+     * network, never decodes. Returns the cache-owned bitmap (never recycled here, so callers can
+     * draw it safely; callers must not recycle it either).
+     */
+    fun peekCachedBoxArt(gameCode: String): Bitmap? {
+        val code = cleanCode(gameCode)
+        if (code.length != 4) return null
+        val bmp = coverMemCache.get(code) ?: return null
+        if (bmp.isRecycled) {
+            coverMemCache.remove(code)
+            return null
+        }
+        return bmp
+    }
+
+    /** Stores a cache-owned cover bitmap in memory. Cached bitmaps are never recycled. */
+    private fun putCoverInMemory(code: String, bitmap: Bitmap) {
+        if (code.length != 4 || bitmap.isRecycled) return
+        coverMemCache.put(code, bitmap)
+    }
+
+    /**
+     * Synchronous disk/memory lookup for a scraped or user-provided cover bitmap.
+     * Serves memory hits via [peekCachedBoxArt]; a miss decodes from disk, so call it off the main
+     * thread. Returns the cache-owned bitmap: never recycled while returned.
+     */
     fun loadCachedBoxArt(context: Context, gameCode: String): Bitmap? {
         val code = cleanCode(gameCode)
         if (code.length != 4) return null
-        coverMemCache.get(code)?.takeIf { !it.isRecycled }?.let { return it }
+        peekCachedBoxArt(code)?.let { return it }
 
         val custom = listOf("png", "jpg", "jpeg", "webp")
             .map { File(customCoverDir(context), "$code.$it") }
@@ -70,7 +101,8 @@ object ArtworkManager {
         val file = custom ?: cached ?: return null
 
         val bmp = runCatching { decodeSampledBitmap(file, 720, 720) }.getOrNull() ?: return null
-        coverMemCache.put(code, bmp)
+        if (bmp.isRecycled) return null
+        putCoverInMemory(code, bmp)
         return bmp
     }
 
@@ -112,8 +144,8 @@ object ArtworkManager {
                         val outFile = File(coverCacheDir(context), "$code.$ext")
                         runCatching { outFile.writeBytes(bytes) }
                         val bmp = runCatching { decodeSampledBytes(bytes, 720, 720) }.getOrNull()
-                        if (bmp != null) {
-                            coverMemCache.put(code, bmp)
+                        if (bmp != null && !bmp.isRecycled) {
+                            putCoverInMemory(code, bmp)
                             LogManager.i("Artwork", "Scraped DS artwork for $code from $urlStr (${bytes.size / 1024} KB)")
                             return@withPermit bmp
                         }

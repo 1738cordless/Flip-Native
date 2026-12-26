@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -70,8 +71,10 @@ import com.flipnative.app.ui.components.flipControllerConfirm
 import com.flipnative.app.ui.components.flipFocusOutline
 import com.flipnative.app.ui.theme.FlipColors
 import com.flipnative.app.ui.theme.LocalFlipReduceMotion
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 enum class LibraryFilter(val label: String) {
     ALL("All"),
@@ -116,7 +119,6 @@ fun LibraryScreen(
     var searchActive by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(LibraryFilter.ALL) }
     var popupGameId by remember { mutableStateOf<String?>(null) }
-    var focusedGame by remember { mutableStateOf<GameEntry?>(null) }
     val popupGame = remember(popupGameId, games) {
         popupGameId?.let { id -> games.firstOrNull { it.id == id } }
     }
@@ -135,28 +137,40 @@ fun LibraryScreen(
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val revealMarginPx = remember(density) { with(density) { 20.dp.toPx() } }
+    val revealSnapPx = remember(density) { with(density) { 28.dp.toPx() } }
+    val scrollSlot = remember { ScrollJobSlot() }
 
-    fun ensureCardFullyVisible(index: Int) {
-        scope.launch {
-            withFrameNanos { }
-            val margin = with(density) { 48.dp.toPx() }
-            var info = gridState.layoutInfo
-            var item = info.visibleItemsInfo.firstOrNull { it.index == index }
-            if (item == null) {
-                gridState.scrollToItem(index.coerceAtLeast(0))
-                withFrameNanos { }
-                info = gridState.layoutInfo
-                item = info.visibleItemsInfo.firstOrNull { it.index == index }
-            }
-            val current = item ?: return@launch
-            val itemTop = current.offset.y.toFloat()
-            val itemBottom = itemTop + current.size.height.toFloat()
-            val bottomOverflow = itemBottom - (info.viewportEndOffset.toFloat() - margin)
-            val topOverflow = (info.viewportStartOffset.toFloat() + margin) - itemTop
-            if (bottomOverflow > 0f) {
-                gridState.animateScrollBy(bottomOverflow, tween(170))
-            } else if (topOverflow > 0f) {
-                gridState.animateScrollBy(-topOverflow, tween(170))
+    // D-pad reveal: never stack scroll animations. Cancel whatever is in flight, look at the
+    // current layout synchronously (no frame waits), and only move when the focused card is not
+    // already comfortably inside the viewport with a small bottom/top margin.
+    fun revealCard(index: Int) {
+        val target = index.coerceAtLeast(0)
+        scrollSlot.job?.cancel()
+        scrollSlot.job = null
+        val info = gridState.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == target }
+        if (item == null) {
+            // Card is outside the composed window: jump straight to it instead of animating.
+            scrollSlot.job = scope.launch { gridState.scrollToItem(target) }
+            return
+        }
+        val itemTop = item.offset.y.toFloat()
+        val itemBottom = itemTop + item.size.height.toFloat()
+        val bottomEdge = info.viewportEndOffset.toFloat() - revealMarginPx
+        val topEdge = info.viewportStartOffset.toFloat() + revealMarginPx
+        val delta = when {
+            itemBottom > bottomEdge -> itemBottom - bottomEdge
+            itemTop < topEdge -> itemTop - topEdge
+            else -> 0f
+        }
+        if (delta == 0f) return
+        scrollSlot.job = scope.launch {
+            if (abs(delta) <= revealSnapPx) {
+                // Tiny nudge: apply instantly so focus never trails behind the finger/stick.
+                gridState.scrollBy(delta)
+            } else {
+                gridState.animateScrollBy(delta, tween(90))
             }
         }
     }
@@ -367,95 +381,68 @@ fun LibraryScreen(
                     ) {
                         itemsIndexed(displayedGames, key = { _, game -> game.id }) { index, game ->
                             val requester = cardFocusRequesters.getOrPut(game.id) { FocusRequester() }
-                            val isSelected = selectedIds.contains(game.id)
-                            var itemActive by remember(game.id) { mutableStateOf(false) }
+                            val isSelected = manageMode && selectedIds.contains(game.id)
 
-                            Box(modifier = Modifier.zIndex(if (itemActive) 10f else 0f)) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Box {
-                                        LibraryCartridge(
-                                            game = game,
-                                            focusRequester = requester,
-                                            selected = manageMode && isSelected,
-                                            manageMode = manageMode,
-                                            autoScrape = settings.autoScrapeArtwork,
-                                            artworkRevision = artworkRevision,
-                                            tiltSide = if (index % 2 == 0) -1f else 1f,
-                                            onActiveChanged = { itemActive = it },
-                                            onFocused = {
-                                                focusedGame = game
-                                                ensureCardFullyVisible(index)
-                                            },
-                                            onClick = {
-                                                if (manageMode) {
-                                                    if (selectedIds.contains(game.id)) selectedIds.remove(game.id)
-                                                    else selectedIds.add(game.id)
-                                                } else {
-                                                    onPlayGame(game, false)
-                                                }
-                                            },
-                                            onMenu = {
-                                                if (!manageMode) {
-                                                    restoreFocusGameId = game.id
-                                                    popupGameId = game.id
-                                                }
-                                            },
-                                            onToggleFavorite = {
-                                                if (!manageMode) onToggleFavorite(game)
-                                            }
-                                        )
-
-                                        // Favorite star badge (top-start)
-                                        if (!manageMode && game.isFavorite) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopStart)
-                                                    .padding(top = 3.dp, start = 3.dp)
-                                                    .zIndex(2f)
-                                                    .size(20.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color(0xD80A0C12))
-                                                    .border(1.dp, c.primary.copy(alpha = 0.8f), CircleShape),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(Icons.Default.Star, contentDescription = "Favorite", tint = c.primary, modifier = Modifier.size(12.dp))
-                                            }
-                                        }
-
-                                        // Manage selection check
-                                        if (manageMode) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(4.dp)
-                                                    .size(20.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (isSelected) c.primary else c.surface)
-                                                    .border(1.dp, if (isSelected) c.primary else c.borderStrong, CircleShape),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                if (isSelected) {
-                                                    Icon(Icons.Default.Check, contentDescription = null, tint = c.onPrimary, modifier = Modifier.size(12.dp))
-                                                }
-                                            }
-                                        }
+                            LibraryCartridge(
+                                game = game,
+                                focusRequester = requester,
+                                selected = isSelected,
+                                manageMode = manageMode,
+                                autoScrape = settings.autoScrapeArtwork,
+                                artworkRevision = artworkRevision,
+                                tiltSide = if (index % 2 == 0) -1f else 1f,
+                                title = if (settings.showCartridgeTitles) game.cleanTitle else null,
+                                onFocused = { revealCard(index) },
+                                onClick = {
+                                    if (manageMode) {
+                                        if (selectedIds.contains(game.id)) selectedIds.remove(game.id)
+                                        else selectedIds.add(game.id)
+                                    } else {
+                                        onPlayGame(game, false)
                                     }
+                                },
+                                onMenu = {
+                                    if (!manageMode) {
+                                        restoreFocusGameId = game.id
+                                        popupGameId = game.id
+                                    }
+                                },
+                                onToggleFavorite = {
+                                    if (!manageMode) onToggleFavorite(game)
+                                }
+                            ) {
+                                // Favorite star badge (top-start)
+                                if (!manageMode && game.isFavorite) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(top = 3.dp, start = 3.dp)
+                                            .zIndex(2f)
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xD80A0C12))
+                                            .border(1.dp, c.primary.copy(alpha = 0.8f), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Default.Star, contentDescription = "Favorite", tint = c.primary, modifier = Modifier.size(12.dp))
+                                    }
+                                }
 
-                                    if (settings.showCartridgeTitles) {
-                                        Text(
-                                            text = game.cleanTitle,
-                                            color = if (itemActive) c.text else c.textMuted,
-                                            fontSize = 10.sp,
-                                            fontWeight = if (itemActive) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            textAlign = TextAlign.Center,
-                                            lineHeight = 12.5.sp,
-                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)
-                                        )
+                                // Manage selection check
+                                if (manageMode) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(4.dp)
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isSelected) c.primary else c.surface)
+                                            .border(1.dp, if (isSelected) c.primary else c.borderStrong, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isSelected) {
+                                            Icon(Icons.Default.Check, contentDescription = null, tint = c.onPrimary, modifier = Modifier.size(12.dp))
+                                        }
                                     }
                                 }
                             }
@@ -797,6 +784,11 @@ private fun LibraryNoMatchesState(onClear: () -> Unit) {
     }
 }
 
+// Holds the single in-flight reveal scroll job so D-pad focus changes cancel instead of stacking.
+private class ScrollJobSlot {
+    var job: Job? = null
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryCartridge(
@@ -807,21 +799,23 @@ private fun LibraryCartridge(
     autoScrape: Boolean = true,
     artworkRevision: Int = 0,
     tiltSide: Float = -1f,
-    onActiveChanged: (Boolean) -> Unit = {},
+    title: String? = null,
     onFocused: () -> Unit = {},
     onClick: () -> Unit,
     onMenu: () -> Unit,
-    onToggleFavorite: () -> Unit
+    onToggleFavorite: () -> Unit,
+    overlay: @Composable BoxScope.() -> Unit = {}
 ) {
+    val c = FlipColors.current
     var focused by remember { mutableStateOf(false) }
     val reduceMotion = LocalFlipReduceMotion.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    // Focus/hover visual state lives entirely inside the cartridge: no parent state, no zIndex.
     val active = (focused || hovered) && !manageMode && !reduceMotion
-    LaunchedEffect(active) { onActiveChanged(active) }
 
     val scale by animateFloatAsState(
-        targetValue = if (active) 1.04f else 1f,
+        targetValue = if (active) 1.03f else 1f,
         animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
         label = "cartridgeFocusScale"
     )
@@ -833,64 +827,82 @@ private fun LibraryCartridge(
     val tiltX by animateFloatAsState(if (active) 6f else 0f, tween(220), label = "cartridgeTiltX")
     val tiltY by animateFloatAsState(if (active) 2.5f * tiltSide else 0f, tween(220), label = "cartridgeTiltY")
     val roll by animateFloatAsState(if (active) 0.6f * tiltSide else 0f, tween(220), label = "cartridgeRoll")
-    val shadow by animateFloatAsState(if (active) 14f else 4f, tween(180), label = "cartridgeShadow")
     val density = LocalDensity.current.density
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .hoverable(interaction)
-            .semantics(mergeDescendants = true) { contentDescription = game.cleanTitle }
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) {
-                    when {
-                        ev.key == Key.Y || ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_Y -> {
-                            onMenu()
-                            true
-                        }
-                        ev.key == Key.X || ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_X -> {
-                            onToggleFavorite()
-                            true
-                        }
-                        else -> false
-                    }
-                } else false
-            }
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .flipControllerConfirm(onClick = onClick)
-            .onFocusChanged { state ->
-                focused = state.isFocused
-                if (state.isFocused) onFocused()
-            }
-            .focusable()
-            .combinedClickable(
-                onClickLabel = if (manageMode) {
-                    if (selected) "Deselect ${game.cleanTitle}" else "Select ${game.cleanTitle}"
-                } else "Play ${game.cleanTitle}",
-                onLongClickLabel = "Open game profile",
-                onLongClick = if (manageMode) null else onMenu,
-                onClick = onClick
-            )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        DsCartridgeCover(
-            game = game,
-            focused = focused || selected,
-            autoScrape = autoScrape,
-            artworkRevision = artworkRevision,
+        Box(
             modifier = Modifier
-                .graphicsLayer {
-                    translationY = lift * density
-                    scaleX = scale
-                    scaleY = scale
-                    rotationX = tiltX
-                    rotationY = tiltY
-                    rotationZ = roll
-                    cameraDistance = 11f * density
-                    shadowElevation = shadow * density
-                    shape = RoundedCornerShape(7.dp)
-                    clip = false
-                }
                 .fillMaxWidth()
-        )
+                .hoverable(interaction)
+                .semantics(mergeDescendants = true) { contentDescription = game.cleanTitle }
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) {
+                        when {
+                            ev.key == Key.Y || ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_Y -> {
+                                onMenu()
+                                true
+                            }
+                            ev.key == Key.X || ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_X -> {
+                                onToggleFavorite()
+                                true
+                            }
+                            else -> false
+                        }
+                    } else false
+                }
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .flipControllerConfirm(onClick = onClick)
+                .onFocusChanged { state ->
+                    focused = state.isFocused
+                    if (state.isFocused) onFocused()
+                }
+                .focusable()
+                .combinedClickable(
+                    onClickLabel = if (manageMode) {
+                        if (selected) "Deselect ${game.cleanTitle}" else "Select ${game.cleanTitle}"
+                    } else "Play ${game.cleanTitle}",
+                    onLongClickLabel = "Open game profile",
+                    onLongClick = if (manageMode) null else onMenu,
+                    onClick = onClick
+                )
+        ) {
+            DsCartridgeCover(
+                game = game,
+                focused = focused || selected,
+                autoScrape = autoScrape,
+                artworkRevision = artworkRevision,
+                modifier = Modifier
+                    // Cheap layer: transform only, no shadowElevation/rasterized shadows.
+                    .graphicsLayer {
+                        translationY = lift * density
+                        scaleX = scale
+                        scaleY = scale
+                        rotationX = tiltX
+                        rotationY = tiltY
+                        rotationZ = roll
+                        cameraDistance = 11f * density
+                    }
+                    .fillMaxWidth()
+            )
+            overlay()
+        }
+
+        if (title != null) {
+            Text(
+                text = title,
+                color = if (active) c.text else c.textMuted,
+                fontSize = 10.sp,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                lineHeight = 12.5.sp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)
+            )
+        }
     }
 }
